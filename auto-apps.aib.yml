@@ -107,7 +107,7 @@ content:
         Conflicts=shutdown.target
         After=tmp.mount
         Requires=dlt.socket
-        
+
         [Service]
         Type=simple
         User=dlt-daemon
@@ -115,7 +115,7 @@ content:
         # WatchdogSec=2
         NotifyAccess=main
         LimitCORE=infinity
-        
+
         [Install]
         WantedBy=multi-user.target
     - path: /usr/lib/systemd/system/dlt.socket
@@ -123,13 +123,13 @@ content:
         [Unit]
         Description=vsomeip routing manager activation socket
         After=systemd-tmpfiles-setup.service
-        
+
         [Socket]
         ListenStream=%t/dlt/dlt.socket
         SocketUser=root
         SocketGroup=root
         SELinuxContextFromNet=yes
-        
+
         [Install]
         WantedBy=sockets.target
     - path: /usr/lib/systemd/system/routingmanagerd.socket
@@ -137,13 +137,41 @@ content:
         [Unit]
         Description=vsomeip routing manager activation socket
         After=systemd-tmpfiles-setup.service
-        
+
         [Socket]
         ListenStream=%t/vsomeip/vsomeip-0
         SocketUser=routingmanagerd
         SocketGroup=routingmanagerd
         SELinuxContextFromNet=yes
-        
+
+        [Install]
+        WantedBy=sockets.target
+    - path: /usr/lib/systemd/system/controller.socket
+      text: |
+        [Unit]
+        Description=controller activation socket
+        After=systemd-tmpfiles-setup.service
+
+        [Socket]
+        ListenStream=%t/auto-apps-controller/host.sock
+        SocketUser=root
+        SocketGroup=root
+        SELinuxContextFromNet=yes
+
+        [Install]
+        WantedBy=sockets.target
+    - path: /usr/lib/systemd/system/auto-apps-controller-host-agent.socket
+      text: |
+        [Unit]
+        Description=auto-apps-controller-host-agent activation socket
+        After=systemd-tmpfiles-setup.service
+
+        [Socket]
+        ListenStream=%t/auto-apps-qm-agent/qm.sock
+        SocketUser=root
+        SocketGroup=root
+        SELinuxContextFromNet=yes
+
         [Install]
         WantedBy=sockets.target
     - path: /etc/containers/systemd/dlt.container
@@ -154,7 +182,7 @@ content:
         Conflicts=shutdown.target
         After=tmp.mount
         Requires=dlt.socket
-        
+
         [Container]
         Image=localhost/auto-apps
         Network=none
@@ -162,13 +190,13 @@ content:
         Volume=/run/dlt/:/run/dlt/
         SecurityLabelType=ipc_t
         Exec=/usr/bin/dlt-daemon
-        
+
         [Service]
         Restart=always
         Type=notify
         NotifyAccess=main
         LimitCORE=infinity
-        
+
         [Install]
         WantedBy=multi-user.target
     - path: /etc/containers/systemd/engine.container
@@ -177,7 +205,7 @@ content:
         Description=engine service container (asil-to-qm)
         Requires=routingmanagerd.service
         After=routingmanagerd.service
-        
+
         [Container]
         Image=localhost/auto-apps
         Network=none
@@ -190,11 +218,11 @@ content:
         Volume=/run/dlt/:/run/dlt/
         SecurityLabelType=ipc_t
         Exec=/usr/bin/engine-service
-        
+
         [Service]
         Restart=always
         Type=notify
-        
+
         [Install]
         WantedBy=multi-user.target
     - path: /etc/systemd/system/auto-apps-controller-host-agent.service
@@ -203,6 +231,7 @@ content:
         Description=Auto Apps restricted root systemd resource agent (DEMO)
         Wants=systemd-tmpfiles-setup.service
         After=systemd-tmpfiles-setup.service
+        Requires=auto-apps-controller-host-agent.socket
 
         [Service]
         Type=simple
@@ -224,6 +253,7 @@ content:
         Description=Auto Apps SOME/IP resource controller (root, ipc_t)
         Wants=routingmanagerd.service auto-apps-controller-host-agent.service
         After=routingmanagerd.service auto-apps-controller-host-agent.service
+        Requires=controller.socket
 
         [Container]
         Image=localhost/auto-apps
@@ -364,6 +394,10 @@ content:
   add_symlinks:
     - link: /etc/systemd/system/sockets.target.wants/routingmanagerd.socket
       target: /usr/lib/systemd/system/routingmanagerd.socket
+    - link: /etc/systemd/system/sockets.target.wants/controller.socket
+      target: /usr/lib/systemd/system/controller.socket
+    - link: /etc/systemd/system/sockets.target.wants/auto-apps-controller-host-agent.socket
+      target: /usr/lib/systemd/system/auto-apps-controller-host-agent.socket
   systemd:
     enabled_services:
       # Enable ssh daemon

@@ -20,6 +20,7 @@ allow qm_container_ipc_t qm_file_t:file { create unlink write };
 allow qm_container_ipc_t qm_file_t:sock_file { create setattr unlink write };
 allow qm_container_ipc_t vsomeip_var_run_t:sock_file { unlink write };
 allow qm_container_ipc_t qm_t:unix_stream_socket connectto;
+allow qm_container_ipc_t vsomeip_var_run_t:sock_file write;
 
 #============= qm_t ==============
 allow qm_t ipc_var_run_t:dir { add_name relabelfrom remove_name write };
