@@ -1,7 +1,7 @@
 #pragma once
-// Minimal sd_notify(READY=1) sender.  Avoids a new libsystemd build/runtime
-// dependency for the native QM resource helper.  Only the owning main process
-// sends readiness, and only after its private SOCK_SEQPACKET socket listens.
+// Minimal sd_notify(READY=1) sender. Avoids a new libsystemd build/runtime
+// dependency for both native resource helpers. Only the owning main process
+// sends readiness, after validating its systemd-inherited listening FD.
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
@@ -27,7 +27,7 @@ inline bool ready() {
     }
     const socklen_t address_length = static_cast<socklen_t>(
         offsetof(sockaddr_un, sun_path) + count + (path[0] == '@' ? 0 : 1));
-    constexpr char message[] = "READY=1\nSTATUS=QM resource socket listening";
+    constexpr char message[] = "READY=1\nSTATUS=Controller resource listener ready";
     const auto sent = sendto(fd, message, sizeof(message) - 1, MSG_NOSIGNAL,
                              reinterpret_cast<sockaddr *>(&address), address_length);
     close(fd);

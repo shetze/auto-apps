@@ -4,6 +4,7 @@
 // arbitrary systemctl commands and never acts as a SOME/IP participant.
 #include "controller-host-ipc.hpp"
 #include "controller-systemd-notify.hpp"
+#include "controller-systemd-socket.hpp"
 #include "controller-systemd.hpp"
 #include "controller-agent-scope.hpp"
 #include <atomic>
@@ -15,8 +16,6 @@
 #include <iostream>
 #include <string>
 #include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/un.h>
 #include <unistd.h>
 #include <poll.h>
 
@@ -93,57 +92,23 @@ int main() {
                           ? Scope::Qm : Scope::Root;
     const char *socket_path = scope == Scope::Qm
         ? controller_host_ipc::kQmSocket : controller_host_ipc::kSocket;
-    const char *directory_path = scope == Scope::Qm
-        ? controller_host_ipc::kQmDirectory : "/run/ipc/auto-apps-controller";
+    const char *descriptor_name = scope == Scope::Qm
+        ? "auto-apps-qm-resource" : "auto-apps-root-controller";
     std::signal(SIGTERM, signal_handler);
     std::signal(SIGINT, signal_handler);
-    const int fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
-    if (fd < 0) { std::perror("HOST-AGENT: socket"); return 1; }
-    sockaddr_un address{};
-    address.sun_family = AF_UNIX;
-    std::strcpy(address.sun_path, socket_path);
-    // Root: tmpfiles in the root partition.  QM: the QM systemd manager
-    // owns this private RuntimeDirectory, not the root-shared /run/ipc mount.
-    // Never follow an attacker-created path or replace a live agent.
-    struct stat directory{};
-    if (lstat(directory_path, &directory) != 0 ||
-        !S_ISDIR(directory.st_mode) || directory.st_uid != 0 ||
-        (directory.st_mode & 0022) != 0) {
-        std::cerr << "HOST-AGENT: insecure or missing socket directory\n";
-        close(fd); return 1;
+    std::string error;
+    const int fd = controller_systemd_socket::acquire(socket_path, descriptor_name, error);
+    if (fd < 0) {
+        std::cerr << "HOST-AGENT: systemd socket activation: " << error
+                  << " (expected " << socket_path << ")\n";
+        return 1;
     }
-    struct stat existing{};
-    if (lstat(socket_path, &existing) == 0) {
-        if (!S_ISSOCK(existing.st_mode) || existing.st_uid != 0) {
-            std::cerr << "HOST-AGENT: refusing to replace foreign path\n";
-            close(fd); return 1;
-        }
-        const int probe = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
-        if (probe < 0) { close(fd); return 1; }
-        const int result = connect(probe, reinterpret_cast<sockaddr *>(&address), sizeof address);
-        const int error = errno;
-        close(probe);
-        if (result == 0 || error != ECONNREFUSED ||
-            unlink(socket_path) != 0) {
-            std::cerr << "HOST-AGENT: live or inaccessible previous socket\n";
-            close(fd); return 1;
-        }
-    }
-    if (bind(fd, reinterpret_cast<sockaddr *>(&address), sizeof address) != 0) {
-        std::perror("HOST-AGENT: bind"); close(fd); return 1;
-    }
-    chmod(socket_path, 0600);
-    if (listen(fd, 8) != 0) {
-        std::perror("HOST-AGENT: listen"); close(fd);
-        unlink(socket_path); return 1;
-    }
-    // Type=notify for QM ensures the dependent Quadlet does not start before
-    // the native helper has successfully bound AND started listening. The
-    // root helper remains Type=simple and does not need a notify socket.
-    if (scope == Scope::Qm && !controller_systemd_notify::ready()) {
-        std::cerr << "RESOURCE-AGENT: unable to notify QM systemd of readiness\n";
+    // The socket unit has already called bind() and listen().  Never unlink
+    // its pathname, even across resource-helper restarts.  The socket owner
+    // (the partition-local systemd manager) retains the listening inode.
+    if (!controller_systemd_notify::ready()) {
+        std::cerr << "RESOURCE-AGENT: unable to notify systemd of readiness\n";
         close(fd);
-        unlink(socket_path);
         return 1;
     }
     std::cout << "RESOURCE-AGENT: scope=" << (scope == Scope::Qm ? "QM" : "Root")
@@ -157,7 +122,6 @@ int main() {
         serve(peer, tuning, scope);
         close(peer);
     }
-    close(fd);
-    unlink(socket_path);
+    close(fd);  // systemd continues to own the socket inode
     return 0;
 }

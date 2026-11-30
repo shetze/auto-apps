@@ -10,9 +10,9 @@ outside a trusted, isolated demonstration setup.
 | Process/unit | Placement | Responsibility |
 | --- | --- | --- |
 | `controller.service` (Quadlet) | Root `ipc_t` container | SOME/IP health, bounded tuning decisions, 1 Hz `ATC3` snapshots |
-| `auto-apps-controller-host-agent.service` | Native Root systemd | Read/adjust only `qm.service`, `engine.service`, `sensors.service` |
+| `auto-apps-controller-host-agent.socket` + `.service` | Root systemd socket + native helper | Read/adjust only `qm.service`, `engine.service`, `sensors.service` |
 | `controller-qm-agent.service` (Quadlet) | QM `qm_container_ipc_t` container | SOME/IP endpoint `0x1005` for multimedia cgroup requests |
-| `auto-apps-qm-resource-agent.service` | Native QM systemd | Read/adjust only `multimedia.service` |
+| `auto-apps-qm-resource-agent.socket` + `.service` | QM systemd socket + native helper | Read/adjust only `multimedia.service` |
 
 Neither SOME/IP container has a host systemd bus mounted. The two native
 helpers use the same restricted `controller-host-agent` binary, in different
@@ -39,30 +39,73 @@ disabled on an upgraded target, to prevent duplicate client ID `0x1005`.
 Only the new QM Quadlet offers that SOME/IP service. The old native Root
 `auto-apps-controller.service` likewise must not run beside `controller.service`.
 
-AutoSD uses `ipc_t` for the Root container, `qm_container_ipc_t` for the QM
-container, and separately managed systemd partitions. The QM proxy mounts the QM-local `/run/auto-apps-qm-agent` directory read-only;
-the native QM helper owns `/run/auto-apps-qm-agent/qm.sock`. The QM systemd
-manager creates this **private** directory with
-`RuntimeDirectory=auto-apps-qm-agent` and mode `0700`. It is deliberately
-**outside `/run/ipc`**, which AutoSD shares between the Root and QM partitions.
-No Root-side tmpfiles entry or additional QM partition bind mount is needed
-for this channel. Root/QM SOME/IP and DLT continue to use the existing shared
-`/run/ipc` setup unchanged.
+## Controller resource socket activation
 
-The QM resource helper uses `Type=notify`: it signals `READY=1` only after
-`bind()` and `listen()` succeed. The QM Quadlet has `Requires=` and `After=`
-on this helper, avoiding the earlier race where Podman attempted to mount a
-nonexistent directory. `RuntimeDirectoryPreserve=restart` retains the same
-inode during helper restarts; the helper's existing stale-socket checks still
-apply. This avoids both observed startup failure classes:
-`226/NAMESPACE` / Podman `125` (missing directory) and attempts to bind in
-the Root-shared `ipc_var_run_t` directory (`Permission denied`).
+AutoSD uses `ipc_t` for the Root SOME/IP controller container,
+`qm_container_ipc_t` for the QM SOME/IP proxy container, and separate Root/QM
+systemd managers. **Neither native resource helper creates its own listener.**
 
-**SELinux warning:** This change reduces cross-partition exposure, but it does
-not prove the automotive SELinux policy permits the native QM helper to create
-its socket or `qm_container_ipc_t` to connect to it. Diagnose any remaining
-AVCs and add only targeted policy permissions; do not use `--privileged`,
-`chmod 777`, or a host D-Bus mount. Target-system validation is required.
+| systemd scope | Socket unit | Exact AF_UNIX address | FD name |
+| --- | --- | --- | --- |
+| Root | `auto-apps-controller-host-agent.socket` | `/run/ipc/auto-apps-controller/host.sock` | `auto-apps-root-controller` |
+| QM | `auto-apps-qm-resource-agent.socket` | `/run/auto-apps-qm-agent/qm.sock` | `auto-apps-qm-resource` |
+
+Both sockets use **`ListenSequentialPacket=`**, `Accept=no`, `SocketMode=0600`
+and `DirectoryMode=0700`. `ListenStream=` is incompatible with the existing
+SOCK_SEQPACKET request/response clients. Socket ownership, `bind()` and
+`listen()` are managed exclusively by the owning partition's systemd. The
+helpers inherit exactly one listener at FD 3 and validate `LISTEN_PID`,
+`LISTEN_FDS`, optional `LISTEN_FDNAMES`, `SO_TYPE`, `SO_ACCEPTCONN`, and the
+exact socket pathname. They fail closed on missing/wrong activation instead
+of falling back to a second bind or unlinking a foreign path.
+
+Both native helpers use `Type=notify`, signalling `READY=1` after the inherited
+listener is validated. The corresponding Quadlet is ordered after the helper;
+resource requests still use the same fixed 28-byte controller protocol. The
+native agents no longer need `ReadWritePaths` for listener creation. The QM
+socket unit owns the private `/run/auto-apps-qm-agent` directory: do not use
+`RuntimeDirectory=` in the helper at the same time. The QM proxy mounts the
+QM-local socket directory read-only; it no longer receives the obsolete
+Root-created `/run/auto-apps-qm-agent` or Root Controller socket mounts.
+Root/QM vsomeip and DLT continue using existing shared `/run/ipc` mounts.
+**Security note:** the Root host socket still resides under `/run/ipc`, which is
+shared with QM for existing middleware needs. Its directory entry may therefore
+be visible from QM despite the removed *direct* Controller directory mount.
+Mode `0700` on its directory, mode `0600` on the socket, peer credential
+checks and the automotive SELinux policy must enforce access control; a
+filesystem pathname alone does not provide partition isolation.
+
+A native QM systemd service **must not** use the Quadlet-specific
+`SecurityLabelType=` setting; that directive is only used on the
+`controller-qm-agent.container` (`qm_container_ipc_t`). Do not change SELinux
+to permissive or grant broad privileges as part of this fix. Socket inode
+labels and `SO_PEERCRED` UID=0 checks remain security boundaries requiring
+on-target validation.
+
+### Migration from the legacy socket arrangement
+
+The previous manifest mistakenly enabled **two Root socket units**, with
+`controller.socket` pointing to the Root `host.sock` and
+`auto-apps-controller-host-agent.socket` pointing to the *QM* `qm.sock`.
+Both specified `ListenStream`, whereas the clients require SOCK_SEQPACKET.
+This could cause a "refusing to replace foreign path" startup error in the
+native agent. In the new image, **only the correctly paired Root socket** is
+delivered and enabled. The QM socket unit exists **inside QM**, not Root.
+
+For **in-place upgrades**, first stop/disable the obsolete Root
+`controller.socket` if it is still installed, and verify that no other
+process is listening on `host.sock` before starting the new unit. Do not
+blindly `rm` socket nodes during a live upgrade. A clean boot of the rebuilt
+AIB image resets `/run` and avoids legacy socket nodes; the new socket units
+will create the appropriate paths. Also ensure the old native
+`auto-apps-qm-agent.service` and old `auto-apps-controller.service` are not
+running alongside the current containerized SOME/IP services.
+
+**SELinux warning:** Socket activation resolves path ownership and listener
+startup conflicts, but it does not by itself grant container processes
+permission to connect to the socket inode. Investigate actual AVC records
+and add only narrowly scoped policy rules if needed. Avoid `--privileged`,
+`chmod 777` and host D-Bus mounts.
 
 ## Monitor and manual tuning
 
@@ -131,43 +174,39 @@ Unpack the change overlay at the project root, commit if building via
 `Makefile.rpm` (`git archive HEAD`), and rebuild the RPM, application container
 image, and AIB image from `auto-apps.aib.yml`.
 
-Root checks:
+Root checks (on the AutoSD Root host):
 
 ```sh
-systemctl status controller.service auto-apps-controller-host-agent.service
-journalctl -b -u controller.service -u auto-apps-controller-host-agent.service --no-pager -n 100
-podman exec systemd-controller sh -c 'echo "$VSOMEIP_CONFIGURATION"'
+systemctl status auto-apps-controller-host-agent.socket auto-apps-controller-host-agent.service controller.service
+systemctl show auto-apps-controller-host-agent.socket -p ActiveState -p Listen -p SocketMode
+ss -xlnp | grep host.sock
+ls -lZ /run/ipc/auto-apps-controller/host.sock
+journalctl -b -u auto-apps-controller-host-agent.socket -u auto-apps-controller-host-agent.service --no-pager -n 100
 systemctl show qm.service engine.service sensors.service -p CPUWeight -p MemoryMax -p ActiveState
 ```
 
-QM checks, **inside `podman exec -it qm /bin/bash` from Root**:
+QM checks (first enter `podman exec -it qm /bin/bash` from Root):
 
 ```sh
-systemctl status controller-qm-agent.service auto-apps-qm-resource-agent.service multimedia.service
-journalctl -b -u controller-qm-agent.service -u auto-apps-qm-resource-agent.service --no-pager -n 100
-systemctl show auto-apps-qm-resource-agent.service -p Type -p ActiveState -p SubState -p NRestarts -p RuntimeDirectory
+systemctl status auto-apps-qm-resource-agent.socket auto-apps-qm-resource-agent.service controller-qm-agent.service multimedia.service
+systemctl show auto-apps-qm-resource-agent.socket -p ActiveState -p Listen -p SocketMode
+ss -xlnp | grep qm.sock
 ls -ldZ /run/auto-apps-qm-agent
-ls -lZ /run/auto-apps-qm-agent/qm.sock /run/vsomeip/vsomeip-0
-findmnt -T /run/auto-apps-qm-agent -o TARGET,SOURCE,FSTYPE,OPTIONS
+ls -lZ /run/auto-apps-qm-agent/qm.sock
+journalctl -b -u auto-apps-qm-resource-agent.socket -u auto-apps-qm-resource-agent.service -u controller-qm-agent.service --no-pager -n 100
 systemctl show multimedia.service -p CPUWeight -p MemoryMax -p ControlGroup -p ActiveState
 ```
 
-For the client ID, look for `VSOMEIP identity: Controller QM Agent
-client=0x1005`. The Root Controller should subsequently report QM agent
-SOME/IP `AVAILABLE`. The previously `OFFLINE` Multimedia cgroup fields
-should show `default (100)`, `unlimited`, and the effective cpuset (if the
-local `systemctl show`/cpuset data is accessible). First verify **read-only**
-values before testing any write. SELinux AVCs may still require specific
-local policy rules for native-helper socket access on the target; no extra
-kernel capabilities or blanket SELinux permissive mode are assumed here.
-
-If the QM resource helper still fails, first inspect its **new** journal
-entries. `HOST-AGENT: bind: Permission denied` after this path change is not
-necessarily a mount error: check the process label, directory label and AVC
-records. If the helper becomes active but the controller still reports
-`OFFLINE`, check that the QM proxy can connect to the *same* socket inode in
-its read-only bind mount and that SELinux allows the connect operation.
-Do not silently treat an `active` Quadlet state as an end-to-end link test.
+An inherited listener failure is now logged as
+`HOST-AGENT: systemd socket activation: <reason>`; the old
+`refusing to replace foreign path` and `HOST-AGENT: bind` paths are no longer
+used. First confirm that **both socket and service units** are active before
+interpreting any QM `OFFLINE` value. Look for `RESOURCE-AGENT: scope=QM` and
+`VSOMEIP identity: Controller QM Agent client=0x1005`. A live socket unit and
+successful helper start still do not guarantee SELinux permits the
+`qm_container_ipc_t` container to connect. Check AVC records if the QM
+resource path remains unavailable. Verify read-only resource values before
+any manual tuning operation.
 
 The QM native helper's write gate is `AUTO_APPS_HOST_AGENT_TUNING`; set to
 `0` to disable QM-side systemd writes. The Root helper has the same separate

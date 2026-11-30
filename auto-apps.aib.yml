@@ -87,16 +87,12 @@ content:
       text: |
         D /run/ipc/auto-apps-controller 0700 root root -
         L /run/auto-apps-controller - - - - /run/ipc/auto-apps-controller
-        D /run/ipc/auto-apps-qm-agent 0700 root root -
-        L /run/auto-apps-qm-agent - - - - /run/ipc/auto-apps-qm-agent
     - path: /etc/containers/systemd/qm.container.d/vsomeip-qm.conf
       text: |
         [Container]
         Volume=/run/ipc/:/run/ipc/
         Volume=/run/vsomeip/:/run/vsomeip/
         Volume=/run/dlt/:/run/dlt/
-        Volume=/run/auto-apps-controller/:/run/auto-apps-controller/
-        Volume=/run/auto-apps-qm-agent/:/run/auto-apps-qm-agent/
     - path: /usr/lib/systemd/system/dlt.service
       text: |
         [Unit]
@@ -146,31 +142,23 @@ content:
 
         [Install]
         WantedBy=sockets.target
-    - path: /usr/lib/systemd/system/controller.socket
-      text: |
-        [Unit]
-        Description=controller activation socket
-        After=systemd-tmpfiles-setup.service
-
-        [Socket]
-        ListenStream=%t/auto-apps-controller/host.sock
-        SocketUser=root
-        SocketGroup=root
-        SELinuxContextFromNet=yes
-
-        [Install]
-        WantedBy=sockets.target
+    # The Root systemd manager owns the private resource-helper listening
+    # socket.  The 28-byte protocol uses SOCK_SEQPACKET, NOT SOCK_STREAM.
     - path: /usr/lib/systemd/system/auto-apps-controller-host-agent.socket
       text: |
         [Unit]
-        Description=auto-apps-controller-host-agent activation socket
+        Description=Auto Apps Root resource-agent activation socket
         After=systemd-tmpfiles-setup.service
 
         [Socket]
-        ListenStream=%t/auto-apps-qm-agent/qm.sock
+        ListenSequentialPacket=/run/ipc/auto-apps-controller/host.sock
+        Service=auto-apps-controller-host-agent.service
+        Accept=no
         SocketUser=root
         SocketGroup=root
-        SELinuxContextFromNet=yes
+        SocketMode=0600
+        DirectoryMode=0700
+        FileDescriptorName=auto-apps-root-controller
 
         [Install]
         WantedBy=sockets.target
@@ -229,12 +217,13 @@ content:
       text: |
         [Unit]
         Description=Auto Apps restricted root systemd resource agent (DEMO)
-        Wants=systemd-tmpfiles-setup.service
-        After=systemd-tmpfiles-setup.service
         Requires=auto-apps-controller-host-agent.socket
+        After=auto-apps-controller-host-agent.socket
 
         [Service]
-        Type=simple
+        Type=notify
+        NotifyAccess=main
+        Environment=AUTO_APPS_AGENT_SCOPE=root
         Environment=AUTO_APPS_HOST_AGENT_TUNING=1
         ExecStart=/usr/bin/controller-host-agent
         Restart=on-failure
@@ -243,7 +232,6 @@ content:
         PrivateTmp=yes
         ProtectHome=yes
         ProtectSystem=strict
-        ReadWritePaths=/run/ipc/auto-apps-controller
 
         [Install]
         WantedBy=multi-user.target
@@ -251,9 +239,9 @@ content:
       text: |
         [Unit]
         Description=Auto Apps SOME/IP resource controller (root, ipc_t)
-        Wants=routingmanagerd.service auto-apps-controller-host-agent.service
+        Requires=auto-apps-controller-host-agent.service
+        Wants=routingmanagerd.service
         After=routingmanagerd.service auto-apps-controller-host-agent.service
-        Requires=controller.socket
 
         [Container]
         Image=localhost/auto-apps
@@ -394,8 +382,6 @@ content:
   add_symlinks:
     - link: /etc/systemd/system/sockets.target.wants/routingmanagerd.socket
       target: /usr/lib/systemd/system/routingmanagerd.socket
-    - link: /etc/systemd/system/sockets.target.wants/controller.socket
-      target: /usr/lib/systemd/system/controller.socket
     - link: /etc/systemd/system/sockets.target.wants/auto-apps-controller-host-agent.socket
       target: /usr/lib/systemd/system/auto-apps-controller-host-agent.socket
   systemd:
@@ -482,17 +468,35 @@ qm:
       # the Root/QM boundary.  The native QM systemd manager must create and
       # own this socket directory (NOT Root /run/ipc tmpfiles).  Do not mount
       # the root-shared ipc_var_run_t tree for this private resource channel.
+      - path: /usr/lib/systemd/system/auto-apps-qm-resource-agent.socket
+        text: |
+          [Unit]
+          Description=Auto Apps QM-local resource-agent activation socket
+
+          [Socket]
+          ListenSequentialPacket=/run/auto-apps-qm-agent/qm.sock
+          Service=auto-apps-qm-resource-agent.service
+          Accept=no
+          SocketUser=root
+          SocketGroup=root
+          SocketMode=0600
+          DirectoryMode=0700
+          FileDescriptorName=auto-apps-qm-resource
+
+          [Install]
+          WantedBy=sockets.target
       - path: /etc/systemd/system/auto-apps-qm-resource-agent.service
         text: |
           [Unit]
           Description=Auto Apps restricted QM systemd resource helper (DEMO)
+          Requires=auto-apps-qm-resource-agent.socket
+          After=auto-apps-qm-resource-agent.socket
 
           [Service]
           Type=notify
           NotifyAccess=main
           Environment=AUTO_APPS_AGENT_SCOPE=qm
           Environment=AUTO_APPS_HOST_AGENT_TUNING=1
-          SecurityLabelType=qm_container_ipc_t
           ExecStart=/usr/bin/controller-host-agent
           Restart=on-failure
           RestartSec=3
@@ -500,9 +504,6 @@ qm:
           PrivateTmp=yes
           ProtectHome=yes
           ProtectSystem=strict
-          RuntimeDirectory=auto-apps-qm-agent
-          RuntimeDirectoryMode=0700
-          RuntimeDirectoryPreserve=restart
 
           [Install]
           WantedBy=multi-user.target
@@ -675,6 +676,7 @@ qm:
 
     systemd:
       enabled_services:
+        - auto-apps-qm-resource-agent.socket
         - auto-apps-qm-resource-agent.service
 
 #network:

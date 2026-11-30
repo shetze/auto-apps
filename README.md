@@ -278,14 +278,30 @@ resume Reverse immediately, followed by 20 seconds Forward. Watch the
 samples. The specified 60-second period is the requested simulation schedule,
 not a real vehicle-control or functional-safety implementation.
 
-## QM controller resource socket (AutoSD)
+## Controller resource sockets (systemd socket activation)
 
-The native `auto-apps-qm-resource-agent.service` and the QM-local
-`controller-qm-agent.service` now exchange bounded resource commands through
-`/run/auto-apps-qm-agent/qm.sock` (not the Root-shared `/run/ipc` volume).
-The QM systemd manager provisions the private directory via `RuntimeDirectory`,
-and `Type=notify` defers the dependent Quadlet until the listener is ready.
-This fixes missing-directory and shared-IPC-directory startup errors observed
-on AutoSD 10. The native helper and the QM container still need SELinux
-permission to create/connect to this local socket; inspect AVCs if a later
-`bind` or `connect` fails. See `CONTROLLER.md` for target-system checks.
+Root systemd now creates and listens on
+`/run/ipc/auto-apps-controller/host.sock` through
+`auto-apps-controller-host-agent.socket`.  QM systemd separately creates
+`/run/auto-apps-qm-agent/qm.sock` through
+`auto-apps-qm-resource-agent.socket`.  Both are **AF_UNIX SOCK_SEQPACKET**
+listeners (matching the 28-byte Controller IPC protocol), mode `0600` in
+private directories.  The shared `controller-host-agent` binary consumes
+systemd's single inherited FD (fd 3) and never calls `bind()`, `chmod()` or
+`unlink()` on these sockets. It validates `LISTEN_PID`, `LISTEN_FDS`, socket
+name, type, listening state and path before accepting a request.
+
+The QM-local socket directory is created by the **QM socket unit**, not via
+Root tmpfiles and not via `RuntimeDirectory` of the helper.  Only the
+QM-local controller proxy mounts it read-only.  Existing vsomeip and DLT
+Root-to-QM IPC mounts remain unchanged.  Each native resource helper uses
+`Type=notify` and sends READY only after receiving its valid listener;
+SOME/IP containers are ordered after their helper services.
+
+**Migration:** The obsolete Root `controller.socket` is removed from the
+manifest; old installations must disable and stop it before switching to the
+new Root socket unit.  Rebooting into the rebuilt AIB image clears obsolete
+`/run` sockets.  Do not remove an unknown socket belonging to a live service.
+SELinux permissions for `ipc_t` / `qm_container_ipc_t` socket connections still
+require verification on AutoSD 10; do not make socket paths world-writable.
+See `CONTROLLER.md` for migration and target-system diagnostics.
