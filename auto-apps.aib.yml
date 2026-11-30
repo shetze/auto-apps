@@ -80,6 +80,23 @@ content:
       text: |
         D /run/ipc/dlt 01777 root root -
         L /run/dlt - - - - /run/ipc/dlt
+    # Controller talks to SOME/IP from an ipc_t root container, exactly like
+    # the Engine. Host systemd operations are delegated to a native helper;
+    # the Controller container never gets the host systemd D-Bus socket.
+    - path: /usr/lib/tmpfiles.d/auto-apps-controller.conf
+      text: |
+        D /run/ipc/auto-apps-controller 0700 root root -
+        L /run/auto-apps-controller - - - - /run/ipc/auto-apps-controller
+        D /run/ipc/auto-apps-qm-agent 0700 root root -
+        L /run/auto-apps-qm-agent - - - - /run/ipc/auto-apps-qm-agent
+    - path: /etc/containers/systemd/qm.container.d/vsomeip-qm.conf
+      text: |
+        [Container]
+        Volume=/run/ipc/:/run/ipc/
+        Volume=/run/vsomeip/:/run/vsomeip/
+        Volume=/run/dlt/:/run/dlt/
+        Volume=/run/auto-apps-controller/:/run/auto-apps-controller/
+        Volume=/run/auto-apps-qm-agent/:/run/auto-apps-qm-agent/
     - path: /usr/lib/systemd/system/dlt.service
       text: |
         [Unit]
@@ -129,12 +146,6 @@ content:
         
         [Install]
         WantedBy=sockets.target
-    - path: /etc/containers/systemd/qm.container.d/vsomeip-qm.conf
-      text: |
-        [Container]
-        Volume=/run/ipc/:/run/ipc/
-        Volume=/run/vsomeip/:/run/vsomeip/
-        Volume=/run/dlt/:/run/dlt/
     - path: /etc/containers/systemd/dlt.container
       text: |
         [Unit]
@@ -186,12 +197,6 @@ content:
         
         [Install]
         WantedBy=multi-user.target
-    # Controller talks to SOME/IP from an ipc_t root container, exactly like
-    # the Engine. Host systemd operations are delegated to a native helper;
-    # the Controller container never gets the host systemd D-Bus socket.
-    - path: /usr/lib/tmpfiles.d/auto-apps-controller.conf
-      text: |
-        d /run/ipc/auto-apps-controller 0700 root root -
     - path: /etc/systemd/system/auto-apps-controller-host-agent.service
       text: |
         [Unit]
