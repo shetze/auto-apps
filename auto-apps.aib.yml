@@ -458,6 +458,7 @@ qm:
           NotifyAccess=main
           Environment=AUTO_APPS_AGENT_SCOPE=qm
           Environment=AUTO_APPS_HOST_AGENT_TUNING=1
+          SecurityLabelType=qm_container_ipc_t
           ExecStart=/usr/bin/controller-host-agent
           Restart=on-failure
           RestartSec=3
