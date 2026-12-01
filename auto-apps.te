@@ -28,6 +28,6 @@ allow qm_t vsomeip_var_run_t:sock_file { open read unlink };
 #============= vsomeip_t ==============
 allow vsomeip_t ipc_t:unix_stream_socket connectto;
 allow vsomeip_t ipc_var_run_t:dir { add_name search remove_name write };
-allow vsomeip_t ipc_var_run_t:sock_file { create write };
+allow vsomeip_t ipc_var_run_t:sock_file { create unlink write };
 allow vsomeip_t ipc_var_run_t:file { create lock open write };
 
