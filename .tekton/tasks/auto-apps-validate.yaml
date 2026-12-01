@@ -20,7 +20,7 @@ spec:
     default: 00:25:00
   - name: console-driver
     type: string
-    default: serial
+    default: console
   workspaces:
   - name: source
   steps:
@@ -63,6 +63,8 @@ spec:
       # credentials, rather than forwarding this pod's unrelated Tekton pull auth.
       timeout --kill-after=15 650 jmp shell --client-config "$JMP_CLIENT_CONFIG" --lease "$lease" <<EOF | tee .ci-artifacts/flash.log
       set -e
+      j --help
+      j "$CONSOLE_DRIVER" pipe --help
       j flasher flash oci://$DISK_IMAGE
       j power on
       echo AUTO_APPS_CI_FLASHED

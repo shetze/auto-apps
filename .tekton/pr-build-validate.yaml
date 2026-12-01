@@ -75,7 +75,7 @@ spec:
       default: 00:30:00
     - name: console-driver
       type: string
-      default: serial
+      default: console
     workspaces:
     - name: shared-workspace
     tasks:

@@ -61,7 +61,7 @@ def run(revision, driver, boot_timeout, test_timeout):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--revision', required=True)
-    parser.add_argument('--console-driver', default='serial')
+    parser.add_argument('--console-driver', default='console')
     parser.add_argument('--boot-timeout', type=int, default=300)
     parser.add_argument('--test-timeout', type=int, default=480)
     args = parser.parse_args()
