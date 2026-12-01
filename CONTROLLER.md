@@ -2,7 +2,10 @@
 
 The Controller is **demo-only**, not a safety-certified controller or an
 alternative to AutoSD partition/SELinux isolation. SOME/IP client IDs and the
-`tuning_enabled` flag are not authentication. Do not deploy writable tuning
+`tuning_enabled` flag are not authentication. The local Controller UI password
+protects the two interactive entry points only; it is not server-side access
+control, does not authenticate SOME/IP clients, and does not protect telemetry
+or tuning requests issued by other programs. Do not deploy writable tuning
 outside a trusted, isolated demonstration setup.
 
 ## Architecture
@@ -112,11 +115,93 @@ and add only narrowly scoped policy rules if needed. Avoid `--privileged`,
 
 ## Monitor and manual tuning
 
-In `multimedia-client`, press `C` for the Controller view, `T` to enable edit,
-Up/Down to select an option, `+/-` to change the proposal, Enter to submit and
-Esc to cancel. Confirmation is asynchronous; `APPLIED` appears only after a
-matching service/helper response. Live measurements have separate per-knob
-statuses (`UNKNOWN`, `OFFLINE`, `TIMEOUT`, `DENIED`, `UNSUPPORTED`).
+### Configure the local PIN/password
+
+There is no factory PIN and no plaintext password in the image. Until a valid
+verifier is configured, `C` displays a setup hint and the Controller view stays
+locked. Radio, video and the existing interference monitor are unaffected.
+
+For the AutoSD deployment, run the following in the QM environment, where the
+`systemd-multimedia` container is running:
+
+```sh
+podman exec -ti systemd-multimedia multimedia-client --set-controller-password
+podman exec -ti systemd-multimedia multimedia-client
+```
+
+The first command works without a SOME/IP connection and asks twice for the
+same credential. Use a PIN or password of 4–128 printable ASCII characters;
+prefer a long password if unauthorized people may have access to the console.
+The input is masked, and the password is not passed on the command line,
+in an environment variable or in a log message. The client stores only a
+randomly salted PBKDF2-HMAC-SHA256 verifier (600,000 iterations) in
+`/etc/auto-apps/controller-password.hash` inside the container (mode `0600`).
+The setup command replaces the verifier atomically only after confirmation.
+Shell access to the container allows provisioning or resetting the local UI
+credential; a short numeric PIN is only a demonstration deterrent.
+
+The verifier survives restarting the client, not necessarily recreating the
+container (e.g. Quadlet replacement or a new image). To reuse it after a
+container replacement, keep a private copy outside the container in QM:
+
+```sh
+umask 077
+mkdir -p "$HOME/.config/auto-apps"
+podman cp systemd-multimedia:/etc/auto-apps/controller-password.hash \
+    "$HOME/.config/auto-apps/controller-password.hash"
+chmod 600 "$HOME/.config/auto-apps/controller-password.hash"
+# After container recreation, before launching the client:
+podman exec systemd-multimedia mkdir -p /etc/auto-apps
+podman cp "$HOME/.config/auto-apps/controller-password.hash" \
+    systemd-multimedia:/etc/auto-apps/controller-password.hash
+podman exec systemd-multimedia chmod 600 /etc/auto-apps/controller-password.hash
+```
+
+For native execution or a separately provisioned persistent configuration,
+`AUTO_APPS_CONTROLLER_PASSWORD_FILE` may point to a different regular file.
+Its parent must already exist (except for the default `/etc/auto-apps` path).
+For example, as an unprivileged user:
+
+```sh
+mkdir -p -m 700 "$HOME/.config/auto-apps"
+export AUTO_APPS_CONTROLLER_PASSWORD_FILE="$HOME/.config/auto-apps/controller-password.hash"
+multimedia-client --set-controller-password
+multimedia-client
+```
+
+The verifier is loaded when the client starts. After changing it, restart the
+client. Missing, malformed, symlinked, non-regular or group/other-accessible
+verifier files fail closed. Keep backups private: a verifier can be used to
+try passwords offline. There is deliberately no shared image password, no new
+SELinux permission, and no new server-side secret. Building the client now
+requires OpenSSL development headers (`openssl-devel` on AutoSD/Fedora).
+
+### Interactive access and tuning
+
+- `C`: open the masked PIN/password prompt. Successful confirmation opens
+  the Controller in `[VIEW]` mode, with tuning locked. Escape cancels the
+  prompt without opening the view.
+- `T`: while in the resource view, enter the same credential again to unlock
+  `[EDIT]`. This requires a connected, fresh Controller with server tuning
+  enabled. Escape cancels the prompt and leaves the view locked.
+- In a prompt, use Enter to confirm, Backspace to delete, Ctrl+U to clear and
+  Escape to cancel. All ordinary keys (including `C`, `T`, `Q`, `+` and `-`)
+  are password input rather than application shortcuts. A failed attempt
+  imposes a two-second local retry delay that is not reset by closing/reopening
+  the prompt. No repeated prompt is required for individual tuning operations.
+- In `[EDIT]`, Up/Down selects an option, `+/-` changes the proposal, Enter
+  submits and Escape cancels the proposal (or closes the view if none is
+  pending). `T` locks tuning; `D` enters CPU diagnostics and also locks tuning.
+  Closing the Controller (`C` or Escape), leaving edit mode, losing fresh
+  Controller telemetry or disabling server tuning revokes the relevant local
+  grant and discards any unsubmitted edit. Re-entering requires a new password
+  check. `D` or Escape returns from diagnostics to `[VIEW]`.
+
+Confirmation is asynchronous; `APPLIED` appears only after a matching
+service/helper response. Locking does not undo already applied settings or
+cancel requests already submitted. Automatic QM mitigation continues to
+operate independently of the local UI. Live measurements have separate
+per-knob statuses (`UNKNOWN`, `OFFLINE`, `TIMEOUT`, `DENIED`, `UNSUPPORTED`).
 
 **CPUWeight includes `idle` below numeric `1`.** For example the QM row
 allows `11 -> 1 -> idle` with `-`, and `idle -> 1` with `+`. The wire protocol

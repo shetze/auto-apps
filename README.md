@@ -14,7 +14,21 @@ both partitions keep their own systemd resource authority while the SOME/IP
 services use the established shared UDS route. The global
 `/etc/vsomeip.json` is unchanged.
 
-Press `C` in `multimedia-client` for the Controller monitor and `T` for tuning.
+Press `C` in `multimedia-client` for the password-protected Controller monitor
+and `T` to authenticate again and unlock tuning. Configure the local PIN/password
+once in the running Multimedia container (or natively with the same client):
+
+```sh
+podman exec -ti systemd-multimedia multimedia-client --set-controller-password
+podman exec -ti systemd-multimedia multimedia-client
+```
+
+No default PIN is shipped. `C` and `T` require separate confirmations; individual
+edits do not. Closing the view or locking tuning revokes its local grant.
+This is a local console lock, not SOME/IP authentication. See [CONTROLLER.md](CONTROLLER.md)
+for native configuration, verifier storage, container-recreation persistence and
+security limitations. Client builds require `openssl-devel`.
+
 CPUWeight can now be lowered from numeric `1` to `idle` and raised again
 (`11 -> 1 -> idle -> 1`). The Controller records automatic Multimedia CPU
 load reductions, restores the original target in bounded steps after 90 seconds

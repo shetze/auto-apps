@@ -1,0 +1,135 @@
+#include "controller-auth.hpp"
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <sys/stat.h>
+#include <unistd.h>
+
+using namespace controller_auth;
+
+// Keep checks (including their side effects) active in Release/RPM builds.
+#define CHECK(expr) do { if (!(expr)) { \
+    std::cerr << "CHECK failed at line " << __LINE__ << ": " << #expr << '\n'; \
+    std::abort(); \
+} } while (false)
+
+static void type(Secret &input, const char *password) {
+    for (const char *p = password; *p; ++p) CHECK(input.append(*p));
+}
+
+int main() {
+    Secret correct, wrong, too_short;
+    type(correct, "C+tQ- 9261");
+    type(wrong, "incorrect");
+    type(too_short, "123");
+    CHECK(!too_short.valid());
+    CHECK(!Verifier::create(too_short).configured());
+    CHECK(!correct.matches(wrong));
+    Secret confirmation;
+    type(confirmation, "C+tQ- 9261x");
+    confirmation.backspace();
+    CHECK(correct.matches(confirmation));
+    confirmation.clear();
+    CHECK(confirmation.size() == 0 && !confirmation.valid());
+    for (unsigned i = 0; i < kMaxPassword; ++i) CHECK(confirmation.append('a'));
+    CHECK(!confirmation.append('a') && !confirmation.valid());
+    confirmation.backspace();
+    CHECK(confirmation.size() == 0 && !confirmation.invalid());
+    CHECK(!confirmation.append(0x20ac) && !confirmation.valid());
+    confirmation.clear();
+
+    const auto verifier = Verifier::create(correct);
+    CHECK(verifier.configured());
+    CHECK(verifier.verify(correct) && !verifier.verify(wrong));
+    CHECK(verifier.encode() != Verifier::create(correct).encode()); // random salt
+    const auto parsed = Verifier::parse(verifier.encode());
+    CHECK(parsed.configured() && parsed.verify(correct));
+    CHECK(!Verifier::parse("1234").configured());
+    CHECK(!Verifier::parse(verifier.encode() + "\n").configured());
+    auto malformed = verifier.encode(); malformed.back() = 'z';
+    CHECK(!Verifier::parse(malformed).configured());
+    malformed = verifier.encode(); malformed.replace(14, 6, "000001");
+    CHECK(!Verifier::parse(malformed).configured());
+
+    // Verify interoperability against an independently computed test vector.
+    Secret vector_password; type(vector_password, "1234");
+    CHECK(Verifier::parse("pbkdf2-sha256$600000$000102030405060708090a0b0c0d0e0f$9f39d9c71c22c4c459bc2cbacc6d74e2184185d671d91f0a34a6834413a0849d").verify(vector_password));
+
+    char dir[] = "/tmp/controller-auth-test-XXXXXX";
+    CHECK(mkdtemp(dir));
+    const std::string file = std::string(dir) + "/auth.hash";
+    CHECK(!Verifier::load(file).configured());
+    CHECK(store(file, verifier));
+    struct stat st{};
+    CHECK(stat(file.c_str(), &st) == 0 && (st.st_mode & 0777) == 0600);
+    CHECK(Verifier::load(file).verify(correct));
+    CHECK(chmod(file.c_str(), 0644) == 0);
+    CHECK(!Verifier::load(file).configured());
+    CHECK(store(file, verifier));
+    CHECK(!store(file, Verifier{})); // must preserve existing verifier
+    CHECK(Verifier::load(file).verify(correct));
+    const std::string link = std::string(dir) + "/link";
+    CHECK(symlink(file.c_str(), link.c_str()) == 0);
+    CHECK(!Verifier::load(link).configured());
+    const std::string fifo = std::string(dir) + "/fifo";
+    CHECK(mkfifo(fifo.c_str(), 0600) == 0);
+    CHECK(!Verifier::load(fifo).configured());
+    { std::ofstream out(file); out << "malformed\n"; }
+    CHECK(!Verifier::load(file).configured());
+    unlink(fifo.c_str()); unlink(link.c_str()); unlink(file.c_str()); rmdir(dir);
+
+    auto now = Clock::now();
+    Gate missing(Verifier{});
+    missing.begin_open();
+    type(missing.input(), "1234");
+    CHECK(missing.submit(true, now) == Result::NotConfigured);
+    CHECK(!missing.visible() && !missing.tuning() && missing.input().size() == 0);
+    missing.cancel();
+    CHECK(!missing.prompting());
+
+    Gate gate(parsed);
+    CHECK(!gate.visible() && !gate.tuning() && !gate.prompting());
+    gate.begin_tune(true); // cannot tune before view authentication
+    CHECK(!gate.prompting());
+    gate.begin_open();
+    CHECK(gate.challenge() == Challenge::Open && !gate.visible());
+    type(gate.input(), "incorrect");
+    CHECK(gate.submit(true, now) == Result::Rejected);
+    CHECK(!gate.visible() && gate.failed() && gate.input().size() == 0);
+    CHECK(gate.retry_seconds(now) == 2);
+    gate.cancel(); gate.begin_open();
+    type(gate.input(), "C+tQ- 9261");
+    CHECK(gate.submit(true, now) == Result::RetryLater);
+    now += std::chrono::seconds(2);
+    type(gate.input(), "C+tQ- 9261");
+    CHECK(gate.submit(false, now) == Result::Success); // view works offline
+    CHECK(gate.visible() && !gate.tuning() && !gate.prompting());
+    gate.begin_tune(false);
+    CHECK(!gate.prompting());
+    gate.begin_tune(true);
+    CHECK(gate.challenge() == Challenge::Tune && !gate.tuning());
+    type(gate.input(), "C+tQ- 9261");
+    gate.cancel();
+    CHECK(gate.visible() && !gate.tuning() && gate.input().size() == 0);
+    gate.begin_tune(true); type(gate.input(), "incorrect");
+    CHECK(gate.submit(true, now) == Result::Rejected);
+    CHECK(gate.visible() && !gate.tuning());
+    now += std::chrono::seconds(2);
+    type(gate.input(), "C+tQ- 9261");
+    CHECK(gate.submit(true, now) == Result::Success);
+    CHECK(gate.visible() && gate.tuning());
+    gate.leave_tuning();
+    CHECK(gate.visible() && !gate.tuning());
+    gate.begin_tune(true); type(gate.input(), "C+tQ- 9261");
+    CHECK(gate.submit(false, now) == Result::Unavailable);
+    CHECK(!gate.tuning() && !gate.prompting() && gate.input().size() == 0);
+    gate.begin_tune(true); type(gate.input(), "C+tQ- 9261");
+    CHECK(gate.submit(true, now) == Result::Success);
+    gate.close();
+    CHECK(!gate.visible() && !gate.tuning() && !gate.prompting());
+    gate.begin_open();
+    CHECK(gate.prompting() && !gate.visible()); // no session cache across close
+    gate.cancel();
+    CHECK(!gate.visible());
+    std::cout << "controller authentication tests passed\n";
+}

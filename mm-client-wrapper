@@ -1,2 +1,2 @@
 #!/usr/bin/env bash
-podman exec -ti systemd-multimedia multimedia-client
+exec podman exec -ti systemd-multimedia multimedia-client "$@"

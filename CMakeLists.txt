@@ -8,6 +8,7 @@ find_package (vsomeip3 2.6.0 REQUIRED)
 set(CURSES_NEED_NCURSES TRUE)
 set(CURSES_NEED_WIDE TRUE)
 find_package(Curses REQUIRED)
+find_package(OpenSSL REQUIRED)
 find_package( Boost 1.55 COMPONENTS system thread log REQUIRED )
 
 # libcaca decodes native multi-frame canvases and ASCII/ANSI artwork.  Keep
@@ -34,13 +35,13 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_executable(multimedia-service mm-service.cpp vsomeip-identity.hpp services.hpp demo-health.hpp mm-demo-health.hpp demo-modes.hpp radio-stations.cpp)
 target_link_libraries(multimedia-service  vsomeip3 ${Boost_LIBRARIES})
 
-add_executable(multimedia-client mm-client.cpp mm-video.cpp mm-video.hpp vsomeip-identity.hpp
+add_executable(multimedia-client mm-client.cpp controller-auth.cpp controller-auth.hpp mm-video.cpp mm-video.hpp vsomeip-identity.hpp
                mm-client-state.hpp demo-health.hpp demo-modes.hpp services.hpp
                sensors-protocol.hpp sensors-client-state.hpp)
 target_include_directories(multimedia-client PRIVATE ${CURSES_INCLUDE_DIRS} ${LIBCACA_INCLUDE_DIR})
 target_compile_definitions(multimedia-client PRIVATE
     MM_DEFAULT_VIDEO_DIR=\"${CMAKE_INSTALL_FULL_DATADIR}/auto-apps/animations\")
-target_link_libraries(multimedia-client  vsomeip3 ${Boost_LIBRARIES} ${CURSES_LIBRARIES} ${LIBCACA_LIBRARY})
+target_link_libraries(multimedia-client  vsomeip3 ${Boost_LIBRARIES} ${CURSES_LIBRARIES} ${LIBCACA_LIBRARY} OpenSSL::Crypto)
 
 add_executable(engine-service engine-service.cpp vsomeip-identity.hpp services.hpp demo-health.hpp engine-memory.hpp demo-modes.hpp)
 target_link_libraries(engine-service  vsomeip3 ${Boost_LIBRARIES})
@@ -88,6 +89,10 @@ install(DIRECTORY animations/
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(controller-auth-test tests/controller-auth-test.cpp controller-auth.cpp controller-auth.hpp)
+    target_include_directories(controller-auth-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(controller-auth-test OpenSSL::Crypto)
+    add_test(NAME controller-auth-test COMMAND controller-auth-test)
     add_executable(demo-cpu-test tests/demo-cpu-test.cpp demo-cpu.hpp demo-health.hpp)
     target_include_directories(demo-cpu-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(demo-cpu-test pthread)

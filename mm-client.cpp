@@ -35,6 +35,7 @@
 #include "demo-health.hpp"
 #include "demo-modes.hpp"
 #include "controller-ui-state.hpp"
+#include "controller-auth.hpp"
 #include "fast-warning.hpp"
 
 namespace {
@@ -197,6 +198,7 @@ void on_engine_health_event(const std::shared_ptr<vsomeip::message> &event) {
 void on_controller_availability(vsomeip::service_t, vsomeip::instance_t, bool online) {
     std::lock_guard<std::mutex> lock(controller_mutex);
     controller_online = online;
+    if (!online) controller_seen = false;
 }
 void on_controller_status(const std::shared_ptr<vsomeip::message> &msg) {
     auto payload = msg->get_payload();
@@ -364,7 +366,7 @@ int palette_color(TextColor color) {
 
 class Terminal {
 public:
-    bool initialize() {
+    bool initialize(bool redirect_logs = true) {
         if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO)) {
             std::cerr << "multimedia-client requires an interactive terminal (TTY)\n";
             return false;
@@ -408,7 +410,7 @@ public:
             init_pair(PairHeading, COLOR_WHITE, background);
             colors_ = true;
         }
-        redirect_console_logs();
+        if (redirect_logs) redirect_console_logs();
         return true;
     }
 
@@ -1088,6 +1090,27 @@ private:
     }
 
 public:
+    void render_password(const std::string &title, const controller_auth::Secret &input,
+                         const std::string &message, bool accepting = true) const {
+        erase();
+        int height, width;
+        getmaxyx(stdscr, height, width);
+        if (height < 7 || width < 30) {
+            draw_text(0, 0, width - 1, "Resize terminal (min 30x7)", PairWarning);
+            refresh();
+            return;
+        }
+        draw_text(0, 2, width - 4, title, PairHeading, true);
+        draw_text(2, 2, width - 4, "PIN / password:", PairNormal);
+        if (accepting)
+            draw_text(3, 2, width - 4, std::string(input.size(), '*'));
+        draw_text(4, 2, width - 4, message, PairWarning);
+        draw_text(6, 2, width - 4, accepting ?
+                  "Enter Confirm  Backspace Delete  Ctrl+U Clear  Esc Cancel" :
+                  "Esc Cancel", PairMuted);
+        refresh();
+    }
+
     void render_controller(const controller::Snapshot &view, bool online,
                            bool fresh, bool tune_mode, std::size_t selected,
                            bool editing, std::uint32_t proposed, bool diagnostics=false) const {
@@ -1103,11 +1126,13 @@ public:
         draw_text(1, 2, width - 4,
                   std::string(online && fresh ? "CONNECTED" : "UNAVAILABLE / STALE") +
                   "  |  QM RESOURCE GUARD  |  " +
-                  (view.tuning_enabled ? "TUNING ENABLED" : "TUNING LOCKED"),
+                  (!online || !fresh || !view.tuning_enabled ? "TUNING UNAVAILABLE" :
+                   tune_mode ? "TUNING UNLOCKED" : "TUNING LOCKED"),
                   online && fresh ? PairGood : PairError);
         draw_text(2, 2, width - 4,
-                  diagnostics ? "C Close  D Back to tuning  Esc Back" :
-                  "C Close  D CPU diagnostics  T Tuning  Arrows Select  +/- Change  Enter Apply", PairMuted);
+                  diagnostics ? "C Close  D Back to resource view  Esc Back" :
+                  (tune_mode ? "C Close  D Diagnostics  T Lock  Arrows Select  +/- Change  Enter Apply" :
+                   "C Close  D CPU diagnostics  T Unlock tuning  Arrows Select"), PairMuted);
         const int xs[4] = {23, 37, 51, 65};
         draw_text(4, 2, 20, "RESOURCE / STATUS", PairMuted);
         for (unsigned j=0; j<4; ++j)
@@ -1291,9 +1316,85 @@ void handle_key(wint_t key, bool &monitor_visible, bool &off_requested) {
     app->send(new_request(method, argument));
 }
 
+// While a challenge is active, every key is handled by the password prompt,
+// never by the radio/controller shortcut dispatcher.
+bool password_enter(int result, wint_t key) {
+    return (result == OK && (key == L'\n' || key == L'\r')) ||
+           (result == KEY_CODE_YES && key == KEY_ENTER);
+}
+bool password_edit(controller_auth::Secret &input, int result, wint_t key) {
+    if ((result == KEY_CODE_YES && key == KEY_BACKSPACE) ||
+        (result == OK && (key == 8 || key == 127))) {
+        input.backspace(); return true;
+    }
+    if (result == OK && key == 21) { input.clear(); return true; } // Ctrl+U
+    if (result == OK && key >= 32) { input.append(key); return true; }
+    return false;
+}
+
+bool read_new_password(const Terminal &terminal, controller_auth::Secret &input,
+                       const std::string &title) {
+    bool redraw = true, too_short = false;
+    for (;;) {
+        if (redraw) {
+            terminal.render_password(title, input,
+                input.invalid() ? "Invalid/too long input; clear and try again" :
+                too_short ? "Enter at least 4 characters" : "4-128 printable ASCII characters");
+            redraw = false;
+        }
+        wint_t key = 0;
+        const int result = terminal.read_key(key);
+        if (result == OK && key == 27) { input.clear(); return false; }
+        if (password_enter(result, key)) {
+            if (input.valid()) { flushinp(); return true; }
+            too_short = true; redraw = true;
+        } else if (password_edit(input, result, key)) {
+            too_short = false; redraw = true;
+        } else if (result == KEY_CODE_YES && key == KEY_RESIZE) {
+            redraw = true;
+        }
+    }
+}
+
+int configure_controller_password() {
+    const auto path = controller_auth::password_file();
+    controller_auth::Verifier verifier;
+    {
+        Terminal terminal;
+        if (!terminal.initialize(false)) return EXIT_FAILURE;
+        controller_auth::Secret first, second;
+        if (!read_new_password(terminal, first, "SET CONTROLLER PIN / PASSWORD") ||
+            !read_new_password(terminal, second, "CONFIRM CONTROLLER PIN / PASSWORD"))
+            return EXIT_FAILURE;
+        if (first.matches(second)) verifier = controller_auth::Verifier::create(first);
+    } // terminal restored and both plaintext buffers cleansed
+    if (!verifier.configured()) {
+        std::cerr << "Passwords did not match or password hashing failed; nothing changed.\n";
+        return EXIT_FAILURE;
+    }
+    if (!controller_auth::store(path, verifier)) {
+        std::cerr << "Could not store controller password verifier at " << path << "\n";
+        return EXIT_FAILURE;
+    }
+    std::cout << "Controller password configured at " << path << "\n";
+    return EXIT_SUCCESS;
+}
+
+bool controller_tuning_available() {
+    std::lock_guard<std::mutex> lock(controller_mutex);
+    return controller_online && controller_seen && controller_state.tuning_enabled &&
+        std::chrono::steady_clock::now() - controller_received_at <= std::chrono::seconds(4);
+}
+
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    if (argc == 2 && std::strcmp(argv[1], "--set-controller-password") == 0)
+        return configure_controller_password();
+    if (argc != 1) {
+        std::cerr << "Usage: multimedia-client [--set-controller-password]\n";
+        return EXIT_FAILURE;
+    }
     if (!setup_vsomeip()) {
         std::cerr << "Couldn't initialize the multimedia client\n";
         return EXIT_FAILURE;
@@ -1312,9 +1413,9 @@ int main() {
         });
 
         bool monitor_visible = false;
-        bool controller_visible = false;
+        controller_auth::Gate controller_gate(
+            controller_auth::Verifier::load(controller_auth::password_file()));
         bool controller_diagnostics = false;
-        bool controller_tuning = false;
         bool controller_editing = false;
         std::size_t controller_selected = 0;
         std::uint32_t controller_proposed = 0;
@@ -1351,32 +1452,71 @@ int main() {
                     before_input.direction == Direction::Reverse && !before_input.mode_stale,
                     monitor_visible, video_visible);
             const bool fast_before_input = before_input.fast_or_last_known_fast();
-            terminal.set_input_timeout(controller_visible ? kRefreshMs :
+            terminal.set_input_timeout((controller_gate.visible() || controller_gate.prompting()) ? kRefreshMs :
                     camera_before_input ? kCameraRefreshMs :
                     (video_visible && !fast_before_input
                      ? video.wait_ms(std::chrono::steady_clock::now()) : kRefreshMs));
             wint_t key = 0;
             const int result = terminal.read_key(key);
+            const bool tuning_available = controller_gate.visible() && controller_tuning_available();
+            if (!tuning_available && (controller_gate.tuning() ||
+                                      controller_gate.challenge() == controller_auth::Challenge::Tune)) {
+                controller_gate.leave_tuning();
+                controller_editing = false;
+                controller_proposed = 0;
+                flushinp();
+                redraw = true;
+                // Do not dispatch a key intended for the now-cancelled challenge.
+                continue;
+            }
             if (result == KEY_CODE_YES && key == KEY_RESIZE) {
                 redraw = true;
+            } else if (controller_gate.prompting()) {
+                const auto auth_now = controller_auth::Clock::now();
+                if (result == OK && key == 27) {
+                    controller_gate.cancel();
+                    flushinp();
+                    redraw = true;
+                } else if (controller_gate.configured() && !controller_gate.cooling_down(auth_now)) {
+                    if (password_enter(result, key)) {
+                        const auto decision = controller_gate.submit(tuning_available, auth_now);
+                        // Drop queued input from the challenge, not controller shortcuts.
+                        flushinp();
+                        if (decision == controller_auth::Result::Success) {
+                            if (controller_gate.tuning() && !controller_tuning_available())
+                                controller_gate.leave_tuning();
+                            controller_editing = false;
+                        }
+                        redraw = true;
+                    } else if (password_edit(controller_gate.input(), result, key)) {
+                        redraw = true;
+                    }
+                }
             } else if (result == OK && (key == L'q' || key == L'Q')) {
+                controller_gate.close();
                 running.store(false);
             } else if (result == OK && (key == L'c' || key == L'C')) {
-                controller_visible = !controller_visible;
+                if (controller_gate.visible()) controller_gate.close();
+                else controller_gate.begin_open();
+                controller_diagnostics = false;
                 controller_editing = false;
+                controller_selected = 0;
+                controller_proposed = 0;
                 redraw = true;
-            } else if (controller_visible) {
+            } else if (controller_gate.visible()) {
                 controller::Snapshot ctrl;
                 { std::lock_guard<std::mutex> lock(controller_mutex); ctrl = controller_state; }
                 const auto &items = controller_ui::rows();
                 if (result == OK && (key == L'd' || key == L'D')) {
                     controller_diagnostics=!controller_diagnostics;
-                    controller_editing=false; redraw=true;
+                    controller_gate.leave_tuning();
+                    controller_editing=false; controller_proposed=0; redraw=true;
                 } else if (controller_diagnostics) {
                     if (result == OK && key == 27) { controller_diagnostics=false; redraw=true; }
                 } else if (result == OK && (key == L't' || key == L'T')) {
-                    controller_tuning = !controller_tuning && ctrl.tuning_enabled;
-                    controller_editing = false; redraw = true;
+                    if (controller_gate.tuning()) controller_gate.leave_tuning();
+                    else controller_gate.begin_tune(tuning_available);
+                    controller_editing = false; controller_proposed = 0; redraw = true;
                 } else if ((result == KEY_CODE_YES && key == KEY_UP) ||
                            (result == OK && key == L'k')) {
                     if (controller_selected) --controller_selected;
@@ -1387,9 +1527,14 @@ int main() {
                     controller_editing = false; redraw = true;
                 } else if (result == OK && key == 27) {
                     if (controller_editing) controller_editing = false;
-                    else controller_visible = false;
+                    else {
+                        controller_gate.close();
+                        controller_diagnostics = false;
+                        controller_selected = 0;
+                    }
+                    controller_proposed = 0;
                     redraw = true;
-                } else if (result == OK && controller_tuning &&
+                } else if (result == OK && controller_gate.tuning() && tuning_available &&
                         (key == L'+' || key == L'-')) {
                     const auto row = items[controller_selected];
                     if (!controller_editing) {
@@ -1409,8 +1554,8 @@ int main() {
                                                             ctrl.nodes[static_cast<unsigned>(row.target)].parent_mask,
                                                             ctrl.nodes[static_cast<unsigned>(row.target)].cpu.period_ms);
                     redraw = true;
-                } else if (result == OK && controller_tuning && controller_editing &&
-                           (key == L'\n' || key == L'\r')) {
+                } else if (controller_gate.tuning() && tuning_available && controller_editing &&
+                           password_enter(result, key)) {
                     const auto row = items[controller_selected];
                     controller::Command cmd;
                     cmd.serial = ++controller_serial;
@@ -1418,7 +1563,7 @@ int main() {
                     cmd.knob = row.knob;
                     cmd.value = controller_proposed;
                     cmd.status = controller::Status::Pending;
-                    if (controller::valid(cmd)) send_controller_tune(cmd);
+                    if (controller::valid(cmd) && controller_tuning_available()) send_controller_tune(cmd);
                     controller_editing = false; redraw = true;
                 }
             } else if (result == OK && (key == L'p' || key == L'P') && monitor_visible) {
@@ -1520,7 +1665,8 @@ int main() {
                     snapshot.direction == Direction::Reverse && !snapshot.mode_stale,
                     monitor_visible, video_visible);
             const bool fast_warning = snapshot.fast_or_last_known_fast() && video_visible;
-            const bool overlay_visible = camera_visible || fast_warning || controller_visible;
+            const bool controller_overlay = controller_gate.visible() || controller_gate.prompting();
+            const bool overlay_visible = camera_visible || fast_warning || controller_overlay;
             if (overlay_visible != overlay_was_visible) {
                 if (overlay_visible)
                     video.pause(now);
@@ -1531,7 +1677,7 @@ int main() {
             }
             // The multimedia service only burns the full CPU budget when an
             // actual moving image is on screen. A warning or library is idle.
-            const bool moving_media = !controller_visible && ((camera_visible &&
+            const bool moving_media = !controller_overlay && ((camera_visible &&
                     sensor_snapshot.fresh_frame(now) != nullptr) ||
                     (video_visible && video.playing() && !overlay_visible));
             if (snapshot.radio.availability == Availability::Available &&
@@ -1542,7 +1688,23 @@ int main() {
                 last_media_active = moving_media;
                 last_media_report = now;
             }
-            if (controller_visible) {
+            if (controller_gate.prompting()) {
+                if (redraw || now - last_rendered >= std::chrono::seconds(1)) {
+                    const bool cooling = controller_gate.cooling_down(now);
+                    const bool configured = controller_gate.configured();
+                    std::string message;
+                    if (!configured) message = "Not configured: run multimedia-client --set-controller-password";
+                    else if (cooling) message = "Access denied. Retry in " +
+                        std::to_string(controller_gate.retry_seconds(now)) + "s";
+                    else if (controller_gate.input().invalid()) message = "Invalid/too long input; clear and try again";
+                    else if (controller_gate.failed()) message = "Access denied. Try again";
+                    else message = "Enter your controller PIN / password";
+                    terminal.render_password(controller_gate.challenge() == controller_auth::Challenge::Open ?
+                        "CONTROLLER ACCESS" : "UNLOCK LIVE TUNING",
+                        controller_gate.input(), message, configured && !cooling);
+                    last_rendered = now; redraw = false;
+                }
+            } else if (controller_gate.visible()) {
                 controller::Snapshot ctrl;
                 bool online, fresh;
                 {
@@ -1555,7 +1717,7 @@ int main() {
                 if (redraw || now - last_rendered >= std::chrono::seconds(1) ||
                     ctrl.sequence != controller_rendered_sequence) {
                     terminal.render_controller(ctrl, online, fresh,
-                        controller_tuning, controller_selected,
+                        controller_gate.tuning(), controller_selected,
                         controller_editing, controller_proposed,controller_diagnostics);
                     controller_rendered_sequence = ctrl.sequence;
                     last_rendered = now; redraw = false;
