@@ -12,3 +12,5 @@ check_operator_access all
 read_buildspace_config
 if [[ ${1:-} == --cleanup ]]; then check_operator_access cleanup-delete; fi
 printf 'Buildspace access verified for %s in %s (PaC: %s).\n' "$OC_USER" "$NAMESPACE" "$PAC_ENDPOINT"
+# Do not request impersonation or extra registry/RBAC privileges for the human.
+printf 'Buildah runtime identities are checked separately by the administrator: scripts/grant-container-build-access.sh --check\n'

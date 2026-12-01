@@ -31,7 +31,16 @@ if args[:1]==['-n']: args=args[2:]
 if args[:2]==['get','namespace']:
     print(json.dumps({'metadata':{'labels':{'app.kubernetes.io/part-of':os.environ.get('NS_LABEL','auto-apps')}}})); sys.exit(0)
 if args[:2]==['get','clusterrole']: print('clusterrole/'+args[2]); sys.exit(0)
-if args[:2]==['get','sa']: print('pipeline'); sys.exit(0)
+if args[:2]==['get','sa']:
+    if args[2]=='ado-build' and os.environ.get('NO_AIB_SA'): sys.exit(1)
+    print('serviceaccount/'+args[2]); sys.exit(0)
+if args[:2]==['get','scc']:
+    print(json.dumps({'allowPrivilegedContainer':bool(os.environ.get('PRIV_SCC')),'runAsUser':{'type':'RunAsAny'},'allowedCapabilities':['SETFCAP']})); sys.exit(0)
+if args[:2]==['get','service']: print('service/'+args[2]); sys.exit(0)
+if args[:2]==['get','imagestream']: print('imagestream/'+args[2]); sys.exit(0)
+if args[:3]==['get','configmap','builder-devspaces-config']: print('automotive-dev-operator-system'); sys.exit(0)
+if args[:3]==['get','configmap','auto-apps-registry-ca']:
+    print('-----BEGIN CERTIFICATE-----\nmock\n-----END CERTIFICATE-----'); sys.exit(0)
 if args[:3]==['get','configmap','auto-apps-buildspace']:
     if os.environ.get('NO_CONFIG'): print('Error from server (NotFound): configmaps "auto-apps-buildspace" not found', file=sys.stderr); sys.exit(1)
     if any('jsonpath=' in a for a in args): print('example/auto-apps')
@@ -80,7 +89,7 @@ class AccessTests(unittest.TestCase):
             target.chmod(0o755)
         self.log = self.directory / 'calls.jsonl'
         self.env = dict(os.environ, PATH=f'{self.bin}:{os.environ["PATH"]}', MOCK_LOG=str(self.log))
-        for key in ('BUILDSPACE_NAMESPACE','PAC_ENDPOINT','CAIB_SERVER','JMP_GRPC_ENDPOINT','JMP_LOGIN_ENDPOINT','GITHUB_PAT','JUMPSTARTER_NAMESPACE','BUILDER_NAMESPACE','GRANT_PLATFORM_USERS_EDIT'):
+        for key in ('BUILDSPACE_NAMESPACE','PAC_ENDPOINT','CAIB_SERVER','JMP_GRPC_ENDPOINT','JMP_LOGIN_ENDPOINT','GITHUB_PAT','JUMPSTARTER_NAMESPACE','BUILDER_NAMESPACE','GRANT_PLATFORM_USERS_EDIT','AIB_NAMESPACE','AIB_SERVICE_ACCOUNT','BUILDAH_SCC'):
             self.env.pop(key, None)
         subprocess.run(['git','init','-q',str(self.directory)],check=True)
         subprocess.run(['git','remote','add','origin','https://github.com/example/auto-apps.git'],cwd=self.directory,check=True)
@@ -174,6 +183,44 @@ class AccessTests(unittest.TestCase):
         self.assertNotEqual(result.returncode,0)
         self.assertIn('Refusing to use existing namespace',result.stderr)
         self.assertFalse(any(c[0]=='payload' for c in calls))
+
+    def test_container_build_migration_is_scoped(self):
+        result,calls=self.run_script('grant-container-build-access.sh')
+        self.assertEqual(result.returncode,0,result.stderr)
+        import yaml
+        objects=[o for c in calls if c[0]=='payload' for o in yaml.safe_load_all(c[1]) if o]
+        self.assertEqual(len(objects),7)
+        self.assertTrue(all(o['metadata']['namespace']==NS for o in objects))
+        self.assertFalse(any(o.get('kind')=='ClusterRoleBinding' for o in objects))
+        sa=next(o for o in objects if o['kind']=='ServiceAccount')
+        self.assertEqual(sa['metadata']['name'],'auto-apps-container-builder')
+        bindings={o['metadata']['name']:o for o in objects if o['kind']=='RoleBinding'}
+        self.assertEqual(bindings['auto-apps-container-image-builder']['roleRef']['name'],'system:image-builder')
+        self.assertEqual(bindings['auto-apps-container-image-builder']['subjects'],[{'kind':'ServiceAccount','name':'auto-apps-container-builder','namespace':NS}])
+        self.assertEqual(bindings['auto-apps-container-image-puller']['roleRef']['name'],'system:image-puller')
+        self.assertEqual(bindings['auto-apps-container-image-puller']['subjects'],[{'kind':'ServiceAccount','name':'ado-build','namespace':'automotive-dev-operator-system'}])
+        role=next(o for o in objects if o['kind']=='Role')
+        self.assertEqual(role['rules'],[{'apiGroups':['security.openshift.io'],'resources':['securitycontextconstraints'],'resourceNames':['pipelines-scc'],'verbs':['use']}])
+        self.assertTrue(any('--as=system:serviceaccount:'+NS+':auto-apps-container-builder' in c and 'update' in c and '--subresource=layers' in c for c in calls))
+        self.assertTrue(any('--as=system:serviceaccount:automotive-dev-operator-system:ado-build' in c and 'get' in c and '--subresource=layers' in c for c in calls))
+        self.assertFalse(any(c[0]=='curl' or '--show-console' in c for c in calls))
+
+    def test_container_build_check_is_read_only(self):
+        result,calls=self.run_script('grant-container-build-access.sh','--check')
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertFalse(any(c[0]=='payload' for c in calls))
+        result,calls=self.run_script('grant-container-build-access.sh','--check',DENY='update imagestreams.image.openshift.io/auto-apps')
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('registry authorization check failed',result.stderr)
+        self.assertFalse(any(c[0]=='payload' for c in calls))
+
+    def test_container_build_invalid_platform_configuration(self):
+        for options, message in (({'NO_AIB_SA':'1'},'AIB ServiceAccount'),({'PRIV_SCC':'1'},'does not match the non-privileged'),({'NS_LABEL':'other'},'Refusing to use existing namespace')):
+            with self.subTest(options=options):
+                result,calls=self.run_script('grant-container-build-access.sh',**options)
+                self.assertNotEqual(result.returncode,0)
+                self.assertIn(message,result.stderr)
+                self.assertFalse(any(c[0]=='payload' for c in calls))
 
     def test_cleanup_deletion_optional(self):
         result,calls=self.run_script('cleanup.sh','--delete',DENY='delete pipelineruns.tekton.dev')

@@ -6,9 +6,8 @@ spec:
   params:
   - name: run-name
     type: string
-  - name: build-image
+  - name: app-image
     type: string
-    default: quay.io/shetze/codespaces:new
   - name: manifest
     type: string
     default: auto-apps.aib.yml
@@ -40,6 +39,15 @@ spec:
       artifacts="$PWD/.ci-artifacts"
       python3 -c 'import yaml'
       test -s "$artifacts/metadata.json"
+      # Consume only the digest produced by the local Buildah Task. Never resolve a
+      # tag and never ask CAIB/Shipwright to build the application image again.
+      repository="image-registry.openshift-image-registry.svc:5000/$BUILDSPACE/auto-apps"
+      app_image="$APP_IMAGE"
+      digest=${app_image#"$repository@"}
+      if [[ "$app_image" != "$repository@$digest" || ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+          echo 'Expected immutable Buildah result from this buildspace registry repository' >&2; exit 1
+      fi
+      echo "Using application image: $app_image"
       # AIB's workspace export is isolated per PipelineRun. caib sync only transfers
       # Git-tracked files, so create a minimal, local artifact-only repository.
       # Never publish these branch RPMs to the organisation's shared RPM repository.
@@ -53,17 +61,9 @@ spec:
       caib workspace create "$CLIENT_NAME" --arch arm64 --client "$JMP_CLIENT_CONFIG"
       caib workspace sync "$CLIENT_NAME" "$export_staging"
       caib workspace exec "$CLIENT_NAME" -- bash -c 'set -euo pipefail; mkdir -p /workspace/export; test -z "$(find /workspace/export -maxdepth 1 -name "*.rpm" -print -quit)"; cp /workspace/src/rpms/*.rpm /workspace/export/; createrepo_c /workspace/export; test -s /workspace/export/repodata/repomd.xml'
-      # Shipwright builds the runtime application image from this run's RPM. AIB
-      # and the container builder must share access to the internal registry.
-      # --quiet prints the image reference, optionally followed by a credential-file
-      # path. Do not copy tokens or raw CAIB JSON into Tekton results or logs.
-      caib container build "$artifacts/app-context" -f "$artifacts/app-context/Containerfile" \
-          --name "$CLIENT_NAME-app" --arch arm64 --internal-registry --timeout 30 --quiet > "$HOME/container-result"
-      app_image=$(sed -n '1p' "$HOME/container-result")
-      [[ "$app_image" == */* && "$app_image" != *[[:space:]]* && "$app_image" != *:latest ]] || { echo 'CAIB did not return a run-specific app image' >&2; exit 1; }
-      echo "CI application image: $app_image"
       python3 scripts/ci/render-manifest.py "$MANIFEST" "$artifacts/metadata.json" "$app_image" \
           "$artifacts/auto-apps-ci.aib.yml" scripts/ci/validate-target.sh
+      echo "Submitting ARM64 AutoSD image build: $CLIENT_NAME-os"
       caib image build-dev "$artifacts/auto-apps-ci.aib.yml" --name "$CLIENT_NAME-os" \
           --internal-registry --workspace "$CLIENT_NAME" --client "$JMP_CLIENT_CONFIG" \
           --target qemu --arch arm64 --mode image --format qcow2 --wait --timeout 60 \
@@ -78,8 +78,8 @@ spec:
     env:
     - name: RUN_NAME
       value: $(params.run-name)
-    - name: BUILD_IMAGE
-      value: $(params.build-image)
+    - name: APP_IMAGE
+      value: $(params.app-image)
     - name: MANIFEST
       value: $(params.manifest)
     - name: CAIB_SERVER

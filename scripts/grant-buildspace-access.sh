@@ -197,4 +197,7 @@ if (( failed )); then
     fail "Human-user grant installed, but pipeline service-account authorization could not be verified. Check the reported permissions and impersonation rights. The platform administrator must authorize the actual Jumpstarter/CAIB service access; no shared-namespace or cluster-wide grants were added automatically."
     exit 1
 fi
+# Provision the dedicated Buildah identity and registry access. This migration
+# also runs independently on an already configured buildspace, without a PAT.
+"$(dirname "${BASH_SOURCE[0]}")/grant-container-build-access.sh"
 printf 'Buildspace provisioned; user %s can now log in and run scripts/check-buildspace-access.sh and scripts/buildspace.sh.\n' "$user"
