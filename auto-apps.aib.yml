@@ -204,8 +204,10 @@ content:
         Environment=ENGINE_DEMO_DEADLINE_MS=100
         Environment=ENGINE_DEMO_HOLD_MUTEX=0
         Environment=ENGINE_DEMO_RAM_SIZE=10M
+        Environment=AUTO_APPS_ALLOW_RT=1
         Volume=/run/vsomeip/:/run/vsomeip/
         Volume=/run/dlt/:/run/dlt/
+        AddCapability=CAP_SYS_NICE
         SecurityLabelType=ipc_t
         Exec=/usr/bin/engine-service
 
