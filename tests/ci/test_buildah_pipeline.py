@@ -55,9 +55,17 @@ class PipelineContract(unittest.TestCase):
         override, = self.spec['taskRunSpecs']
         self.assertEqual(override['pipelineTaskName'], 'build-container')
         self.assertEqual(override['serviceAccountName'], 'auto-apps-container-builder')
-        self.assertEqual(override['metadata']['annotations']['io.kubernetes.cri-o.userns-mode'], 'auto')
-        self.assertEqual(override['metadata']['annotations']['io.openshift.builder'], 'true')
-        self.assertEqual(self.builder['metadata']['annotations'], override['metadata']['annotations'])
+        self.assertIs(override['podTemplate']['hostUsers'], False)
+        self.assertEqual(
+            override['podTemplate']['nodeSelector']['kubernetes.io/arch'],
+            'arm64',
+        )
+        for annotations in (
+            override.get('metadata', {}).get('annotations', {}),
+            self.builder['metadata'].get('annotations', {}),
+        ):
+            self.assertNotIn('io.kubernetes.cri-o.userns-mode', annotations)
+            self.assertNotIn('io.openshift.builder', annotations)
         step, = self.builder['spec']['steps']
         self.assertNotEqual(step['securityContext'].get('privileged'), True)
         self.assertEqual(step['securityContext']['runAsUser'], 0)

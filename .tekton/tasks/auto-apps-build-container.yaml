@@ -2,9 +2,6 @@ apiVersion: tekton.dev/v1
 kind: Task
 metadata:
   name: auto-apps-build-container
-  annotations:
-    io.kubernetes.cri-o.userns-mode: 'auto'
-    io.openshift.builder: 'true'
 spec:
   description: Build the per-run ARM64 app OCI image directly using Buildah, then publish its immutable digest.
   params:

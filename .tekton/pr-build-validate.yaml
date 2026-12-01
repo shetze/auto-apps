@@ -31,10 +31,11 @@ spec:
   taskRunSpecs:
   - pipelineTaskName: build-container
     serviceAccountName: auto-apps-container-builder
-    metadata:
-      annotations:
-        io.kubernetes.cri-o.userns-mode: 'auto'
-        io.openshift.builder: 'true'
+    podTemplate:
+      hostUsers: false
+      nodeSelector:
+        auto.node-role/builder: 'true'
+        kubernetes.io/arch: arm64
   timeouts:
     pipeline: 4h45m
     tasks: 4h30m
