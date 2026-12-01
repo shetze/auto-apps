@@ -21,8 +21,10 @@ load reductions, restores the original target in bounded steps after 90 seconds
 of stable CPU/RAM telemetry, and respects successful manual changes.
 It never automatically changes actual cgroup limits or real-time scheduling.
 
-The Controller status wire format is **ATC3**; rebuild the Controller and
-Multimedia client together. See **[CONTROLLER.md](CONTROLLER.md)** for
+The Controller status wire format is **ATC4**. Engine and Multimedia publish
+`demo_health` v2 windows; Sensors still publishes v1. Rebuild all applications
+and both native resource agents together. Press `D` in the Controller view
+to toggle CPU diagnostics. See **[CONTROLLER.md](CONTROLLER.md)** for
 architecture, migration from the native QM agent, tuning controls, security
 boundaries, target-system checks, and integration limitations. This is a
 demonstration controller, **not** a safety controller.
@@ -60,9 +62,12 @@ field `0x8004` in the same eventgroup. The existing reverse boolean field
 with sensors-service. Only Reverse activates the simulated rear camera.
 
 With `ENGINE_DEMO_CPU_MS` set to the peak CPU budget per cycle, Drive, Reverse
-and Parking use half the CPU work; Fast uses the full budget. A common work
-period, instead of a shorter busy loop, creates a visible ~50%/~100%
-single-core utilization contrast (subject to scheduler interference).
+and Parking use half the CPU work; Fast uses the full budget. The independent fixed period `ENGINE_DEMO_PERIOD_MS` (100 ms by default)
+and relative cycle deadline `ENGINE_DEMO_DEADLINE_MS` (default: period)
+are not changed by tuning the peak budget. The AIB baseline of 50 ms gives
+25%/50% synthetic single-core demand. Separate control, CPU and RAM workers
+avoid coupling phase timing to synthetic work, except when the deliberate
+mutex interference demo is enabled.
 
 ### multimedia-service
 
@@ -84,6 +89,10 @@ every second. The service drops the video load after three seconds without
 a fresh presentation update. Browsing the video library, a Fast warning and
 unavailable camera frames do not count as video playback. If neither radio
 nor moving video is playing, no synthetic CPU workload is generated.
+`RADIO_DEMO_PERIOD_MS` and `RADIO_DEMO_DEADLINE_MS` configure the independent
+period and deadline in the same way as Engine. The AIB baseline is 25 ms
+per 100 ms period (12.5%/25% demand), with the synthetic mutex FREE.
+Multimedia CPU work runs separately from playback/metadata/RAM operations.
 
 ### sensors-service
 
@@ -91,7 +100,8 @@ This independent simulation service listens to engine direction and generates
 rear-view camera frames plus four ultrasonic distances over reliable SOME/IP.
 It requires no actual camera or ultrasonic hardware. It additionally publishes
 an independent **1 Hz health heartbeat** (`0x8004`, eventgroup `0x4009`) using
-the same 48-byte `demo_health` protocol as Engine and Multimedia. The metrics
+the original 48-byte `demo_health` v1 protocol. The shared decoder also
+accepts the Engine/Multimedia 116-byte v2 diagnostic windows. The metrics
 come from the actual sensors worker thread (thread CPU time, elapsed time,
 frame deadline misses and retained camera payload buffer capacity); this is
 not whole-process RSS. An optional synthetic sensors CPU/RAM/MUTEX
@@ -285,7 +295,7 @@ Root systemd now creates and listens on
 `auto-apps-controller-host-agent.socket`.  QM systemd separately creates
 `/run/auto-apps-qm-agent/qm.sock` through
 `auto-apps-qm-resource-agent.socket`.  Both are **AF_UNIX SOCK_SEQPACKET**
-listeners (matching the 28-byte Controller IPC protocol), mode `0600` in
+listeners (28-byte ATC1 commands and 12/40-byte ATR1 read requests/replies), mode `0600` in
 private directories.  The shared `controller-host-agent` binary consumes
 systemd's single inherited FD (fd 3) and never calls `bind()`, `chmod()` or
 `unlink()` on these sockets. It validates `LISTEN_PID`, `LISTEN_FDS`, socket

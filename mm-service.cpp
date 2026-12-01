@@ -33,53 +33,9 @@ using namespace std::literals::chrono_literals;
 #include "mm-demo-health.hpp"
 #include "demo-modes.hpp"
 #include "demo-tuning.hpp"
+#include "demo-cpu.hpp"
 
 namespace {
-
-// Use consumed thread CPU time so that scheduling delays caused by competing
-// workloads extend the wall-clock duration of this demo computation.
-std::uint64_t thread_cpu_time_ns() {
-    timespec ts{};
-    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
-    return static_cast<std::uint64_t>(ts.tv_sec) * 1000000000ULL
-         + static_cast<std::uint64_t>(ts.tv_nsec);
-}
-
-// Busy work is intentionally independent of the application's normal logic.
-void demo_cpu_work(std::chrono::microseconds budget) {
-    const std::uint64_t start_ns = thread_cpu_time_ns();
-    const std::uint64_t duration_ns = static_cast<std::uint64_t>(budget.count()) * 1000ULL;
-    std::uint64_t state = 0x9e3779b97f4a7c15ULL;
-
-    while (thread_cpu_time_ns() - start_ns < duration_ns) {
-        for (unsigned i = 0; i < 16384; ++i) {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-        }
-    }
-
-    // Make the result observable so optimizing builds retain the computation.
-    static volatile std::uint64_t sink;
-    sink ^= state;
-}
-
-unsigned demo_cpu_duration_ms() {
-    const char *value = std::getenv("RADIO_DEMO_CPU_MS");
-    if (value == nullptr || *value == '\0')
-        return 0;
-
-    char *end = nullptr;
-    errno = 0;
-    const unsigned long parsed = std::strtoul(value, &end, 10);
-    if (value[0] == '-' || value[0] == '+' || end == value || *end != '\0'
-            || errno != 0 || parsed > 5000UL) {
-        std::cerr << "RADIO: Invalid RADIO_DEMO_CPU_MS (expected 0..5000): "
-                  << value << std::endl;
-        return 0;
-    }
-    return static_cast<unsigned>(parsed);
-}
 
 // Configure the size of the resident memory working set used by the RAM demo.
 // Supported units are K, M, and G (binary multiples), e.g. 512M or 8G.
@@ -319,80 +275,6 @@ unsigned demo_garbage_level(double cpu_ms, std::chrono::steady_clock::duration e
     return std::min(12u, 1u + static_cast<unsigned>(scaled));
 }
 
-// Track wall-clock delays independently of the process-wide %CPU reported by
-// monitoring tools. Off-CPU time can include preemption, throttling and other
-// stalls; it should not be interpreted as an exact scheduler latency metric.
-class demo_cpu_metrics {
-public:
-    void record(double target_cpu_ms, const mm_demo::CpuSample &sample,
-                std::chrono::steady_clock::duration mutex_wait,
-                unsigned garbage_level) {
-        const double wall_ms = sample.wall_ms;
-        const double actual_cpu_ms = sample.cpu_ms;
-        const double off_cpu_ms = sample.off_cpu_ms;
-        const double cpu_share_percent = sample.cpu_share_percent;
-        const double deadline_ms = sample.deadline_ms;
-        const double overrun_ms = sample.overrun_ms;
-        const double mutex_wait_ms = to_ms(mutex_wait);
-
-        ++samples_;
-        if (overrun_ms > 0.0)
-            ++misses_;
-        off_cpu_sum_ms_ += off_cpu_ms;
-        off_cpu_max_ms_ = std::max(off_cpu_max_ms_, off_cpu_ms);
-        overrun_max_ms_ = std::max(overrun_max_ms_, overrun_ms);
-        garbage_max_ = std::max(garbage_max_, garbage_level);
-
-        const auto now = std::chrono::steady_clock::now();
-        // Report immediately on the first sample and then approximately once
-        // per second, even if no garbage level change has occurred.
-        if (!first_report_ && now - last_report_at_ < std::chrono::seconds(1))
-            return;
-
-        std::ostringstream message;
-        message << std::fixed << std::setprecision(1)
-                << "RADIO: CPU demo metrics: target_cpu=" << target_cpu_ms
-                << "ms actual_cpu=" << actual_cpu_ms
-                << "ms wall=" << wall_ms
-                << "ms off_cpu=" << off_cpu_ms
-                << "ms cpu_share=" << cpu_share_percent
-                << "% deadline=" << deadline_ms
-                << "ms overrun=" << overrun_ms
-                << "ms mutex_wait=" << mutex_wait_ms
-                << "ms garbage=" << garbage_level << "/12"
-                << " | window samples=" << samples_
-                << " misses=" << misses_
-                << " avg_off_cpu=" << (off_cpu_sum_ms_ / samples_)
-                << "ms max_off_cpu=" << off_cpu_max_ms_
-                << "ms max_overrun=" << overrun_max_ms_
-                << "ms max_garbage=" << garbage_max_ << "/12";
-        std::cout << message.str() << std::endl;
-
-        first_report_ = false;
-        last_report_at_ = now;
-        samples_ = 0;
-        misses_ = 0;
-        off_cpu_sum_ms_ = 0.0;
-        off_cpu_max_ms_ = 0.0;
-        overrun_max_ms_ = 0.0;
-        garbage_max_ = 0;
-    }
-
-private:
-    static double to_ms(std::chrono::steady_clock::duration duration) {
-        return std::chrono::duration<double, std::milli>(duration).count();
-    }
-
-    bool first_report_ = true;
-    std::chrono::steady_clock::time_point last_report_at_{};
-    unsigned samples_ = 0;
-    unsigned misses_ = 0;
-    double off_cpu_sum_ms_ = 0.0;
-    double off_cpu_max_ms_ = 0.0;
-    double overrun_max_ms_ = 0.0;
-    unsigned garbage_max_ = 0;
-};
-
 // Insert ANSI-colored garbage at UTF-8 character boundaries. The payload is
 // capped below 256 bytes because the demo's existing string serializer uses
 // an 8-bit loop counter. Plain metadata remains unchanged when level is zero.
@@ -451,7 +333,6 @@ class radio_service {
 public:
     radio_service() :
             app(vsomeip::runtime::get()->create_application("Multimedia")),
-            main_blocked(false),
             main_running(true),
             is_offered(false),
             engine_available(false),
@@ -459,10 +340,11 @@ public:
             volume_policy_(50),
             next_radio_station(0),
             next_playing(false),
-            tuning_({demo_cpu_duration_ms(),
+            cpu_config_(demo_cpu::Config::read("RADIO_DEMO_PERIOD_MS","RADIO_DEMO_DEADLINE_MS")),
+            tuning_({cpu_config_.budget("RADIO_DEMO_CPU_MS"),
                      demo_tuning::to_mib(demo_ram_size_bytes()),
-                     demo_tuning::from_env("RADIO_DEMO_HOLD_MUTEX", 0, 1), 0}),
-            main_thread(std::bind(&radio_service::run, this)) {
+                     demo_tuning::from_env("RADIO_DEMO_HOLD_MUTEX", 0, 1), 0},cpu_config_.period_ms),
+            cpu_window_(cpu_config_) {
     }
 
     bool init() {
@@ -579,8 +461,8 @@ public:
                 std::bind(&radio_service::on_engine_reverse_event, this,
                         std::placeholders::_1));
 
-        main_blocked = true;
-        main_condition.notify_one();
+        main_thread = std::thread(&radio_service::run,this);
+        cpu_thread = std::thread(&radio_service::run_cpu,this);
         return true;
     }
 
@@ -590,9 +472,8 @@ public:
     }
 
     void stop() {
-        main_running = false;
-        main_blocked = true;
-        main_condition.notify_one();
+        if (!main_running.exchange(false)) return;
+        main_condition.notify_all(); cpu_condition_.notify_all();
         app->clear_all_handler();
         app->unsubscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MODE_EVENTGROUP_ID);
         app->release_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MODE_EVENT_ID);
@@ -600,7 +481,8 @@ public:
         app->release_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_REVERSE_EVENT_ID);
         app->release_service(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID);
         stop_offer();
-        main_thread.join();
+        if (main_thread.joinable()) main_thread.join();
+        if (cpu_thread.joinable()) cpu_thread.join();
         app->stop();
     }
 
@@ -635,7 +517,7 @@ public:
                     ? controller::Status::Unsupported : controller::Status::Ok;
         } else if (command.status == controller::Status::Pending) {
             command.status = controller::valid(command)
-                ? tuning_.apply(command.knob, command.value, main_thread.native_handle(),
+                ? tuning_.apply(command.knob, command.value, cpu_thread.native_handle(),
                     (std::getenv("AUTO_APPS_ALLOW_RT") != nullptr &&
                      std::string(std::getenv("AUTO_APPS_ALLOW_RT")) == "1"))
                 : controller::Status::Invalid;
@@ -649,6 +531,53 @@ public:
         app->send(reply);
     }
 
+    bool moving_video(demo_cpu::Time now) const {
+        return media_active_ && now-media_reported_at_ < std::chrono::seconds(3);
+    }
+    void run_cpu() {
+        demo_cpu::Runqueue queue;
+        const auto period=demo_modes::cpu_period(cpu_config_.period_ms);
+        auto release=demo_cpu::Clock::now();
+        while (main_running) {
+            {
+                std::unique_lock<std::mutex> sleep(cpu_sleep_mutex_);
+                cpu_condition_.wait_until(sleep,release,[&]{return !main_running.load();});
+            }
+            if (!main_running) break;
+            std::unique_lock<std::mutex> lock(main_mutex);
+            const auto settings=tuning_.read();
+            const bool video=moving_video(demo_cpu::Clock::now());
+            if (!settings.cpu_ms || (!next_playing && !video)) {
+                if (demo_garbage_.exchange(0)!=0) main_condition.notify_one();
+                lock.unlock(); release=demo_cpu::Clock::now()+period;
+                continue;
+            }
+            if (!settings.mutex) lock.unlock();
+            const auto budget=demo_modes::cpu_budget(settings.cpu_ms,video);
+            std::uint64_t q0=0,q1=0;
+            const bool have_q0=queue.read(q0);
+            const auto start=demo_cpu::Clock::now();
+            const auto skipped_before=demo_cpu::skip_before(release,start,period);
+            const auto cpu_start=demo_cpu::thread_cpu_ns();
+            demo_cpu::work(budget);
+            const auto consumed=demo_cpu::thread_cpu_ns()-cpu_start;
+            const auto end=demo_cpu::Clock::now();
+            if (lock.owns_lock()) lock.unlock();
+            const bool have_q=have_q0 && queue.read(q1) && q1>=q0;
+            const double target=budget.count()/1000.0;
+            const auto sample=demo_cpu::measure(release,start,end,consumed,target,
+                cpu_config_.deadline_ms,have_q?(q1-q0)/1000000.0:-1.0);
+            const auto skipped_after=demo_cpu::advance_release(release,end,period);
+            {
+                std::lock_guard<std::mutex> metrics(cpu_metrics_mutex_);
+                cpu_window_.record(sample,end);
+                cpu_window_.skipped(skipped_before+skipped_after,end);
+            }
+            const auto level=demo_garbage_level(target,end-start);
+            if (demo_garbage_.exchange(level)!=level) main_condition.notify_one();
+        }
+    }
+
     void run() {
         // Always publish the first effective volume as a SOME/IP field.
         uint32_t current_volume = std::numeric_limits<std::uint32_t>::max();
@@ -658,37 +587,25 @@ public:
         uint32_t current_song = 0;
         bool goto_next_song = true;
         std::chrono::time_point<std::chrono::system_clock> next_song_at;
-        unsigned demo_cpu_ms = demo_cpu_duration_ms();
-        const char *lock_env = std::getenv("RADIO_DEMO_HOLD_MUTEX");
-        bool demo_hold_mutex = lock_env != nullptr && lock_env[0] == '1'
-                                   && lock_env[1] == '\0';
+        const auto initial_settings=tuning_.read();
         unsigned garbage_level = 0;
         bool garbage_level_changed = false;
-        demo_cpu_metrics demo_metrics;
         std::uint64_t demo_ram_bytes = demo_ram_size_bytes();
         demo_ram_buffer ram_working_set;
         demo_ram_warning_state ram_warning;
         bool ram_warning_displayed = false;
-        mm_demo::HealthTracker health_tracker(demo_cpu_ms, demo_ram_bytes);
+        mm_demo::HealthTracker health_tracker(demo_ram_bytes);
+        demo_health::Message cpu_health;
         auto next_health_report = std::chrono::steady_clock::now();
         std::uint32_t health_sequence = 0;
 
         std::unique_lock<std::mutex> its_lock(main_mutex);
         std::cout << "RADIO: Started main thread" << std::endl;
 
-        // Wait until init() has completed before offering the service.
-        while (!main_blocked)
-            main_condition.wait(its_lock);
-
-        if (demo_cpu_ms > 0) {
-            std::cout << "RADIO: CPU demo enabled (" << demo_cpu_ms
-                      << " ms peak thread CPU time per cycle (Radio half, moving video full), mutex "
-                      << (demo_hold_mutex ? "held" : "released")
-                      << "; metrics approximately every 1 s)" << std::endl;
-        } else {
-            std::cout << "RADIO: CPU demo disabled; set RADIO_DEMO_CPU_MS > 0 "
-                      << "to enable workload delay metrics" << std::endl;
-        }
+        if (!main_running) return;
+        std::cout << "RADIO: fixed CPU period=" << cpu_config_.period_ms
+                  << "ms cycle_deadline=" << cpu_config_.deadline_ms << "ms peak_budget="
+                  << initial_settings.cpu_ms << "ms" << std::endl;
 
         if (demo_ram_bytes > 0) {
             std::cout << "RADIO: RAM demo enabled ("
@@ -709,21 +626,35 @@ public:
                 return;
             health_tracker.refresh_ram(ram_working_set.allocated_bytes(),
                                        ram_warning.active(now));
-            auto health = health_tracker.snapshot(now);
+            const bool heartbeat=now>=next_health_report;
+            if (heartbeat) {
+                std::lock_guard<std::mutex> metrics(cpu_metrics_mutex_);
+                cpu_window_.take(cpu_health,now,tuning_.read().cpu_ms && (next_playing || moving_video(now)),
+                                 demo_cpu::read_thread_cpu(cpu_thread.native_handle()));
+                demo_cpu::log("RADIO",cpu_health);
+                next_health_report=now+std::chrono::seconds(1);
+            }
+            auto health=cpu_health;
+            const auto ram=health_tracker.snapshot(now);
+            health.ram=ram.ram; health.ram_metrics_valid=ram.ram_metrics_valid;
+            health.ram_requested_bytes=ram.ram_requested_bytes;
+            health.ram_allocated_bytes=ram.ram_allocated_bytes;
+            health.ram_allocation_failures=ram.ram_allocation_failures;
             // Change the sequence even if the measured values remain stable.
             health.sequence = ++health_sequence;
             auto payload = vsomeip::runtime::get()->create_payload();
             payload->set_data(demo_health::encode(health));
             app->notify(RADIO_SERVICE_ID, RADIO_INSTANCE_ID,
                         RADIO_HEALTH_EVENT_ID, payload);
-            next_health_report = now + std::chrono::seconds(1);
         };
         publish_health(true);
 
         while (main_running) {
             const auto settings = tuning_.read();
-            demo_cpu_ms = settings.cpu_ms;
-            demo_hold_mutex = settings.mutex != 0;
+            const auto observed_garbage=demo_garbage_.load();
+            if (observed_garbage!=garbage_level) {
+                garbage_level=observed_garbage; garbage_level_changed=true;
+            }
             const std::uint64_t new_ram_bytes =
                     std::uint64_t(settings.ram_mib) * 1024ULL * 1024ULL;
             if (new_ram_bytes != demo_ram_bytes) {
@@ -755,11 +686,6 @@ public:
                 app->notify(RADIO_SERVICE_ID, RADIO_INSTANCE_ID,
                             RADIO_VOLUME_EVENT_ID, payload_with_arg(current_volume));
             }
-            const auto media_now = std::chrono::steady_clock::now();
-            const bool moving_video = media_active_ &&
-                    media_now - media_reported_at_ < std::chrono::seconds(3);
-            const auto active_cpu_budget = demo_modes::cpu_budget(demo_cpu_ms, moving_video);
-            const double active_cpu_ms = active_cpu_budget.count() / 1000.0;
 
             if (next_radio_station != current_station) {
                 current_station = next_radio_station;
@@ -922,50 +848,8 @@ public:
             if (ram_warning_displayed)
                 garbage_level_changed = false;
 
-            if (demo_cpu_ms > 0 && (next_playing || moving_video)) {
-                // Releasing the mutex isolates CPU scheduling interference.
-                // Holding it additionally delays SOME/IP callbacks that need
-                // access to the radio state, intentionally amplifying failures.
-                if (!demo_hold_mutex)
-                    its_lock.unlock();
-
-                const auto work_started = std::chrono::steady_clock::now();
-                const std::uint64_t cpu_started_ns = thread_cpu_time_ns();
-                demo_cpu_work(active_cpu_budget);
-                const std::uint64_t consumed_cpu_ns = thread_cpu_time_ns() - cpu_started_ns;
-                const auto work_finished = std::chrono::steady_clock::now();
-                const auto work_elapsed = work_finished - work_started;
-
-                if (!demo_hold_mutex)
-                    its_lock.lock();
-                const auto mutex_wait = demo_hold_mutex
-                        ? std::chrono::steady_clock::duration::zero()
-                        : std::chrono::steady_clock::now() - work_finished;
-
-                // The demo deliberately corrupts outgoing display text after
-                // missed computation deadlines. It does not modify source data.
-                const unsigned observed_level = demo_garbage_level(active_cpu_ms, work_elapsed);
-                if (observed_level != garbage_level) {
-                    garbage_level = observed_level;
-                    garbage_level_changed = true;
-                }
-                // Radio and video have a shared cycle period. Video uses
-                // 100% of configured CPU work; radio uses 50% of that budget.
-                const auto period = demo_modes::cpu_period(demo_cpu_ms);
-                const auto cycle_end = work_started + period;
-                main_condition.wait_until(its_lock, cycle_end,
-                                          [&] { return !main_running.load(); });
-                const auto cycle_elapsed = std::chrono::steady_clock::now() - work_started;
-                const auto cpu_sample = health_tracker.record_cpu(
-                        work_elapsed, consumed_cpu_ns, std::chrono::steady_clock::now(),
-                        active_cpu_ms, cycle_elapsed);
-                demo_metrics.record(active_cpu_ms, cpu_sample, mutex_wait, garbage_level);
-
-                // Preserve song changes despite replacing the original wait.
-                if (next_playing && std::chrono::system_clock::now() >= next_song_at)
-                    goto_next_song = true;
-                publish_health(false);
-            } else {
+            // CPU releases are independent of songs, RAM warnings and health.
+            {
                 // While the RAM warning is visible, wake periodically so its
                 // 15-second hold can end without waiting for another song.
                 // This also works when playback is paused and CPU load is off.
@@ -1177,7 +1061,6 @@ private:
 
     std::mutex main_mutex;
     std::condition_variable main_condition;
-    bool main_blocked;
     std::atomic<bool> main_running;
     bool is_offered;
     bool engine_available;
@@ -1192,31 +1075,29 @@ private:
     bool media_active_ = false;
     std::chrono::steady_clock::time_point media_reported_at_{};
 
+    const demo_cpu::Config cpu_config_;
     demo_tuning::Runtime tuning_;
-    // Start the worker only after all state and synchronization are initialized.
-    std::thread main_thread;
+    std::mutex cpu_sleep_mutex_,cpu_metrics_mutex_;
+    std::condition_variable cpu_condition_;
+    demo_cpu::Window cpu_window_;
+    std::atomic<unsigned> demo_garbage_{0};
+    std::thread main_thread,cpu_thread;
 };
 
-radio_service *its_radio_ptr(nullptr);
-static void handle_signal(int _signal) {
-    if (its_radio_ptr != nullptr &&
-        (_signal == SIGINT || _signal == SIGTERM))
-        its_radio_ptr->stop();
+namespace {
+volatile std::sig_atomic_t stopping=0;
+void handle_signal(int) { stopping=1; }
 }
-
 int main() {
-    radio_service its_radio;
-
-    its_radio_ptr = &its_radio;
-    signal(SIGINT, handle_signal);
-    signal(SIGTERM, handle_signal);
-
-    if (!its_radio.init()) {
-        return 1;
-    }
-
-    its_radio.start();
-
-    // Work around dlt-daemon timeout on exit
+    radio_service radio;
+    std::signal(SIGINT,handle_signal); std::signal(SIGTERM,handle_signal);
+    if (!radio.init()) return 1;
+    std::atomic<bool> returned{false};
+    std::thread watcher([&]{
+        while (!stopping && !returned.load()) std::this_thread::sleep_for(100ms);
+        radio.stop();
+    });
+    radio.start(); returned=true; watcher.join();
+    // Work around dlt-daemon timeout on exit.
     _exit(0);
 }

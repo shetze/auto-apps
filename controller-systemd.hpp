@@ -136,41 +136,58 @@ inline std::uint32_t cpu_weight(const std::string &s) {
 inline std::string cpu_weight_assignment(std::uint32_t value) {
     return "CPUWeight=" + (value == 0 ? std::string("idle") : std::to_string(value));
 }
+// Native agent implementation obtains all properties in one D-Bus snapshot.
+struct UnitProperties {
+    std::string group;
+    std::uint64_t memory_max = UINT64_MAX, weight = UINT64_MAX;
+    bool memory_known = false, weight_known = false;
+};
+bool read_unit(const std::string &unit, UnitProperties &properties);
+inline std::string parent_group(const std::string &group) {
+    if (!cg_path(group) || group == "/") return {};
+    const auto slash = group.rfind('/');
+    return slash == 0 ? "/" : group.substr(0,slash);
+}
+inline bool parent_mask(const std::string &group,std::uint32_t &mask) {
+    const auto parent=parent_group(group);
+    if (parent.empty()) return false;
+    return cpu_mask(file_text("/sys/fs/cgroup" + (parent == "/" ? std::string{} : parent) + "/cpuset.cpus.effective"),mask);
+}
 inline bool inspect(const std::string &unit, controller::Node &node,
                     bool qm_partition = false) {
-    if (!is_unit(unit)) return false;
-    const auto result = run({"show", "--property=MemoryMax", "--property=CPUWeight",
-                             "--property=ControlGroup", "--property=ActiveState", unit});
-    if (!result.ok) return false;
-    node.available = line_value(result.output, "ActiveState") == "active" ? 1u : 0u;
-    std::uint64_t val;
-    if (parse_uint(line_value(result.output, "MemoryMax"), val) && val < UINT64_MAX) {
-        if (qm_partition) {
+    UnitProperties properties;
+    if (!is_unit(unit) || !read_unit(unit, properties) || !cg_path(properties.group)) return false;
+    node.available = 1;
+    const auto val = properties.memory_max;
+    if (properties.memory_known) {
+        if (val == UINT64_MAX) node.values[0] = 0;
+        else if (qm_partition) {
             const auto host = host_total_memory();
-            if (host) node.values[0] = static_cast<std::uint32_t>(std::min<std::uint64_t>(100,
-                    (val / 1024ULL * 100ULL + (host / 1024ULL) / 2ULL) / (host / 1024ULL)));
+            if (host >= 1024) node.values[0] = static_cast<std::uint32_t>(std::min<std::uint64_t>(100,
+                (val / 1024ULL * 100ULL + (host / 1024ULL) / 2ULL) / (host / 1024ULL)));
         } else node.values[0] = static_cast<std::uint32_t>(std::min<std::uint64_t>(0xfffffffeULL,
                 val / (1024ULL * 1024ULL)));
-    } else if (line_value(result.output, "MemoryMax") == "infinity")
-        node.values[0] = 0; // no cap (infinity)
-    node.values[1] = cpu_weight(line_value(result.output, "CPUWeight"));
-    const auto group = line_value(result.output, "ControlGroup");
-    if (cg_path(group)) {
-        const auto cpu_list = file_text("/sys/fs/cgroup" + group + "/cpuset.cpus.effective");
-        std::uint32_t mask = 0;
-        if (cpu_mask(cpu_list, mask)) node.values[2] = mask;
     }
+    if (properties.weight_known)
+        node.values[1] = properties.weight == UINT64_MAX ? 0xfffffffeu :
+            properties.weight == 0 ? 0u : cpu_weight(std::to_string(properties.weight));
+    std::uint32_t mask = 0;
+    if (cpu_mask(file_text("/sys/fs/cgroup" + properties.group + "/cpuset.cpus.effective"), mask))
+        node.values[2] = mask;
+    if (parent_mask(properties.group,mask)) node.parent_mask=mask;
     return true;
 }
+inline bool allowed_by_parent(const std::string &unit, std::uint32_t requested) {
+    UnitProperties props;
+    if (!read_unit(unit,props)) return false;
+    std::uint32_t mask = 0;
+    return parent_mask(props.group,mask) && !(requested & ~mask);
+}
 inline bool safe_memory_limit(const std::string &unit, std::uint64_t limit) {
-    // Avoid an immediate memory.max OOM by checking actual cgroup usage,
-    // leaving 128 MiB of slack. A concurrent allocation is still possible.
-    const auto result = run({"show", "--property=ControlGroup", unit});
-    if (!result.ok) return false;
-    const auto group = line_value(result.output, "ControlGroup");
-    if (!cg_path(group)) return false;
+    UnitProperties props;
+    if (!read_unit(unit,props) || !cg_path(props.group)) return false;
     std::uint64_t current = 0;
-    if (!parse_uint(file_text("/sys/fs/cgroup" + group + "/memory.current"), current))
+    if (!parse_uint(file_text("/sys/fs/cgroup" + props.group + "/memory.current"), current))
         return false;
     return limit > current && limit - current >= 128ULL * 1024ULL * 1024ULL;
 }
@@ -198,11 +215,7 @@ inline controller::Status apply(const std::string &unit, const controller::Comma
         // Cannot grant CPUs outside the unit's parent cpuset, even if the
         // request comes from the QM side. Inherited mask=0 clears override.
         if (c.value) {
-            controller::Node node;
-            if (!inspect(unit, node, qm_partition)) return controller::Status::Unavailable;
-            // only allow subsets of current effective mask for this demo.
-            if (node.values[2] == 0xffffffffu || (c.value & ~node.values[2]))
-                return controller::Status::Denied;
+            if (!allowed_by_parent(unit, c.value)) return controller::Status::Denied;
         }
         property = "AllowedCPUs=" + mask_list(c.value);
     } else return controller::Status::Unsupported;

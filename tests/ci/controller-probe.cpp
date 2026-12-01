@@ -1,5 +1,5 @@
 // Read-only SOME/IP client for CI. Use the same application identity and
-// ATC3 field as multimedia-client, but never issue tuning commands.
+// ATC4 field as multimedia-client, but never issue tuning commands.
 #include "services.hpp"
 #include "vsomeip-identity.hpp"
 #include <chrono>
@@ -33,7 +33,7 @@ int main() {
             bool ok = true;
             for (unsigned i = 0; i < controller::kNodeCount; ++i) {
                 const auto &n = s.nodes[i];
-                bool node_ok = n.available && n.age_ms < 4000 && n.health >= 1 && n.health <= 2;
+                bool node_ok = n.available && n.age_ms < (i == 0 ? 25000u : 4000u) && n.health >= 1 && n.health <= 2;
                 std::cout << "CI: " << controller::target_name(static_cast<controller::Target>(i))
                           << " available=" << n.available << " health=" << n.health << " age=" << n.age_ms;
                 for (unsigned k = 0; k < 3; ++k) {
@@ -42,6 +42,7 @@ int main() {
                               << "=" << controller::status_name(status) << ":" << n.values[k];
                     node_ok = node_ok && status == controller::Status::Ok && n.values[k] != 0xffffffffu;
                 }
+                if (i==1 || i==2) node_ok = node_ok && n.cpu.window_valid && n.cpu.period_ms>0;
                 std::cout << '\n';
                 ok = ok && node_ok;
             }

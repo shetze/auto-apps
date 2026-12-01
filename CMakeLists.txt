@@ -1,4 +1,4 @@
-cmake_minimum_required (VERSION 3.5)
+cmake_minimum_required (VERSION 3.10)
 
 project(auto-apps)
 
@@ -48,9 +48,11 @@ target_link_libraries(engine-service  vsomeip3 ${Boost_LIBRARIES})
 add_executable(controller-service controller-service.cpp controller-auto-policy.hpp vsomeip-identity.hpp controller-systemd.hpp
                controller-protocol.hpp demo-tuning.hpp services.hpp demo-health.hpp)
 target_link_libraries(controller-service vsomeip3 ${Boost_LIBRARIES})
-add_executable(controller-host-agent controller-host-agent.cpp controller-agent-scope.hpp controller-host-ipc.hpp
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SYSTEMD REQUIRED IMPORTED_TARGET libsystemd)
+add_executable(controller-host-agent controller-host-agent.cpp controller-systemd.cpp controller-agent-scope.hpp controller-host-ipc.hpp
                controller-systemd.hpp controller-systemd-notify.hpp controller-systemd-socket.hpp controller-protocol.hpp)
-target_link_libraries(controller-host-agent pthread)
+target_link_libraries(controller-host-agent pthread PkgConfig::SYSTEMD)
 
 add_executable(controller-qm-agent controller-qm-agent.cpp vsomeip-identity.hpp controller-host-ipc.hpp
                controller-protocol.hpp services.hpp)
@@ -86,6 +88,10 @@ install(DIRECTORY animations/
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(demo-cpu-test tests/demo-cpu-test.cpp demo-cpu.hpp demo-health.hpp)
+    target_include_directories(demo-cpu-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(demo-cpu-test pthread)
+    add_test(NAME demo-cpu-test COMMAND demo-cpu-test)
     add_executable(controller-auto-policy-test tests/controller-auto-policy-test.cpp
                    controller-auto-policy.hpp demo-health.hpp)
     target_include_directories(controller-auto-policy-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

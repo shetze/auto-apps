@@ -1090,7 +1090,7 @@ private:
 public:
     void render_controller(const controller::Snapshot &view, bool online,
                            bool fresh, bool tune_mode, std::size_t selected,
-                           bool editing, std::uint32_t proposed) const {
+                           bool editing, std::uint32_t proposed, bool diagnostics=false) const {
         erase();
         int height, width;
         getmaxyx(stdscr, height, width);
@@ -1106,12 +1106,48 @@ public:
                   (view.tuning_enabled ? "TUNING ENABLED" : "TUNING LOCKED"),
                   online && fresh ? PairGood : PairError);
         draw_text(2, 2, width - 4,
-                  "C Close  T Toggle tuning  Arrows Select  +/- Change  Enter Apply  Esc Cancel", PairMuted);
+                  diagnostics ? "C Close  D Back to tuning  Esc Back" :
+                  "C Close  D CPU diagnostics  T Tuning  Arrows Select  +/- Change  Enter Apply", PairMuted);
         const int xs[4] = {23, 37, 51, 65};
         draw_text(4, 2, 20, "RESOURCE / STATUS", PairMuted);
         for (unsigned j=0; j<4; ++j)
             draw_text(4, xs[j], 13,
                       controller::target_name(static_cast<controller::Target>(j)), PairHeading, true);
+        if (diagnostics) {
+            auto value=[](std::uint32_t v) { return v==0xffffffffu?std::string("--"):std::to_string(v); };
+            auto decimal=[&](std::uint32_t v,unsigned divisor) {
+                if (v==0xffffffffu) return std::string("--");
+                std::ostringstream out; out << std::fixed << std::setprecision(1) << double(v)/divisor; return out.str();
+            };
+            auto level=[](std::uint32_t l) { return l==3?"FAILED":l==2?"DEGRADED":l==1?"NORMAL":"UNKNOWN"; };
+            auto row=[&](int line,const char *label,const auto &format,bool legacy=false) {
+                draw_text(line,2,20,label,PairMuted);
+                for (unsigned j=0;j<4;++j) {
+                    const auto &n=view.nodes[j]; const auto &d=n.cpu;
+                    const bool valid=online && fresh && n.available && n.health!=4 && j!=0 && (legacy || d.window_valid);
+                    draw_text(line,xs[j],13,valid?format(d):"--");
+                }
+            };
+            row(5,"CPU health",[&](const auto &d){return std::string(level(d.cpu_level));},true);
+            row(6,"RAM health",[&](const auto &d){return std::string(level(d.ram_level));},true);
+            row(7,"CPU workload",[&](const auto &d){return d.active?"ACTIVE":"IDLE/OFF";});
+            row(8,"Period/deadline ms",[&](const auto &d){return value(d.period_ms)+"/"+value(d.deadline_ms);});
+            row(9,"Samples/window ms",[&](const auto &d){return value(d.samples)+"/"+value(d.window_ms);});
+            row(10,"Worker CPU %",[&](const auto &d){return decimal(d.share,100);});
+            row(11,"Work off sum/max ms",[&](const auto &d){return value(d.off_ms)+"/"+value(d.max_off_ms);});
+            row(12,"Runqueue sum/max ms",[&](const auto &d){return value(d.runqueue_ms)+"/"+value(d.max_runqueue_ms);});
+            row(13,"Release late max ms",[&](const auto &d){return value(d.max_release_late_ms);});
+            row(14,"Work misses / total",[&](const auto &d){return value(d.work_misses)+"/"+value(d.work_total);});
+            row(15,"Work misses/min",[&](const auto &d){return decimal(d.rate_tenths,10);});
+            row(16,"Rate coverage s",[&](const auto &d){return decimal(d.coverage_ms,1000);});
+            row(17,"Cycle misses / total",[&](const auto &d){return value(d.cycle_misses)+"/"+value(d.cycle_total);});
+            row(18,"Work/cycle max ms",[&](const auto &d){return value(d.max_work_overrun_ms)+"/"+value(d.max_cycle_overrun_ms);});
+            row(19,"Skipped / total",[&](const auto &d){return value(d.skipped)+"/"+value(d.skipped_total);});
+            row(20,"Phase late max ms",[&](const auto &d){return value(d.phase_late_ms);});
+            row(21,"Guest steal %",[&](const auto &d){return decimal(d.steal,100);});
+            draw_text(height-1,2,width-4,"CPU metrics: synthetic worker, work-only off-CPU; -- = not measured",PairMuted);
+            refresh(); return;
+        }
         auto summary_line = [&](int line, const std::string &label,
                                 controller::Knob knob) {
             draw_text(line, 2, 20, label, PairMuted);
@@ -1277,6 +1313,7 @@ int main() {
 
         bool monitor_visible = false;
         bool controller_visible = false;
+        bool controller_diagnostics = false;
         bool controller_tuning = false;
         bool controller_editing = false;
         std::size_t controller_selected = 0;
@@ -1332,7 +1369,12 @@ int main() {
                 controller::Snapshot ctrl;
                 { std::lock_guard<std::mutex> lock(controller_mutex); ctrl = controller_state; }
                 const auto &items = controller_ui::rows();
-                if (result == OK && (key == L't' || key == L'T')) {
+                if (result == OK && (key == L'd' || key == L'D')) {
+                    controller_diagnostics=!controller_diagnostics;
+                    controller_editing=false; redraw=true;
+                } else if (controller_diagnostics) {
+                    if (result == OK && key == 27) { controller_diagnostics=false; redraw=true; }
+                } else if (result == OK && (key == L't' || key == L'T')) {
                     controller_tuning = !controller_tuning && ctrl.tuning_enabled;
                     controller_editing = false; redraw = true;
                 } else if ((result == KEY_CODE_YES && key == KEY_UP) ||
@@ -1363,7 +1405,9 @@ int main() {
                         controller_editing = true;
                     }
                     controller_proposed = controller_ui::adjust(row, controller_proposed,
-                                                            key == L'+' ? 1 : -1);
+                                                            key == L'+' ? 1 : -1,
+                                                            ctrl.nodes[static_cast<unsigned>(row.target)].parent_mask,
+                                                            ctrl.nodes[static_cast<unsigned>(row.target)].cpu.period_ms);
                     redraw = true;
                 } else if (result == OK && controller_tuning && controller_editing &&
                            (key == L'\n' || key == L'\r')) {
@@ -1512,7 +1556,7 @@ int main() {
                     ctrl.sequence != controller_rendered_sequence) {
                     terminal.render_controller(ctrl, online, fresh,
                         controller_tuning, controller_selected,
-                        controller_editing, controller_proposed);
+                        controller_editing, controller_proposed,controller_diagnostics);
                     controller_rendered_sequence = ctrl.sequence;
                     last_rendered = now; redraw = false;
                 }

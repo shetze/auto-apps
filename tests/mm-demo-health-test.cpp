@@ -1,4 +1,5 @@
 #include "demo-health.hpp"
+#include "demo-cpu.hpp"
 #include "mm-demo-health.hpp"
 #include "mm-client-state.hpp"
 
@@ -20,10 +21,6 @@ void check(bool condition, const char *message) {
     }
 }
 
-bool near(double observed, double expected, double tolerance = 0.02) {
-    return std::fabs(observed - expected) < tolerance;
-}
-
 } // namespace
 
 int main() {
@@ -33,7 +30,7 @@ int main() {
     using mm_ui::Health;
 
     const auto now = HealthTracker::clock::now();
-    HealthTracker tracker(300, 8ULL * 1024 * 1024 * 1024);
+    HealthTracker tracker( 8ULL * 1024 * 1024 * 1024);
     auto health = tracker.snapshot(now);
     check(health.cpu == Level::Unknown && health.ram == Level::Unknown,
           "No measurements must not be reported as healthy");
@@ -41,29 +38,6 @@ int main() {
           "Initial metrics must be invalid");
     check(health.ram_requested_bytes == 8ULL * 1024 * 1024 * 1024,
           "RAM target should be known even before the first allocation");
-
-    auto sample = tracker.record_cpu(900ms, 300000000ULL, now);
-    check(near(sample.cpu_share_percent, 100.0 / 3.0),
-          "CPU share must use thread CPU time divided by wall time");
-    check(near(sample.off_cpu_ms, 600.0), "Off-CPU time mismatch");
-    check(near(sample.overrun_ms, 560.0), "Deadline calculation mismatch");
-    health = tracker.snapshot(now);
-    check(health.cpu == Level::Degraded && health.cpu_metrics_valid,
-          "Deadline miss must set CPU to degraded");
-    check(health.cpu_share_centi_percent == 3333, "CPU percentage wire units mismatch");
-    check(health.cpu_wall_ms == 900 && health.cpu_off_ms == 600 &&
-          health.cpu_overrun_ms == 560 && health.cpu_deadline_misses == 1,
-          "CPU metrics mismatch");
-
-    check(tracker.snapshot(now + 1999ms).cpu == Level::Degraded,
-          "Short CPU warning hold should persist");
-    check(tracker.snapshot(now + 2s).cpu == Level::Normal,
-          "CPU warning should clear after two seconds without new misses");
-    tracker.record_cpu(300ms, 300000000ULL, now + 2500ms);
-    check(tracker.snapshot(now + 2500ms).cpu == Level::Normal,
-          "On-time CPU work must report normal");
-    check(tracker.snapshot(now + 2500ms).cpu_deadline_misses == 1,
-          "Deadline miss counter must be cumulative");
 
     tracker.record_ram_allocation(false, 0, true);
     health = tracker.snapshot(now);
@@ -83,6 +57,9 @@ int main() {
           "RAM failure count must be cumulative");
 
     demo_health::Message wire_message = tracker.snapshot(now + 3s);
+    demo_cpu::Window cpu({100,100}, now);
+    cpu.record(demo_cpu::measure(now,now,now+25ms,25000000,25,100,0),now+25ms);
+    cpu.take(wire_message,now+100ms,true);
     wire_message.sequence = 17;
     auto wire = demo_health::encode(wire_message);
     demo_health::Message roundtrip;

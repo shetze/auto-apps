@@ -8,62 +8,16 @@
 #include <cstdint>
 #include <limits>
 
-// Demo-only radio health measurements. The class is independent of vsomeip
+// Demo-only radio RAM health measurements (CPU windows use demo-cpu.hpp). The class is independent of vsomeip
 // so that threshold handling and the wire values can be tested in isolation.
 namespace mm_demo {
-
-struct CpuSample {
-    double cpu_ms;
-    double wall_ms;
-    double off_cpu_ms;
-    double cpu_share_percent;
-    double deadline_ms;
-    double overrun_ms;
-};
-
-inline std::uint32_t bounded_u32(double value) {
-    if (!(value > 0.0))
-        return 0;
-    if (value >= static_cast<double>(std::numeric_limits<std::uint32_t>::max()))
-        return std::numeric_limits<std::uint32_t>::max();
-    return static_cast<std::uint32_t>(std::lround(value));
-}
 
 class HealthTracker {
 public:
     using clock = std::chrono::steady_clock;
 
-    HealthTracker(unsigned target_cpu_ms, std::uint64_t requested_ram_bytes)
-        : target_cpu_ms_(target_cpu_ms) {
+    explicit HealthTracker(std::uint64_t requested_ram_bytes) {
         health_.ram_requested_bytes = requested_ram_bytes;
-    }
-
-    CpuSample record_cpu(clock::duration elapsed, std::uint64_t cpu_ns,
-                         clock::time_point now, double active_target_ms = -1.0,
-                         clock::duration cycle_elapsed = clock::duration::zero()) {
-        if (cycle_elapsed == clock::duration::zero())
-            cycle_elapsed = elapsed;
-        const double wall_ms = std::chrono::duration<double, std::milli>(cycle_elapsed).count();
-        const double work_ms = std::chrono::duration<double, std::milli>(elapsed).count();
-        const double target_ms = active_target_ms < 0 ? target_cpu_ms_ : active_target_ms;
-        const double cpu_ms = static_cast<double>(cpu_ns) / 1000000.0;
-        const double off_ms = std::max(0.0, wall_ms - cpu_ms);
-        const double share = wall_ms > 0.0 ? 100.0 * cpu_ms / wall_ms : 0.0;
-        const double deadline_ms = target_ms * 1.10 + 10.0;
-        const double overrun_ms = std::max(0.0, work_ms - deadline_ms);
-
-        health_.cpu_metrics_valid = true;
-        health_.cpu_share_centi_percent = bounded_u32(std::min(100.0, share) * 100.0);
-        health_.cpu_wall_ms = bounded_u32(wall_ms);
-        health_.cpu_off_ms = bounded_u32(off_ms);
-        health_.cpu_overrun_ms = bounded_u32(overrun_ms);
-        if (overrun_ms > 0.0) {
-            if (health_.cpu_deadline_misses != std::numeric_limits<std::uint32_t>::max())
-                ++health_.cpu_deadline_misses;
-            cpu_warning_until_ = now + std::chrono::seconds(2);
-        }
-        refresh_cpu(now);
-        return {cpu_ms, wall_ms, off_ms, share, deadline_ms, overrun_ms};
     }
 
     void set_ram_requested(std::uint64_t bytes) {
@@ -93,20 +47,9 @@ public:
                                      : demo_health::Level::Normal;
     }
 
-    demo_health::Message snapshot(clock::time_point now) {
-        refresh_cpu(now);
-        return health_;
-    }
+    demo_health::Message snapshot(clock::time_point) const { return health_; }
 
 private:
-    void refresh_cpu(clock::time_point now) {
-        if (health_.cpu_metrics_valid)
-            health_.cpu = now < cpu_warning_until_
-                    ? demo_health::Level::Degraded : demo_health::Level::Normal;
-    }
-
-    unsigned target_cpu_ms_;
-    clock::time_point cpu_warning_until_{};
     demo_health::Message health_;
 };
 

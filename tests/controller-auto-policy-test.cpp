@@ -11,6 +11,11 @@ static demo_health::Message sample(Level cpu, Level ram, unsigned overrun) {
     demo_health::Message d;
     d.cpu = cpu; d.ram = ram; d.cpu_metrics_valid = true;
     d.ram_metrics_valid = true; d.cpu_overrun_ms = overrun;
+    static unsigned sequence=0;
+    d.window_valid=true; d.cpu_active=true; d.window_ms=1000; d.cpu_samples=10;
+    d.cpu_period_ms=400; d.cycle_deadline_ms=400;
+    d.window_sequence=++sequence; d.work_misses=overrun?1:0;
+    d.cpu_wall_ms=400; d.cpu_off_ms=overrun?20:0;
     return d;
 }
 
@@ -86,8 +91,22 @@ int main() {
     auto blocked_data = sample(Level::Degraded, Level::Normal, 40);
     blocked_data.cpu_wall_ms = 1000;
     blocked_data.cpu_off_ms = 850;
-    for (int i=0; i<10; ++i)
+    for (int i=0; i<10; ++i) {
+        blocked_data.window_sequence++;
         assert(blocked.health(blocked_data, start+Seconds(i), true, true, true).action == Action::None);
+    }
+    Policy repeated;
+    repeated.observe(25);
+    auto fresh=sample(Level::Degraded, Level::Normal, 20);
+    for(int i=0;i<10;++i)
+        assert(repeated.health(fresh,start+Seconds(i),true,true,true).action==Action::None);
+    repeated.no_fresh_health();
+    for(int i=0;i<5;++i) {
+        fresh.window_sequence++;
+        d=repeated.health(fresh,start+Seconds(20+i),true,true,true);
+        assert(d.action==(i==4?Action::Reduce:Action::None));
+    }
+    assert(d.to==12);
     // Consecutive samples cannot be accumulated across a telemetry gap.
     Policy gap;
     gap.observe(160);

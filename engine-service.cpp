@@ -27,130 +27,22 @@ using namespace std::literals::chrono_literals;
 #include "engine-memory.hpp"
 #include "demo-modes.hpp"
 #include "demo-tuning.hpp"
-
-namespace {
-
-// Use consumed thread CPU time so competing workloads increase the wall-clock
-// duration of this computation without changing its target CPU-time budget.
-std::uint64_t thread_cpu_time_ns() {
-    timespec ts{};
-    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
-    return static_cast<std::uint64_t>(ts.tv_sec) * 1000000000ULL
-         + static_cast<std::uint64_t>(ts.tv_nsec);
-}
-
-// Keep the demo workload separate from normal engine state processing.
-void demo_cpu_work(std::chrono::microseconds budget) {
-    const std::uint64_t start_ns = thread_cpu_time_ns();
-    const std::uint64_t duration_ns = static_cast<std::uint64_t>(budget.count()) * 1000ULL;
-    std::uint64_t state = 0x9e3779b97f4a7c15ULL;
-
-    while (thread_cpu_time_ns() - start_ns < duration_ns) {
-        for (unsigned i = 0; i < 16384; ++i) {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-        }
-    }
-
-    // Prevent optimizing builds from eliminating the computation.
-    static volatile std::uint64_t sink;
-    sink ^= state;
-}
-
-unsigned demo_cpu_duration_ms() {
-    const char *value = std::getenv("ENGINE_DEMO_CPU_MS");
-    if (value == nullptr || *value == '\0')
-        return 0;
-
-    char *end = nullptr;
-    errno = 0;
-    const unsigned long parsed = std::strtoul(value, &end, 10);
-    if (value[0] == '-' || value[0] == '+' || end == value || *end != '\0'
-            || errno != 0 || parsed > 5000UL) {
-        std::cerr << "ENGINE: Invalid ENGINE_DEMO_CPU_MS (expected 0..5000): "
-                  << value << std::endl;
-        return 0;
-    }
-    return static_cast<unsigned>(parsed);
-}
-
-// Convert floating-point durations to bounded wire-format integers.
-std::uint32_t clamp_u32(double value) {
-    if (!(value > 0.0))
-        return 0;
-    if (value >= static_cast<double>(std::numeric_limits<std::uint32_t>::max()))
-        return std::numeric_limits<std::uint32_t>::max();
-    return static_cast<std::uint32_t>(std::lround(value));
-}
-
-// A missed calculation deadline represents synthetic CPU interference.
-// Hold the warning briefly to avoid flickering between samples.
-class engine_cpu_health {
-public:
-    void record(demo_health::Message &health, double target_ms,
-                std::chrono::steady_clock::duration work_elapsed,
-                std::chrono::steady_clock::duration cycle_elapsed,
-                std::uint64_t cpu_elapsed_ns) {
-        const double wall_ms = std::chrono::duration<double, std::milli>(cycle_elapsed).count();
-        const double work_ms = std::chrono::duration<double, std::milli>(work_elapsed).count();
-        const double cpu_ms = static_cast<double>(cpu_elapsed_ns) / 1000000.0;
-        const double off_ms = std::max(0.0, wall_ms - cpu_ms);
-        const double deadline_ms = target_ms * 1.10 + 10.0;
-        const double overrun_ms = std::max(0.0, work_ms - deadline_ms);
-        const auto now = std::chrono::steady_clock::now();
-
-        health.cpu_metrics_valid = true;
-        health.cpu_share_centi_percent = clamp_u32(
-                wall_ms > 0.0 ? 10000.0 * cpu_ms / wall_ms : 0.0);
-        health.cpu_wall_ms = clamp_u32(wall_ms);
-        health.cpu_off_ms = clamp_u32(off_ms);
-        health.cpu_overrun_ms = clamp_u32(overrun_ms);
-        if (overrun_ms > 0.0) {
-            if (health.cpu_deadline_misses < std::numeric_limits<std::uint32_t>::max())
-                ++health.cpu_deadline_misses;
-            warning_until_ = now + std::chrono::seconds(2);
-        }
-        health.cpu = now < warning_until_
-                ? demo_health::Level::Degraded : demo_health::Level::Normal;
-
-        // Keep journal output useful even when no deadline is missed.
-        if (!reported_ || now >= next_log_at_) {
-            std::cout << std::fixed << std::setprecision(1)
-                      << "ENGINE: CPU demo metrics: target_cpu=" << target_ms
-                      << "ms actual_cpu=" << cpu_ms
-                      << "ms wall=" << wall_ms
-                      << "ms off_cpu=" << off_ms
-                      << "ms cpu_share=" << (wall_ms > 0.0 ? 100.0 * cpu_ms / wall_ms : 0.0)
-                      << "% deadline=" << deadline_ms
-                      << "ms overrun=" << overrun_ms
-                      << "ms misses_total=" << health.cpu_deadline_misses << std::endl;
-            reported_ = true;
-            next_log_at_ = now + std::chrono::seconds(1);
-        }
-    }
-private:
-    std::chrono::steady_clock::time_point warning_until_{};
-    std::chrono::steady_clock::time_point next_log_at_{};
-    bool reported_ = false;
-};
-
-} // namespace
+#include "demo-cpu.hpp"
 
 class engine_service {
 public:
     engine_service() :
             app(vsomeip::runtime::get()->create_application("Engine")),
             is_registered(false),
-            main_blocked(false),
             main_running(true),
             is_offered(false),
             mode_(demo_modes::EngineMode::Reverse),
             cycle_(std::chrono::steady_clock::now()),
-            tuning_({demo_cpu_duration_ms(),
+            cpu_config_(demo_cpu::Config::read("ENGINE_DEMO_PERIOD_MS","ENGINE_DEMO_DEADLINE_MS")),
+            tuning_({cpu_config_.budget("ENGINE_DEMO_CPU_MS"),
                      demo_tuning::to_mib(engine_demo::demo_ram_size_bytes()),
-                     demo_tuning::from_env("ENGINE_DEMO_HOLD_MUTEX", 0, 1), 0}),
-            main_thread(std::bind(&engine_service::run, this)) {
+                     demo_tuning::from_env("ENGINE_DEMO_HOLD_MUTEX", 0, 1), 0},cpu_config_.period_ms),
+            cpu_window_(cpu_config_) {
     }
 
     bool init() {
@@ -211,8 +103,9 @@ public:
                 vsomeip::event_type_e::ET_FIELD, std::chrono::milliseconds::zero(),
                 false, true, nullptr, vsomeip::reliability_type_e::RT_UNKNOWN);
 
-        main_blocked = true;
-        main_condition.notify_one();
+        main_thread = std::thread(&engine_service::run,this);
+        cpu_thread = std::thread(&engine_service::run_cpu,this);
+        ram_thread = std::thread(&engine_service::run_ram,this);
         return true;
     }
 
@@ -221,12 +114,13 @@ public:
     }
 
     void stop() {
-        main_running = false;
-        main_blocked = true;
-        main_condition.notify_one();
+        if (!main_running.exchange(false)) return;
+        main_condition.notify_all(); cpu_condition_.notify_all(); ram_condition_.notify_all();
         app->clear_all_handler();
+        if (main_thread.joinable()) main_thread.join();
+        if (cpu_thread.joinable()) cpu_thread.join();
+        if (ram_thread.joinable()) ram_thread.join();
         stop_offer();
-        main_thread.join();
         app->stop();
     }
 
@@ -340,7 +234,7 @@ public:
                     ? controller::Status::Unsupported : controller::Status::Ok;
         } else if (command.status == controller::Status::Pending) {
             command.status = controller::valid(command)
-                ? tuning_.apply(command.knob, command.value, main_thread.native_handle(),
+                ? tuning_.apply(command.knob, command.value, cpu_thread.native_handle(),
                     (std::getenv("AUTO_APPS_ALLOW_RT") != nullptr &&
                      std::string(std::getenv("AUTO_APPS_ALLOW_RT")) == "1"))
                 : controller::Status::Invalid;
@@ -354,196 +248,158 @@ public:
         app->send(reply);
     }
 
-    void run() {
-        unsigned demo_cpu_ms = demo_cpu_duration_ms();
-        const char *lock_env = std::getenv("ENGINE_DEMO_HOLD_MUTEX");
-        bool demo_hold_mutex = lock_env != nullptr && lock_env[0] == '1'
-                                   && lock_env[1] == '\0';
-        std::uint64_t demo_ram_bytes = engine_demo::demo_ram_size_bytes();
-        engine_demo::demo_ram_buffer ram_working_set;
-        engine_demo::demo_ram_warning_state ram_warning;
-        bool ram_allocation_failed = false;
-        engine_cpu_health cpu_monitor;
-        demo_health::Message health;
-        health.ram_requested_bytes = demo_ram_bytes;
-        auto next_health_report = std::chrono::steady_clock::now();
-
-        std::unique_lock<std::mutex> its_lock(main_mutex);
-        // Wait for init() before offering the service or entering the loop.
-        while (!main_blocked)
-            main_condition.wait(its_lock);
-
-        if (demo_cpu_ms > 0) {
-            std::cout << "ENGINE: CPU demo enabled (" << demo_cpu_ms
-                      << " ms peak thread CPU time per cycle (Drive/Reverse half, Fast full), mutex "
-                      << (demo_hold_mutex ? "held" : "released") << ")"
-                      << std::endl;
-        } else {
-            std::cout << "ENGINE: CPU demo disabled" << std::endl;
-        }
-        if (demo_ram_bytes > 0) {
-            std::cout << "ENGINE: RAM demo enabled ("
-                      << demo_ram_bytes / (1024ULL * 1024ULL)
-                      << " MiB per direction phase, 15s warning hold)" << std::endl;
-        } else {
-            std::cout << "ENGINE: RAM demo disabled" << std::endl;
-        }
-
-        offer();
-        cycle_.reset(std::chrono::steady_clock::now());
-        mode_ = cycle_.mode();
-        publish_mode_state(true);
-        publish_parking_hold_state();
-        std::uint64_t prepared_generation = 0; // force initial RAM/phase setup
-
-        // The health event is a field and also a heartbeat. The sequence
-        // counter makes each sample distinct, even if measurements are stable.
-        const auto publish_health = [&] (bool force) {
-            const auto now = std::chrono::steady_clock::now();
-            if (!force && now < next_health_report)
-                return;
-            ++health.sequence;
-            const auto bytes = demo_health::encode(health);
-            auto payload = vsomeip::runtime::get()->create_payload();
-            payload->set_data(bytes);
-            app->notify(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
-                        ENGINE_HEALTH_EVENT_ID, payload);
-            // A heartbeat lets the UI reject a stale Fast/Drive state.
-            app->notify(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
-                        ENGINE_MODE_EVENT_ID,
-                        payload_with_arg(static_cast<std::uint32_t>(mode_)),
-			true); // Force periodic notification
-            next_health_report = now + std::chrono::seconds(1);
-        };
-
+    void run_cpu() {
+        demo_cpu::Runqueue queue;
+        const auto period = demo_modes::cpu_period(cpu_config_.period_ms);
+        auto release = demo_cpu::Clock::now();
         while (main_running) {
-            // Controller updates are sampled outside callbacks; RAM is
-            // reallocated immediately without changing the phase deadlines.
+            {
+                std::unique_lock<std::mutex> lock(cpu_sleep_mutex_);
+                cpu_condition_.wait_until(lock,release,[&]{return !main_running.load();});
+            }
+            if (!main_running) break;
+            std::unique_lock<std::mutex> state_lock(main_mutex);
             const auto settings = tuning_.read();
-            demo_cpu_ms = settings.cpu_ms;
-            demo_hold_mutex = settings.mutex != 0;
-            const std::uint64_t requested =
-                    std::uint64_t(settings.ram_mib) * 1024ULL * 1024ULL;
-            if (requested != demo_ram_bytes) {
-                demo_ram_bytes = requested;
-                health.ram_requested_bytes = requested;
-                if (!requested) {
-                    ram_working_set.release();
-                    health.ram_allocated_bytes = 0;
-                    health.ram_metrics_valid = true;
-                    health.ram = demo_health::Level::Normal;
-                    ram_allocation_failed = false;
-                }
-                prepared_generation = ~std::uint64_t{0};
-                publish_health(true);
+            const auto mode = mode_;
+            if (!settings.cpu_ms) {
+                state_lock.unlock();
+                release = demo_cpu::Clock::now()+period;
+                continue;
             }
-            // Anchored monotonic transition deadlines, never reset after work.
-            if (cycle_.advance(std::chrono::steady_clock::now())) {
-                mode_ = cycle_.mode();
-                publish_mode_state(false);
+            // The held mutex remains an explicit *synthetic* blocking demo.
+            // Otherwise the control thread and callbacks run independently.
+            if (!settings.mutex) state_lock.unlock();
+            const auto budget = demo_modes::cpu_budget(settings.cpu_ms,mode==demo_modes::EngineMode::Fast);
+            std::uint64_t q0=0,q1=0;
+            const bool have_q0 = queue.read(q0);
+            const auto started = demo_cpu::Clock::now();
+            const auto skipped_before = demo_cpu::skip_before(release,started,period);
+            const auto cpu_start = demo_cpu::thread_cpu_ns();
+            demo_cpu::work(budget);
+            const auto cpu_ns = demo_cpu::thread_cpu_ns()-cpu_start;
+            const auto ended = demo_cpu::Clock::now();
+            if (state_lock.owns_lock()) state_lock.unlock();
+            const bool have_q = have_q0 && queue.read(q1) && q1>=q0;
+            const auto sample = demo_cpu::measure(release,started,ended,cpu_ns,
+                budget.count()/1000.0,cpu_config_.deadline_ms,have_q ? (q1-q0)/1000000.0 : -1.0);
+            const auto skipped_after = demo_cpu::advance_release(release,ended,period);
+            {
+                std::lock_guard<std::mutex> lock(cpu_metrics_mutex_);
+                cpu_window_.record(sample,ended);
+                cpu_window_.skipped(skipped_before+skipped_after,ended);
             }
-            if (prepared_generation != cycle_.generation()) {
-                prepared_generation = cycle_.generation();
-                const auto current = demo_modes::phase(cycle_.phase_index());
-                std::cout << "ENGINE: " << demo_modes::name(current.mode)
-                          << (cycle_.parked() ? " (holding)" : "") << "..." << std::endl;
-
-                if (demo_ram_bytes > 0) {
-                    std::string reason;
-                    std::uint64_t rolled_back_bytes = 0;
-                    const auto allocation_started = std::chrono::steady_clock::now();
-
-                    // Do not block the get_reverse callback while touching RAM.
-                    its_lock.unlock();
-                    const bool acquired = ram_working_set.acquire(
-                            demo_ram_bytes, reason, rolled_back_bytes);
-                    its_lock.lock();
-                    if (!main_running)
-                        break;
-
-                    const auto now = std::chrono::steady_clock::now();
-                    const double elapsed_ms = std::chrono::duration<double, std::milli>(
-                            now - allocation_started).count();
-                    health.ram_metrics_valid = true;
-                    health.ram_allocated_bytes = acquired ? demo_ram_bytes : 0;
-                    ram_allocation_failed = !acquired;
-                    if (acquired) {
-                        ram_warning.clear_allocation_failure();
-                    } else {
-                        ram_warning.record_failure(now);
-                        if (health.ram_allocation_failures <
-                                std::numeric_limits<std::uint32_t>::max())
-                            ++health.ram_allocation_failures;
-                    }
-                    health.ram = ram_warning.active(now)
-                            ? demo_health::Level::Failed : demo_health::Level::Normal;
-
-                    std::cout << std::fixed << std::setprecision(1)
-                              << "ENGINE: RAM demo: requested="
-                              << demo_ram_bytes / (1024.0 * 1024.0)
-                              << "MiB result=" << (acquired ? "OK" : "FAILED")
-                              << " duration=" << elapsed_ms
-                              << "ms allocated=" << health.ram_allocated_bytes / (1024.0 * 1024.0)
-                              << "MiB rolled_back=" << rolled_back_bytes / (1024.0 * 1024.0)
-                              << "MiB";
-                    if (!acquired)
-                        std::cout << " reason=" << reason << " (warning >=15s)";
-                    std::cout << std::endl;
-                }
-                // Do not restart a phase clock after RAM acquisition:
-                // the 60s schedule is anchored to its original deadlines.
-                publish_health(true);
-            }
-
-            if (!main_running)
-                break;
-
-            if (demo_cpu_ms > 0) {
-                // With HOLD_MUTEX=0, interference is scheduler contention;
-                // with HOLD_MUTEX=1, it also delays get_reverse callbacks.
-                const auto budget = demo_modes::cpu_budget(
-                        demo_cpu_ms, mode_ == demo_modes::EngineMode::Fast);
-                if (!demo_hold_mutex)
-                    its_lock.unlock();
-                const auto work_started = std::chrono::steady_clock::now();
-                const std::uint64_t cpu_started_ns = thread_cpu_time_ns();
-                demo_cpu_work(budget);
-                const std::uint64_t consumed_cpu_ns = thread_cpu_time_ns() - cpu_started_ns;
-                const auto work_elapsed = std::chrono::steady_clock::now() - work_started;
-                if (!demo_hold_mutex)
-                    its_lock.lock();
-                // Pace against the same cycle period for both modes. The
-                // condition wait releases the mutex for SOME/IP callbacks.
-                const auto period = demo_modes::cpu_period(demo_cpu_ms);
-                const auto cycle_end = work_started + period;
-                main_condition.wait_until(its_lock,
-                        std::min(cycle_end, std::min(cycle_.deadline(), next_health_report)),
-                        [&] { return !main_running.load(); });
-                const auto cycle_elapsed = std::chrono::steady_clock::now() - work_started;
-                cpu_monitor.record(health, budget.count() / 1000.0,
-                                   work_elapsed, cycle_elapsed, consumed_cpu_ns);
-            } else {
-                // Wake for the heartbeat and RAM recovery even without CPU work.
-                main_condition.wait_until(its_lock,
-                        std::min(cycle_.deadline(), next_health_report),
-                        [&] { return !main_running.load(); });
-            }
-
-            if (!main_running)
-                break;
-            const auto now = std::chrono::steady_clock::now();
-            if (demo_ram_bytes > 0 && !ram_allocation_failed &&
-                health.ram == demo_health::Level::Failed &&
-                !ram_warning.active(now)) {
-                health.ram = demo_health::Level::Normal;
-                std::cout << "ENGINE: RAM demo: warning cleared after 15s hold"
-                          << std::endl;
-                publish_health(true);
-            }
-            publish_health(false);
-
         }
-        ram_working_set.release();
+    }
+
+    void request_ram(std::uint64_t bytes) {
+        std::lock_guard<std::mutex> lock(ram_mutex_);
+        ram_request_=bytes; ++ram_generation_;
+        ram_health_.ram_requested_bytes=bytes;
+        ram_health_.ram_metrics_valid=false; // old allocation not evidence of the new one
+        if (ram_health_.ram != demo_health::Level::Failed) ram_health_.ram=demo_health::Level::Unknown;
+        ram_condition_.notify_one();
+    }
+
+    void run_ram() {
+        engine_demo::demo_ram_buffer buffer;
+        engine_demo::demo_ram_warning_state warning;
+        std::uint64_t processed=0;
+        std::unique_lock<std::mutex> lock(ram_mutex_);
+        while (main_running) {
+            ram_condition_.wait_for(lock,std::chrono::seconds(1),[&]{
+                return !main_running || processed!=ram_generation_;
+            });
+            if (!main_running) break;
+            if (processed==ram_generation_) {
+                if (ram_health_.ram_metrics_valid && ram_health_.ram==demo_health::Level::Failed &&
+                    !warning.active(demo_cpu::Clock::now())) ram_health_.ram=demo_health::Level::Normal;
+                continue;
+            }
+            const auto generation=ram_generation_, bytes=ram_request_;
+            lock.unlock();
+            std::string reason; std::uint64_t rolled_back=0;
+            const auto start=demo_cpu::Clock::now();
+            const bool acquired=buffer.acquire(bytes,reason,rolled_back);
+            const auto now=demo_cpu::Clock::now();
+            if (!acquired) warning.record_failure(now);
+            else if (!bytes) warning=engine_demo::demo_ram_warning_state{};
+            else warning.clear_allocation_failure();
+            std::ostringstream line;
+            line << std::fixed << std::setprecision(1) << "ENGINE: RAM demo: requested=" << bytes/1048576.0
+                 << "MiB result=" << (acquired?"OK":"FAILED") << " duration=" << demo_cpu::ms(now-start)
+                 << "ms allocated=" << (acquired?bytes/1048576.0:0) << "MiB rolled_back=" << rolled_back/1048576.0 << "MiB";
+            if (!acquired) line << " reason=" << reason;
+            std::cout << line.str() << std::endl;
+            lock.lock(); processed=generation;
+            if (!acquired) demo_cpu::add(ram_health_.ram_allocation_failures);
+            ram_health_.ram_allocated_bytes=acquired?bytes:0;
+            if (generation==ram_generation_) {
+                ram_health_.ram_metrics_valid=true;
+                ram_health_.ram=warning.active(now)?demo_health::Level::Failed:demo_health::Level::Normal;
+            }
+            main_condition.notify_all();
+        }
+        lock.unlock(); buffer.release();
+    }
+
+    void run() {
+        demo_health::Message health;
+        auto next_health_report=demo_cpu::Clock::now();
+        std::uint64_t prepared_generation=0, prepared_bytes=UINT64_MAX;
+        std::uint32_t phase_late=demo_health::kUnknown;
+        std::unique_lock<std::mutex> lock(main_mutex);
+        if (!main_running) return;
+        offer(); cycle_.reset(demo_cpu::Clock::now()); mode_=cycle_.mode();
+        publish_mode_state(true); publish_parking_hold_state();
+        std::cout << "ENGINE: fixed CPU period=" << cpu_config_.period_ms
+                  << "ms cycle_deadline=" << cpu_config_.deadline_ms << "ms peak_budget="
+                  << tuning_.read().cpu_ms << "ms" << std::endl;
+        while (main_running) {
+            const auto now=demo_cpu::Clock::now();
+            const auto due=cycle_.deadline();
+            bool changed=cycle_.advance(now);
+            if (changed) {
+                const auto late=demo_cpu::bounded(std::max(0.0,demo_cpu::ms(now-due)));
+                phase_late=phase_late==demo_health::kUnknown?late:std::max(phase_late,late);
+                mode_=cycle_.mode(); publish_mode_state(false);
+            }
+            const auto settings=tuning_.read();
+            const auto bytes=std::uint64_t(settings.ram_mib)*1048576ULL;
+            if (prepared_generation!=cycle_.generation() || prepared_bytes!=bytes) {
+                prepared_generation=cycle_.generation(); prepared_bytes=bytes;
+                std::cout << "ENGINE: " << demo_modes::name(mode_) << (cycle_.parked()?" (holding)":"") << "..." << std::endl;
+                request_ram(bytes); changed=true;
+            }
+            const bool heartbeat=now>=next_health_report;
+            if (heartbeat) {
+                {
+                    std::lock_guard<std::mutex> metrics_lock(cpu_metrics_mutex_);
+                    cpu_window_.take(health,demo_cpu::Clock::now(),settings.cpu_ms!=0,
+                                     demo_cpu::read_thread_cpu(cpu_thread.native_handle()));
+                }
+                health.phase_late_ms=phase_late; phase_late=demo_health::kUnknown;
+                demo_cpu::log("ENGINE",health);
+                next_health_report=now+std::chrono::seconds(1);
+            }
+            if (heartbeat || changed) {
+                {
+                    std::lock_guard<std::mutex> ram_lock(ram_mutex_);
+                    health.ram=ram_health_.ram; health.ram_metrics_valid=ram_health_.ram_metrics_valid;
+                    health.ram_requested_bytes=ram_health_.ram_requested_bytes;
+                    health.ram_allocated_bytes=ram_health_.ram_allocated_bytes;
+                    health.ram_allocation_failures=ram_health_.ram_allocation_failures;
+                }
+                ++health.sequence;
+                auto payload=vsomeip::runtime::get()->create_payload();
+                payload->set_data(demo_health::encode(health));
+                app->notify(ENGINE_SERVICE_ID,ENGINE_INSTANCE_ID,ENGINE_HEALTH_EVENT_ID,payload);
+                if (heartbeat) app->notify(ENGINE_SERVICE_ID,ENGINE_INSTANCE_ID,ENGINE_MODE_EVENT_ID,
+                    payload_with_arg(static_cast<std::uint32_t>(mode_)),true);
+            }
+            // No CPU work or RAM allocation in the control loop. The demo
+            // mutex can still deliberately block it. Wake on mode/tuning.
+            main_condition.wait_until(lock,std::min(cycle_.deadline(),next_health_report));
+        }
     }
 
 private:
@@ -552,7 +408,6 @@ private:
 
     std::mutex main_mutex;
     std::condition_variable main_condition;
-    std::atomic<bool> main_blocked;
     std::atomic<bool> main_running;
     bool is_offered;
 
@@ -563,30 +418,30 @@ private:
     bool reverse_announced_ = false;
     demo_modes::EngineMode announced_mode_ = demo_modes::EngineMode::Reverse;
 
+    const demo_cpu::Config cpu_config_;
     demo_tuning::Runtime tuning_;
-    // Start the worker only after state and synchronization are initialized.
-    std::thread main_thread;
+    std::mutex cpu_sleep_mutex_,cpu_metrics_mutex_,ram_mutex_;
+    std::condition_variable cpu_condition_,ram_condition_;
+    demo_cpu::Window cpu_window_;
+    demo_health::Message ram_health_;
+    std::uint64_t ram_request_=0,ram_generation_=0;
+    std::thread main_thread,cpu_thread,ram_thread;
 };
 
-engine_service *its_engine_ptr(nullptr);
-static void handle_signal(int _signal) {
-    if (its_engine_ptr != nullptr &&
-        (_signal == SIGINT || _signal == SIGTERM))
-        its_engine_ptr->stop();
+namespace {
+volatile std::sig_atomic_t stopping = 0;
+void handle_signal(int) { stopping=1; }
 }
-
 int main() {
-    engine_service its_engine;
-
-    its_engine_ptr = &its_engine;
-    signal(SIGINT, handle_signal);
-    signal(SIGTERM, handle_signal);
-
-    if (!its_engine.init()) {
-      return 1;
-    }
-
-    its_engine.start();
-    // Work around dlt-daemon timeout on exit
+    engine_service engine;
+    std::signal(SIGINT,handle_signal); std::signal(SIGTERM,handle_signal);
+    if (!engine.init()) return 1;
+    std::atomic<bool> returned{false};
+    std::thread watcher([&]{
+        while (!stopping && !returned.load()) std::this_thread::sleep_for(100ms);
+        engine.stop();
+    });
+    engine.start(); returned=true; watcher.join();
+    // Work around dlt-daemon timeout on exit.
     _exit(0);
 }

@@ -5,7 +5,8 @@
 #include <vector>
 
 // Demo-only SOME/IP health field shared by Multimedia, Engine and multimedia-client.
-// The fixed 48-byte v1 payload uses network byte order for all integer fields.
+// v2 extends the 48-byte v1 prefix with windowed CPU telemetry.
+// Decode v1 for sensors / older peers; encode v1 when no window is available.
 // Unknown means the corresponding demo has not reported any measurement.
 namespace demo_health {
 
@@ -16,8 +17,11 @@ enum class Level : std::uint8_t {
     Failed = 3
 };
 
-constexpr std::uint8_t kVersion = 1;
+constexpr std::uint8_t kVersion = 1; // legacy prefix
+constexpr std::uint8_t kWindowVersion = 2;
 constexpr std::size_t kPayloadSize = 48;
+constexpr std::size_t kWindowPayloadSize = 48 + 17 * 4;
+constexpr std::uint32_t kUnknown = 0xffffffffu;
 constexpr std::uint8_t kCpuMetricsValid = 0x01;
 constexpr std::uint8_t kRamMetricsValid = 0x02;
 
@@ -35,6 +39,16 @@ struct Message {
     std::uint64_t ram_requested_bytes = 0;
     std::uint64_t ram_allocated_bytes = 0;
     std::uint32_t ram_allocation_failures = 0;   // Cumulative since service start.
+    bool window_valid = false;
+    bool cpu_active = false;
+    std::uint32_t window_sequence = 0, window_ms = 0, cpu_samples = 0;
+    std::uint32_t cpu_period_ms = 0, cycle_deadline_ms = 0;
+    std::uint32_t work_misses = 0, cycle_misses = 0, skipped_releases = 0; // window counts
+    std::uint32_t cycle_misses_total = 0, skipped_total = 0;
+    std::uint32_t max_work_off_ms = 0, max_cycle_overrun_ms = 0;
+    std::uint32_t runqueue_ms = kUnknown, max_runqueue_ms = kUnknown;
+    std::uint32_t phase_late_ms = kUnknown, guest_steal_centi_percent = kUnknown;
+    std::uint32_t max_release_late_ms = kUnknown;
 };
 
 inline void write_u32(std::vector<std::uint8_t> &bytes, std::uint32_t value) {
@@ -63,13 +77,14 @@ inline std::uint64_t read_u64(const std::uint8_t *bytes) {
 
 inline std::vector<std::uint8_t> encode(const Message &message) {
     std::vector<std::uint8_t> bytes;
-    bytes.reserve(kPayloadSize);
-    bytes.push_back(kVersion);
+    bytes.reserve(message.window_valid ? kWindowPayloadSize : kPayloadSize);
+    bytes.push_back(message.window_valid ? kWindowVersion : kVersion);
     bytes.push_back(static_cast<std::uint8_t>(message.cpu));
     bytes.push_back(static_cast<std::uint8_t>(message.ram));
     bytes.push_back(static_cast<std::uint8_t>(
             (message.cpu_metrics_valid ? kCpuMetricsValid : 0) |
-            (message.ram_metrics_valid ? kRamMetricsValid : 0)));
+            (message.ram_metrics_valid ? kRamMetricsValid : 0) |
+            (message.window_valid && message.cpu_active ? 4 : 0)));
     write_u32(bytes, message.sequence);
     write_u32(bytes, message.cpu_share_centi_percent);
     write_u32(bytes, message.cpu_wall_ms);
@@ -79,14 +94,24 @@ inline std::vector<std::uint8_t> encode(const Message &message) {
     write_u64(bytes, message.ram_requested_bytes);
     write_u64(bytes, message.ram_allocated_bytes);
     write_u32(bytes, message.ram_allocation_failures);
+    if (message.window_valid) {
+        for (auto v : {message.window_sequence,message.window_ms,message.cpu_samples,
+            message.cpu_period_ms,message.cycle_deadline_ms,message.work_misses,
+            message.cycle_misses,message.skipped_releases,message.cycle_misses_total,
+            message.skipped_total,message.max_work_off_ms,message.max_cycle_overrun_ms,
+            message.runqueue_ms,message.max_runqueue_ms,message.phase_late_ms,
+            message.guest_steal_centi_percent,message.max_release_late_ms}) write_u32(bytes,v);
+    }
     return bytes;
 }
 
 inline bool decode(const std::uint8_t *bytes, std::size_t length, Message &message) {
-    if (bytes == nullptr || length != kPayloadSize || bytes[0] != kVersion ||
+    if (!bytes || length < kPayloadSize) return false;
+    const bool window = bytes[0] == kWindowVersion && length == kWindowPayloadSize;
+    if ((!window && (bytes[0] != kVersion || length != kPayloadSize)) ||
         bytes[1] > static_cast<std::uint8_t>(Level::Failed) ||
         bytes[2] > static_cast<std::uint8_t>(Level::Failed) ||
-        (bytes[3] & ~(kCpuMetricsValid | kRamMetricsValid)) != 0)
+        (bytes[3] & ~(kCpuMetricsValid | kRamMetricsValid | (window ? 4 : 0))) != 0)
         return false;
 
     Message decoded;
@@ -103,6 +128,21 @@ inline bool decode(const std::uint8_t *bytes, std::size_t length, Message &messa
     decoded.ram_requested_bytes = read_u64(bytes + 28);
     decoded.ram_allocated_bytes = read_u64(bytes + 36);
     decoded.ram_allocation_failures = read_u32(bytes + 44);
+    if (window) {
+        decoded.window_valid = true;
+        decoded.cpu_active = (bytes[3] & 4) != 0;
+        unsigned offset = 48;
+        for (auto *v : {&decoded.window_sequence,&decoded.window_ms,&decoded.cpu_samples,
+            &decoded.cpu_period_ms,&decoded.cycle_deadline_ms,&decoded.work_misses,
+            &decoded.cycle_misses,&decoded.skipped_releases,&decoded.cycle_misses_total,
+            &decoded.skipped_total,&decoded.max_work_off_ms,&decoded.max_cycle_overrun_ms,
+            &decoded.runqueue_ms,&decoded.max_runqueue_ms,&decoded.phase_late_ms,
+            &decoded.guest_steal_centi_percent,&decoded.max_release_late_ms}) { *v = read_u32(bytes+offset); offset += 4; }
+        if (!decoded.cpu_period_ms || !decoded.cycle_deadline_ms ||
+            decoded.cycle_deadline_ms > decoded.cpu_period_ms ||
+            decoded.work_misses > decoded.cpu_samples || decoded.cycle_misses > decoded.cpu_samples)
+            return false;
+    }
     message = decoded;
     return true;
 }

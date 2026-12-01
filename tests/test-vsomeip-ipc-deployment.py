@@ -95,8 +95,16 @@ class VsomeipIpcTests(unittest.TestCase):
         self.assertIn('controller_systemd_notify::ready()', helper_src)
         self.assertNotIn('refusing to replace foreign path', helper_src)
         self.assertNotIn('"/run/ipc/auto-apps-qm-agent"', ipc_header)
-        self.assertIn('Environment=AUTO_APPS_MM_CPU_BASELINE_MS=150',
+        self.assertIn('Environment=AUTO_APPS_MM_CPU_BASELINE_MS=25',
                       root_files['/etc/containers/systemd/controller.container'])
+        self.assertIn('Environment=AUTO_APPS_RESOURCE_POLL_SECONDS=15',
+                      root_files['/etc/containers/systemd/controller.container'])
+        engine = root_files['/etc/containers/systemd/engine.container']
+        multimedia = qm_files['/etc/containers/systemd/multimedia.container']
+        for config, prefix, budget in [(engine, 'ENGINE', 50), (multimedia, 'RADIO', 25)]:
+            self.assertIn(f'Environment={prefix}_DEMO_CPU_MS={budget}', config)
+            self.assertIn(f'Environment={prefix}_DEMO_PERIOD_MS=100', config)
+            self.assertIn(f'Environment={prefix}_DEMO_DEADLINE_MS=100', config)
         # No Root-side IPC mount should be created for the QM-internal helper.
         self.assertNotIn('/usr/lib/tmpfiles.d/auto-apps-qm-agent.conf', root_files)
         self.assertNotIn('RuntimeDirectory=auto-apps-qm-agent',

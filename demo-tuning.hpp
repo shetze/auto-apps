@@ -25,9 +25,9 @@ struct Values {
 };
 class Runtime {
 public:
-    explicit Runtime(Values initial)
+    explicit Runtime(Values initial, std::uint32_t max_cpu_ms = 2000)
       : cpu_ms_(initial.cpu_ms), ram_mib_(initial.ram_mib),
-        mutex_(initial.mutex), rt_priority_(initial.rt_priority) {}
+        mutex_(initial.mutex), rt_priority_(initial.rt_priority), max_cpu_ms_(max_cpu_ms) {}
     Values read() const {
         return {cpu_ms_.load(), ram_mib_.load(), mutex_.load(), rt_priority_.load()};
     }
@@ -35,7 +35,7 @@ public:
                              pthread_t worker, bool allow_rt = false) {
         switch (knob) {
         case controller::Knob::DemoCpu:
-            if (value > 2000) return controller::Status::Invalid;
+            if (value > max_cpu_ms_) return controller::Status::Invalid;
             cpu_ms_.store(value); return controller::Status::Ok;
         case controller::Knob::DemoRam:
             if (value > 1024) return controller::Status::Invalid;
@@ -68,6 +68,7 @@ public:
     }
 private:
     std::atomic<std::uint32_t> cpu_ms_, ram_mib_, mutex_, rt_priority_;
+    const std::uint32_t max_cpu_ms_;
 };
 inline std::uint32_t to_mib(std::uint64_t bytes) {
     return static_cast<std::uint32_t>(bytes / (1024ULL * 1024ULL));

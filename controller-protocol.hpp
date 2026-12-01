@@ -74,6 +74,68 @@ inline bool valid(const Command &c) {
     }
     return false;
 }
+// Read-only resource batch, distinct from the fixed-size tuning command.
+// A query cannot carry values or a write operation.
+constexpr std::uint32_t kResourceMagic = 0x41545231u; // ATR1
+struct ResourceQuery { std::uint32_t serial = 0; Target target = Target::Qm; };
+struct ResourceReply {
+    ResourceQuery query;
+    std::array<std::uint32_t,3> values{{0xffffffffu,0xffffffffu,0xffffffffu}};
+    std::array<Status,3> statuses{{Status::Unavailable,Status::Unavailable,Status::Unavailable}};
+    std::uint32_t parent_mask = 0xffffffffu;
+};
+inline Bytes encode(const ResourceQuery &q) {
+    Bytes b; put(b,kResourceMagic); put(b,q.serial); put(b,static_cast<std::uint32_t>(q.target)); return b;
+}
+inline bool decode_resource_query(const std::uint8_t *p, std::size_t n, ResourceQuery &q) {
+    if (!p || n != 12 || get(p) != kResourceMagic || get(p+8) > 3) return false;
+    q = {get(p+4),static_cast<Target>(get(p+8))}; return true;
+}
+inline Bytes encode(const ResourceReply &r) {
+    auto b = encode(r.query);
+    for (auto v : r.values) put(b,v);
+    for (auto v : r.statuses) put(b,static_cast<std::uint32_t>(v));
+    put(b,r.parent_mask); return b;
+}
+inline bool decode_resource_reply(const std::uint8_t *p, std::size_t n, ResourceReply &r) {
+    ResourceReply out;
+    if (n != 40 || !decode_resource_query(p,12,out.query)) return false;
+    for (unsigned i=0;i<3;++i) {
+        out.values[i] = get(p+12+4*i);
+        auto status = get(p+24+4*i);
+        if (status > static_cast<std::uint32_t>(Status::Timeout)) return false;
+        out.statuses[i] = static_cast<Status>(status);
+    }
+    out.parent_mask = get(p+36);
+    r = out; return true;
+}
+// All values are windowed observations, except the explicitly cumulative
+// counters. UINT32_MAX means unavailable. Sensors retain legacy telemetry.
+struct CpuDiagnostics {
+    std::uint32_t cpu_level=0, ram_level=0, window_valid=0, active=0;
+    std::uint32_t window_ms=0, period_ms=0, deadline_ms=0, samples=0;
+    std::uint32_t share=0xffffffffu, off_ms=0xffffffffu, max_off_ms=0xffffffffu;
+    std::uint32_t runqueue_ms=0xffffffffu, max_runqueue_ms=0xffffffffu;
+    std::uint32_t work_misses=0, work_total=0, max_work_overrun_ms=0;
+    std::uint32_t cycle_misses=0, cycle_total=0, max_cycle_overrun_ms=0;
+    std::uint32_t skipped=0, skipped_total=0, phase_late_ms=0xffffffffu, steal=0xffffffffu;
+    std::uint32_t rate_tenths=0xffffffffu, coverage_ms=0, max_release_late_ms=0xffffffffu;
+};
+constexpr std::size_t kCpuDiagnosticWords=26;
+inline void put_diagnostics(Bytes &b,const CpuDiagnostics &d) {
+    for (auto v : {d.cpu_level,d.ram_level,d.window_valid,d.active,d.window_ms,d.period_ms,
+        d.deadline_ms,d.samples,d.share,d.off_ms,d.max_off_ms,d.runqueue_ms,d.max_runqueue_ms,
+        d.work_misses,d.work_total,d.max_work_overrun_ms,d.cycle_misses,d.cycle_total,
+        d.max_cycle_overrun_ms,d.skipped,d.skipped_total,d.phase_late_ms,d.steal,d.rate_tenths,d.coverage_ms,d.max_release_late_ms}) put(b,v);
+}
+inline bool get_diagnostics(const std::uint8_t *p,CpuDiagnostics &d) {
+    for (auto *v : {&d.cpu_level,&d.ram_level,&d.window_valid,&d.active,&d.window_ms,&d.period_ms,
+        &d.deadline_ms,&d.samples,&d.share,&d.off_ms,&d.max_off_ms,&d.runqueue_ms,&d.max_runqueue_ms,
+        &d.work_misses,&d.work_total,&d.max_work_overrun_ms,&d.cycle_misses,&d.cycle_total,
+        &d.max_cycle_overrun_ms,&d.skipped,&d.skipped_total,&d.phase_late_ms,&d.steal,&d.rate_tenths,&d.coverage_ms,&d.max_release_late_ms}) { *v=get(p); p+=4; }
+    return d.cpu_level<=3 && d.ram_level<=3 && d.window_valid<=1 && d.active<=1 &&
+        (!d.window_valid || (d.period_ms && d.deadline_ms && d.deadline_ms<=d.period_ms));
+}
 struct Node {
     std::uint32_t available = 0; // service availability / QM unit accessible
     std::uint32_t health = 0; // 0 unknown, 1 normal, 2 degraded, 3 failed, 4 stale
@@ -86,6 +148,8 @@ struct Node {
     std::array<Status, 7> statuses{{Status::Unknown, Status::Unknown,
            Status::Unknown, Status::Unknown, Status::Unknown,
            Status::Unknown, Status::Unknown}};
+    std::uint32_t parent_mask=0xffffffffu;
+    CpuDiagnostics cpu;
 };
 struct Snapshot {
     std::uint32_t sequence = 0;
@@ -103,10 +167,12 @@ struct Snapshot {
     std::uint32_t auto_last_from = 0xffffffffu;
     std::uint32_t auto_last_to = 0xffffffffu;
 };
-// Snapshot v3 adds closed-loop mitigation provenance to the v2 diagnostics without changing the 28-byte
-// command wire format used by individual service tuning methods.
-constexpr std::uint32_t kSnapshotMagic = 0x41544333u; // ATC3
-constexpr std::size_t kSnapshotBytes = 8 + kNodeCount * 68 + 28 + 8 + 28;
+// ATC4 appends diagnostics/parent cpuset to each node. ATC1 commands stay
+// unchanged. New clients may decode the previous ATC3 snapshot.
+constexpr std::uint32_t kLegacySnapshotMagic=0x41544333u;
+constexpr std::size_t kLegacySnapshotBytes=8+kNodeCount*68+28+8+28;
+constexpr std::uint32_t kSnapshotMagic = 0x41544334u; // ATC4
+constexpr std::size_t kSnapshotBytes = kLegacySnapshotBytes+kNodeCount*(4+kCpuDiagnosticWords*4);
 inline Bytes encode(const Snapshot &s) {
     Bytes b; b.reserve(kSnapshotBytes);
     put(b, kSnapshotMagic); put(b, s.sequence);
@@ -114,6 +180,7 @@ inline Bytes encode(const Snapshot &s) {
         put(b, n.available); put(b, n.health); put(b, n.age_ms);
         for (auto v : n.values) put(b, v);
         for (auto status : n.statuses) put(b, static_cast<std::uint32_t>(status));
+        put(b,n.parent_mask); put_diagnostics(b,n.cpu);
     }
     const auto last = encode(s.last);
     b.insert(b.end(), last.begin(), last.end());
@@ -124,7 +191,9 @@ inline Bytes encode(const Snapshot &s) {
     return b;
 }
 inline bool decode_snapshot(const std::uint8_t *p, std::size_t size, Snapshot &s) {
-    if (!p || size != kSnapshotBytes || get(p) != kSnapshotMagic) return false;
+    if (!p || size < 8) return false;
+    const bool extended = size == kSnapshotBytes && get(p) == kSnapshotMagic;
+    if (!extended && !(size == kLegacySnapshotBytes && get(p)==kLegacySnapshotMagic)) return false;
     Snapshot parsed;
     parsed.sequence = get(p + 4);
     std::size_t pos = 8;
@@ -138,6 +207,11 @@ inline bool decode_snapshot(const std::uint8_t *p, std::size_t size, Snapshot &s
             const auto raw = get(p + pos); pos += 4;
             if (raw > static_cast<std::uint32_t>(Status::Timeout)) return false;
             status = static_cast<Status>(raw);
+        }
+        if (extended) {
+            n.parent_mask=get(p+pos); pos+=4;
+            if (!get_diagnostics(p+pos,n.cpu)) return false;
+            pos+=kCpuDiagnosticWords*4;
         }
     }
     if (!decode(p + pos, 28, parsed.last)) return false;

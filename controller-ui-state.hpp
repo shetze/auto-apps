@@ -19,7 +19,7 @@ inline const std::vector<Row> &rows() {
             r.push_back({t, controller::Knob::CpuWeight, t == controller::Target::Qm ? 10 : 100});
             r.push_back({t, controller::Knob::Affinity, 1});
             if (t != controller::Target::Qm) {
-                r.push_back({t, controller::Knob::DemoCpu, 50});
+                r.push_back({t, controller::Knob::DemoCpu, 5});
                 r.push_back({t, controller::Knob::DemoRam, 64});
                 r.push_back({t, controller::Knob::DemoMutex, 1});
                 r.push_back({t, controller::Knob::RtPriority, 1});
@@ -32,17 +32,31 @@ inline const std::vector<Row> &rows() {
 inline std::uint32_t current(const controller::Snapshot &s, Row row) {
     return s.nodes[static_cast<std::size_t>(row.target)].values[controller::index(row.knob)];
 }
-inline std::uint32_t adjust(Row row, std::uint32_t value, int dir) {
+inline std::uint32_t adjust(Row row, std::uint32_t value, int dir,
+                            std::uint32_t parent_mask=0xffffffffu, unsigned period_ms=0) {
     if (value == 0xffffffffu) value = 0;
     if (row.knob == controller::Knob::CpuWeight && value == 0xfffffffeu) value = 100;
     if (row.knob == controller::Knob::DemoMutex) return value ? 0u : 1u;
     if (row.knob == controller::Knob::Affinity) {
-        // Bit patterns: inherited => CPU0 => CPUs0-1 => 0-3 => 0-7 => 0-15.
-        const std::uint32_t presets[] = {0, 1, 3, 15, 255, 65535};
-        auto it = std::find(std::begin(presets), std::end(presets), value);
-        if (it == std::end(presets)) return 0;
-        auto index = static_cast<int>(it - std::begin(presets));
-        index = std::max(0, std::min(5, index + dir));
+        // Include each available single CPU (notably 0x2), cumulative
+        // masks, current valid mask and inherited=0. The native agent
+        // still checks the current parent's effective cpuset before SET.
+        const auto available=parent_mask==0xffffffffu?0xffffu:parent_mask;
+        std::vector<std::uint32_t> presets{0};
+        std::uint32_t cumulative=0;
+        for (unsigned i=0;i<32;++i) {
+            const auto bit=std::uint32_t{1}<<i;
+            if (!(available&bit)) continue;
+            presets.push_back(bit); cumulative|=bit; presets.push_back(cumulative);
+        }
+        if (!(value&~available)) presets.push_back(value);
+        std::sort(presets.begin(),presets.end());
+        presets.erase(std::unique(presets.begin(),presets.end()),presets.end());
+        auto it=std::lower_bound(presets.begin(),presets.end(),value);
+        auto index=static_cast<int>(it-presets.begin());
+        if (it!=presets.end() && *it==value) index+=dir;
+        else if (dir<0) --index;
+        index=std::max(0,std::min(static_cast<int>(presets.size())-1,index));
         return presets[index];
     }
     auto signed_value = std::int64_t(value) + dir * row.step;
@@ -65,7 +79,8 @@ inline std::uint32_t adjust(Row row, std::uint32_t value, int dir) {
                                           signed_value)));
     }
     const auto maxv = row.knob == controller::Knob::DemoCpu ?
-                (row.target == controller::Target::Sensors ? 300 : 2000) :
+                (row.target == controller::Target::Sensors ? 300 :
+                   period_ms ? static_cast<int>(std::min(period_ms,2000u)) : 2000) :
             row.knob == controller::Knob::DemoRam ? 1024 : 5;
     return static_cast<std::uint32_t>(std::max<std::int64_t>(0,
                     std::min<std::int64_t>(maxv, signed_value)));

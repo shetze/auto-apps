@@ -68,6 +68,26 @@ void serve(int peer, bool tuning, Scope scope) {
     if (poll(&pfd, 1, 3000) != 1 || !(pfd.revents & POLLIN)) return;
     std::uint8_t raw[64]{};
     const ssize_t length_read = recv(peer, raw, sizeof raw, 0);
+    controller::ResourceQuery query;
+    if (length_read == 12 && controller::decode_resource_query(raw,12,query)) {
+        controller::ResourceReply result;
+        result.query = query;
+        const char *unit = controller_agent_scope::unit_name(query.target,scope);
+        controller::Node node;
+        if (!unit) result.statuses.fill(controller::Status::Unsupported);
+        else if (controller_systemd::inspect(unit,node,query.target == controller::Target::Qm)) {
+            result.parent_mask=node.parent_mask;
+            for (unsigned i=0;i<3;++i) {
+                result.values[i] = node.values[i];
+                result.statuses[i] = node.values[i] == 0xffffffffu ?
+                    controller::Status::Unavailable : controller::Status::Ok;
+            }
+        }
+        const auto bytes = controller::encode(result);
+        if (send(peer,bytes.data(),bytes.size(),MSG_NOSIGNAL) != static_cast<ssize_t>(bytes.size()))
+            std::cerr << "HOST-AGENT: resource response could not be delivered\n";
+        return;
+    }
     controller::Command command;
     if (length_read != 28 ||
         !controller::decode(raw, static_cast<std::size_t>(length_read), command))

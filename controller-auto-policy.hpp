@@ -13,7 +13,7 @@
 namespace controller_auto {
 using Clock = std::chrono::steady_clock;
 constexpr std::uint32_t kUnknown = 0xffffffffu;
-constexpr std::uint32_t kMinimumCpuMs = 20;
+constexpr std::uint32_t kMinimumCpuMs = 5;
 constexpr unsigned kOverrunSamples = 5;
 constexpr auto kReductionCooldown = std::chrono::seconds(60);
 constexpr auto kRecoveryWindow = std::chrono::seconds(90);
@@ -68,31 +68,37 @@ public:
 
     Decision health(const demo_health::Message &data, Clock::time_point now,
                     bool enabled, bool online, bool value_ready) {
+        // v1 off-CPU includes intentional sleep. Only distinct v2 windows
+        // with completed jobs can drive the regulator; forced RAM/phase
+        // notifications repeating a window must never count again.
         if (pending_ != Action::None || manual_pending_ || !enabled || !online ||
             !value_ready || current_ == kUnknown || baseline_ == kUnknown ||
-            !data.cpu_metrics_valid) {
+            !data.window_valid || !data.cpu_active || !data.cpu_metrics_valid ||
+            !data.cpu_samples || data.window_ms == 0 || data.window_ms > 2500 ||
+            (data.ram_metrics_valid && data.ram != demo_health::Level::Normal)) {
             reset_streaks();
             return {};
         }
-        // A gap invalidates 'consecutive samples' and 'stable for 90s'.
+        if (window_seen_ && data.window_sequence == last_window_) return {};
+        if (window_seen_ && (data.window_sequence < last_window_ ||
+            data.window_sequence - last_window_ != 1)) reset_streaks();
+        window_seen_=true; last_window_=data.window_sequence;
+        // A gap invalidates consecutive samples and stable recovery time.
         if (last_sample_ != Clock::time_point{} && now - last_sample_ > kSampleGap)
             reset_streaks();
         last_sample_ = now;
-        // If almost the entire observation interval was off-CPU, the
-        // deadline miss could be mutex blocking, throttling or descheduling.
-        // The v1 telemetry cannot reliably attribute that to CPU demand:
-        // fail closed rather than automatically altering the workload.
-        if (data.cpu_wall_ms != 0 &&
-            4ull * data.cpu_off_ms >= 3ull * data.cpu_wall_ms) {
-            reset_streaks();
-            return {};
+        if (!data.cpu_period_ms || current_ > data.cpu_period_ms) { reset_streaks(); return {}; }
+        // A configured restart baseline outside the actual period is invalid.
+        if (baseline_ > data.cpu_period_ms) baseline_ = current_;
+        // Off-CPU now covers busy work only, never intentional sleep. A
+        // window dominated by waiting remains ambiguous, not proof of load.
+        if (data.cpu_wall_ms != 0 && 4ull * data.cpu_off_ms >= 3ull * data.cpu_wall_ms) {
+            reset_streaks(); return {};
         }
-        const bool overrun = (data.cpu == demo_health::Level::Degraded ||
-                              data.cpu == demo_health::Level::Failed) &&
-                              data.cpu_overrun_ms > 0;
+        const bool overrun = data.work_misses > 0 && data.cpu_overrun_ms > 0;
         const bool stable = data.cpu == demo_health::Level::Normal &&
-                            data.cpu_overrun_ms == 0 &&
-                            (!data.ram_metrics_valid || data.ram == demo_health::Level::Normal);
+                            data.work_misses == 0 && data.cycle_misses == 0 &&
+                            data.skipped_releases == 0;
         if (overrun) {
             ++overrun_samples_;
             stable_since_ = Clock::time_point{};
@@ -173,7 +179,8 @@ private:
     std::uint32_t pending_from_ = 0, pending_target_ = 0;
     std::uint32_t reductions_ = 0, restores_ = 0;
     unsigned overrun_samples_ = 0;
-    bool manual_pending_ = false;
+    bool manual_pending_ = false, window_seen_ = false;
+    std::uint32_t last_window_ = 0;
     Action pending_ = Action::None;
     Reason last_reason_ = Reason::None;
     Clock::time_point stable_since_{}, last_sample_{}, next_action_{};

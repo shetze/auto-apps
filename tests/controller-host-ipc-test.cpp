@@ -44,6 +44,24 @@ int main() {
     assert(response.serial == 123 && response.value == 40 &&
            response.status == controller::Status::Ok);
     agent.join();
+    std::thread batch_agent([&] {
+        const int client=accept(listener,nullptr,nullptr);
+        assert(client>=0);
+        std::uint8_t raw[64];
+        const auto n=recv(client,raw,sizeof raw,0);
+        controller::ResourceQuery q;
+        assert(n==12 && controller::decode_resource_query(raw,n,q));
+        controller::ResourceReply r; r.query=q; r.parent_mask=3;
+        r.values={{40,10,1}}; r.statuses.fill(controller::Status::Ok);
+        const auto data=controller::encode(r);
+        assert(send(client,data.data(),data.size(),0)==40);
+        close(client);
+    });
+    controller::ResourceQuery query{124,controller::Target::Qm};
+    controller::ResourceReply batch;
+    assert(controller_host_ipc::request(query,batch,socket_path.c_str()));
+    assert(batch.parent_mask==3 && batch.values[0]==40 && batch.values[2]==1);
+    batch_agent.join();
     close(listener);
     unlink(socket_path.c_str());
     rmdir(directory);

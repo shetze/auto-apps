@@ -73,6 +73,8 @@ public:
                         state_.nodes[i].available = available ? 1u : 0u;
                         if (!available) {
                     state_.nodes[i].health = 4;
+                    state_.nodes[i].cpu = controller::CpuDiagnostics{};
+                    windows_[i].clear(); window_seen_[i]=false;
                     for (unsigned k=3; k<7; ++k) {
                         state_.nodes[i].statuses[k] = controller::Status::Unavailable;
                         state_.nodes[i].values[k] = 0xffffffffu;
@@ -103,6 +105,7 @@ public:
                                   << (value ? "AVAILABLE" : "UNAVAILABLE") << '\n';
                     agent_online_ = value;
                     if (!value) {
+                        state_.nodes[2].parent_mask=0xffffffffu;
                         for (unsigned k=0; k<3; ++k) {
                             state_.nodes[2].statuses[k] = controller::Status::Unavailable;
                             state_.nodes[2].values[k] = 0xffffffffu;
@@ -124,6 +127,8 @@ public:
         // calls. A slow systemd manager must not make the UI appear stale.
         std::thread worker([this] { loop(); });
         std::thread observer([this] { observe_systemd(); });
+        std::thread demo_observer([this] { observe_demo_values(); });
+        std::thread dispatcher([this] { dispatch_commands(); });
         app_->start();
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -132,9 +137,38 @@ public:
         cv_.notify_all();
         worker.join();
         observer.join();
+        demo_observer.join(); dispatcher.join();
     }
     void stop() { app_->stop(); }
 private:
+    struct WindowCount { Clock::time_point at; std::uint32_t duration, misses; };
+    void update_diagnostics(unsigned i,const demo_health::Message &data,Clock::time_point now) {
+        auto &d=state_.nodes[i].cpu;
+        d.cpu_level=static_cast<std::uint32_t>(data.cpu); d.ram_level=static_cast<std::uint32_t>(data.ram);
+        if (!data.window_valid) { d.window_valid=0; windows_[i].clear(); window_seen_[i]=false; return; }
+        if (window_seen_[i] && data.window_sequence==window_sequences_[i]) return;
+        auto &history=windows_[i];
+        if (window_seen_[i] && (data.window_sequence<window_sequences_[i] ||
+            now-window_times_[i]>std::chrono::milliseconds(2500))) history.clear();
+        window_seen_[i]=true; window_sequences_[i]=data.window_sequence; window_times_[i]=now;
+        d.window_valid=1; d.active=data.cpu_active; d.window_ms=data.window_ms;
+        d.period_ms=data.cpu_period_ms; d.deadline_ms=data.cycle_deadline_ms; d.samples=data.cpu_samples;
+        d.share=data.cpu_metrics_valid?data.cpu_share_centi_percent:0xffffffffu;
+        d.off_ms=data.cpu_samples?data.cpu_off_ms:0xffffffffu;
+        d.max_off_ms=data.cpu_samples?data.max_work_off_ms:0xffffffffu;
+        d.runqueue_ms=data.runqueue_ms; d.max_runqueue_ms=data.max_runqueue_ms;
+        d.max_release_late_ms=data.max_release_late_ms;
+        d.work_misses=data.work_misses; d.work_total=data.cpu_deadline_misses; d.max_work_overrun_ms=data.cpu_overrun_ms;
+        d.cycle_misses=data.cycle_misses; d.cycle_total=data.cycle_misses_total;
+        d.max_cycle_overrun_ms=data.max_cycle_overrun_ms; d.skipped=data.skipped_releases; d.skipped_total=data.skipped_total;
+        d.phase_late_ms=data.phase_late_ms; d.steal=data.guest_steal_centi_percent;
+        if (data.window_ms && data.window_ms<=2500) history.push_back({now,data.window_ms,data.work_misses});
+        while (!history.empty() && now-history.front().at>=std::chrono::seconds(60)) history.pop_front();
+        std::uint64_t duration=0,misses=0;
+        for (const auto &w:history) { duration+=w.duration; misses+=w.misses; }
+        d.coverage_ms=static_cast<std::uint32_t>(duration);
+        d.rate_tenths=duration>=10000 ? static_cast<std::uint32_t>(std::min<std::uint64_t>(0xfffffffeu,misses*600000ull/duration)) : 0xffffffffu;
+    }
     void receive_health(unsigned index, const std::shared_ptr<vsomeip::message> &msg) {
         auto p = msg->get_payload();
         demo_health::Message data;
@@ -144,6 +178,7 @@ private:
         node.health = std::max(std::uint32_t(data.cpu), std::uint32_t(data.ram));
         last_health_[index] = Clock::now();
         node.age_ms = 0;
+        update_diagnostics(index,data,last_health_[index]);
         // CPU deadline misses, not RAM pressure or a held demo mutex, trigger
         // synthetic QM load mitigation. The policy records the initial budget
         // and restores it only after stable, fresh telemetry.
@@ -191,7 +226,7 @@ private:
         else {
             cmd.status = controller::Status::Pending;
             std::lock_guard<std::mutex> lock(mutex_);
-            if (queued_.size() >= 16 ||
+            if (state_.last.status == controller::Status::Pending || queued_.size() >= 16 ||
                 (cmd.target == controller::Target::Multimedia &&
                  cmd.knob == controller::Knob::DemoCpu &&
                  (auto_policy_.pending() != controller_auto::Action::None ||
@@ -203,13 +238,15 @@ private:
                     auto_policy_.manual_submitted(Clock::now());
                     manual_cpu_serial_ = cmd.serial;
                 }
+                pending_serial_[static_cast<unsigned>(cmd.target)][controller::index(cmd.knob)] = 0;
+                state_.last = cmd; pending_at_ = Clock::now();
                 queued_.push_back(cmd); cv_.notify_all();
             }
         }
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            state_.last = cmd;
-            if (cmd.status == controller::Status::Pending) pending_at_ = Clock::now();
+            if (cmd.status != controller::Status::Pending &&
+                state_.last.status != controller::Status::Pending) state_.last = cmd;
         }
         auto reply = vsomeip::runtime::get()->create_response(request);
         auto bytes = vsomeip::runtime::get()->create_payload();
@@ -220,6 +257,21 @@ private:
     void receive_reply(const std::shared_ptr<vsomeip::message> &msg) {
         controller::Command cmd;
         auto p = msg->get_payload();
+        controller::ResourceReply batch;
+        if (p && msg->get_service() == CONTROLLER_AGENT_SERVICE_ID &&
+            controller::decode_resource_reply(p->get_data(),p->get_length(),batch)) {
+            if (batch.query.target != controller::Target::Multimedia) return;
+            std::lock_guard<std::mutex> lock(mutex_);
+            bool matched=false;
+            for (unsigned k=0;k<3;++k) {
+                if (!batch.query.serial || pending_serial_[2][k] != batch.query.serial) continue;
+                pending_serial_[2][k] = 0; matched=true;
+                state_.nodes[2].statuses[k] = batch.statuses[k];
+                state_.nodes[2].values[k] = batch.statuses[k] == controller::Status::Ok ? batch.values[k] : 0xffffffffu;
+            }
+            if (matched) state_.nodes[2].parent_mask=batch.parent_mask;
+            return;
+        }
         if (!p || !controller::decode(p->get_data(), p->get_length(), cmd)) return;
         const auto target = static_cast<unsigned>(cmd.target);
         if (target == 0 || target >= state_.nodes.size()) return;
@@ -305,13 +357,18 @@ private:
         if (cmd.target == controller::Target::Multimedia && key < 3) {
             bool agent;
             { std::lock_guard<std::mutex> lock(mutex_); agent = agent_online_; }
-            if (agent) { emit(cmd); return; }
+            if (agent) {
+                { std::lock_guard<std::mutex> lock(mutex_);
+                  pending_serial_[2][key] = 0; }
+                emit(cmd); return;
+            }
             cmd.status = controller::Status::Unavailable;
         } else if (key < 3) {
             // No host systemd bus is mounted in the ipc_t container.
             // The native host agent alone is permitted to read / mutate units.
+            std::lock_guard<std::mutex> resource_lock(root_resources_mutex_);
             controller::Command result;
-            cmd.status = controller_host_ipc::request(cmd, result)
+            cmd.status = controller_host_ipc::request(cmd, result, controller_host_ipc::kSocket, 6000)
                        ? result.status : controller::Status::Unavailable;
             if (cmd.status == controller::Status::Ok) {
                 cmd.value = result.value; // report the actually applied value
@@ -347,41 +404,54 @@ private:
     void poll_root_resources() {
         for (const auto t : {controller::Target::Qm, controller::Target::Engine,
                              controller::Target::Sensors}) {
+            std::lock_guard<std::mutex> resource_lock(root_resources_mutex_);
+            controller::ResourceQuery query{1,t};
+            controller::ResourceReply reply;
+            const bool connected = controller_host_ipc::request(query,reply);
+            std::lock_guard<std::mutex> lock(mutex_);
+            auto &node = state_.nodes[static_cast<unsigned>(t)];
+            node.parent_mask=connected?reply.parent_mask:0xffffffffu;
             bool any_ok = false;
-            for (unsigned key=1; key<=3; ++key) {
-                controller::Command query;
-                query.target = t;
-                query.knob = static_cast<controller::Knob>(key);
-                query.status = controller::Status::Unknown;
-                controller::Command reply;
-                const bool connected = controller_host_ipc::request(query, reply);
-                const auto status = connected ? reply.status : controller::Status::Unavailable;
-                auto &node = state_.nodes[static_cast<unsigned>(t)];
-                std::lock_guard<std::mutex> lock(mutex_);
-                node.values[key-1] = status == controller::Status::Ok ? reply.value : 0xffffffffu;
-                node.statuses[key-1] = status;
+            for (unsigned key=0;key<3;++key) {
+                const auto status = connected ? reply.statuses[key] : controller::Status::Unavailable;
+                node.values[key] = status == controller::Status::Ok ? reply.values[key] : 0xffffffffu;
+                node.statuses[key] = status;
                 any_ok |= status == controller::Status::Ok;
             }
             if (t == controller::Target::Qm) {
-                std::lock_guard<std::mutex> lock(mutex_);
-                auto &node = state_.nodes[0];
                 node.available = any_ok;
                 node.health = any_ok ? 1u : 4u;
                 node.age_ms = any_ok ? 0u : 0xffffffffu;
+                last_health_[0] = any_ok ? Clock::now() : Clock::time_point{};
             }
         }
     }
-    void poll_remote_values() {
-        // Real SOME/IP GET requests. Give each request a serial and deadline;
-        // a missing or negative reply becomes visible instead of permanent --.
-        for (unsigned target=1; target<4; ++target) {
-            for (unsigned key=4; key<=7; ++key)
-                poll_one(static_cast<controller::Target>(target),
-                         static_cast<controller::Knob>(key));
+    void poll_remote_resources() {
+        controller::ResourceQuery query;
+        query.target = controller::Target::Multimedia;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!agent_online_) return;
+            if (state_.last.status == controller::Status::Pending &&
+                state_.last.target == query.target && controller::index(state_.last.knob) < 3) return;
+            for (unsigned k=0;k<3;++k) if (pending_serial_[2][k]) return;
+            query.serial = 0x40000000u | (++next_probe_serial_ & 0x3fffffffu);
+            for (unsigned k=0;k<3;++k) {
+                pending_serial_[2][k] = query.serial;
+                poll_pending_at_[2][k] = Clock::now();
+                // Keep last confirmed value visible until timeout/reply.
+            }
         }
-        for (unsigned key=1; key<=3; ++key)
-            poll_one(controller::Target::Multimedia,
-                     static_cast<controller::Knob>(key));
+        auto req = vsomeip::runtime::get()->create_request();
+        req->set_service(CONTROLLER_AGENT_SERVICE_ID); req->set_instance(1);
+        req->set_method(CONTROLLER_AGENT_APPLY_METHOD_ID);
+        auto payload = vsomeip::runtime::get()->create_payload();
+        payload->set_data(controller::encode(query)); req->set_payload(payload); app_->send(req);
+    }
+    void poll_remote_values() {
+        for (unsigned target=1; target<4; ++target)
+            for (unsigned key=4; key<=7; ++key)
+                poll_one(static_cast<controller::Target>(target),static_cast<controller::Knob>(key));
     }
     void poll_one(controller::Target target, controller::Knob knob) {
         const unsigned idx = static_cast<unsigned>(target), key = controller::index(knob);
@@ -399,6 +469,8 @@ private:
                 return;
             }
             if (pending_serial_[idx][key] != 0) return;
+            if (state_.last.status == controller::Status::Pending && state_.last.target == target &&
+                state_.last.knob == knob) return;
             // Do not issue a GET that can race with an in-flight CPU SET.
             if (idx == 2 && key == controller::index(controller::Knob::DemoCpu) &&
                 (pending_auto_serial_ || manual_cpu_serial_)) return;
@@ -406,24 +478,40 @@ private:
             cmd.serial = 0x40000000u | (++next_probe_serial_ & 0x3fffffffu);
             pending_serial_[idx][key] = cmd.serial;
             poll_pending_at_[idx][key] = Clock::now();
-            state_.nodes[idx].statuses[key] = controller::Status::Pending;
+            // Preserve a confirmed value while a refresh is outstanding.
+            if (state_.nodes[idx].statuses[key] != controller::Status::Ok)
+                state_.nodes[idx].statuses[key] = controller::Status::Pending;
         }
         emit(cmd);
     }
-    void poll_systemd() {
-        poll_root_resources();
-        poll_remote_values();
-    }
     void observe_systemd() {
+        const auto interval = std::chrono::seconds(std::max(5u,
+            demo_tuning::from_env("AUTO_APPS_RESOURCE_POLL_SECONDS",15,300)));
         std::unique_lock<std::mutex> lock(mutex_);
         cv_.wait(lock, [&] { return registered_ || !running_; });
         while (running_) {
             lock.unlock();
-            poll_systemd();
+            poll_root_resources();
+            poll_remote_resources();
             lock.lock();
-            cv_.wait_for(lock, std::chrono::seconds(5), [&] {
-                return !running_;
-            });
+            cv_.wait_for(lock, interval, [&] { return !running_; });
+        }
+    }
+    void observe_demo_values() {
+        std::unique_lock<std::mutex> lock(mutex_);
+        cv_.wait(lock,[&] { return registered_ || !running_; });
+        while (running_) {
+            lock.unlock(); poll_remote_values(); lock.lock();
+            cv_.wait_for(lock,std::chrono::seconds(5),[&] { return !running_; });
+        }
+    }
+    void dispatch_commands() {
+        std::unique_lock<std::mutex> lock(mutex_);
+        while (running_) {
+            cv_.wait(lock,[&] { return !running_ || (registered_ && !queued_.empty()); });
+            if (!running_) break;
+            const auto cmd = queued_.front(); queued_.pop_front();
+            lock.unlock(); process(cmd); lock.lock();
         }
     }
     void loop() {
@@ -432,15 +520,11 @@ private:
         if (!running_) return;
         while (running_) {
             const auto now = Clock::now();
-            if (!queued_.empty()) {
-                const auto cmd = queued_.front(); queued_.pop_front();
-                lock.unlock();
-                process(cmd);
-                lock.lock();
-                continue;
-            }
+            if (last_health_[0] != Clock::time_point{})
+                state_.nodes[0].age_ms = static_cast<std::uint32_t>(std::min<std::int64_t>(0xfffffffeLL,
+                    std::chrono::duration_cast<std::chrono::milliseconds>(now-last_health_[0]).count()));
             if (state_.last.status == controller::Status::Pending &&
-                now - pending_at_ > std::chrono::seconds(4))
+                now - pending_at_ > std::chrono::seconds(10))
                 state_.last.status = controller::Status::Unavailable;
             for (unsigned i=1; i<4; ++i) {
                 auto &node = state_.nodes[i];
@@ -450,6 +534,7 @@ private:
                 node.age_ms = static_cast<std::uint32_t>(std::min<std::int64_t>(age, 0xfffffffeLL));
                 if (age > 4000 || !node.available) {
                     node.health = 4;
+                    node.cpu=controller::CpuDiagnostics{}; windows_[i].clear(); window_seen_[i]=false;
                     if (i == 2) auto_policy_.no_fresh_health();
                 }
             }
@@ -466,7 +551,7 @@ private:
                 pending_serial_[2][controller::index(controller::Knob::DemoCpu)] = 0;
             }
             if (manual_cpu_serial_ && state_.last.serial == manual_cpu_serial_ &&
-                now - pending_at_ >= std::chrono::seconds(4)) {
+                now - pending_at_ >= std::chrono::seconds(10)) {
                 auto_policy_.manual_result(false, 0, now);
                 manual_cpu_serial_ = 0;
             }
@@ -476,6 +561,7 @@ private:
                     pending_serial_[t][k] = 0;
                     state_.nodes[t].values[k] = 0xffffffffu;
                     state_.nodes[t].statuses[k] = controller::Status::Timeout;
+                    if (k<3) state_.nodes[t].parent_mask=0xffffffffu;
                     std::cerr << "CONTROLLER: GET "
                               << controller::target_name(static_cast<controller::Target>(t))
                               << "/" << controller::knob_name(static_cast<controller::Knob>(k+1))
@@ -499,17 +585,21 @@ private:
                          CONTROLLER_STATUS_EVENT_ID, payload, true);
             lock.lock();
             cv_.wait_for(lock, std::chrono::seconds(1), [&] {
-                return !running_ || !queued_.empty();
+                return !running_;
             });
         }
     }
     std::shared_ptr<vsomeip::application> app_;
     const bool enabled_;
-    std::mutex mutex_;
+    std::mutex mutex_, root_resources_mutex_;
     std::condition_variable cv_;
     bool registered_ = false, running_ = true, agent_online_ = false;
     controller::Snapshot state_;
     std::array<Clock::time_point,4> last_health_{};
+    std::array<std::deque<WindowCount>,4> windows_{};
+    std::array<bool,4> window_seen_{};
+    std::array<std::uint32_t,4> window_sequences_{};
+    std::array<Clock::time_point,4> window_times_{};
     std::deque<controller::Command> queued_;
     Clock::time_point pending_at_{};
     controller_auto::Policy auto_policy_;

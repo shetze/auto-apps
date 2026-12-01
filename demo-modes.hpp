@@ -122,8 +122,8 @@ inline std::chrono::microseconds cpu_budget(unsigned peak_ms, bool full) {
     return std::chrono::microseconds(static_cast<std::int64_t>(peak_ms) *
                                      (full ? 1000 : 500));
 }
-inline std::chrono::microseconds cpu_period(unsigned peak_ms) {
-    return std::chrono::microseconds(static_cast<std::int64_t>(peak_ms) * 1000 + 2000);
+inline std::chrono::milliseconds cpu_period(unsigned configured_ms) {
+    return std::chrono::milliseconds(configured_ms);
 }
 
 class VolumePolicy {

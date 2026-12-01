@@ -9,7 +9,7 @@ outside a trusted, isolated demonstration setup.
 
 | Process/unit | Placement | Responsibility |
 | --- | --- | --- |
-| `controller.service` (Quadlet) | Root `ipc_t` container | SOME/IP health, bounded tuning decisions, 1 Hz `ATC3` snapshots |
+| `controller.service` (Quadlet) | Root `ipc_t` container | SOME/IP health, bounded tuning decisions, 1 Hz `ATC4` snapshots |
 | `auto-apps-controller-host-agent.socket` + `.service` | Root systemd socket + native helper | Read/adjust only `qm.service`, `engine.service`, `sensors.service` |
 | `controller-qm-agent.service` (Quadlet) | QM `qm_container_ipc_t` container | SOME/IP endpoint `0x1005` for multimedia cgroup requests |
 | `auto-apps-qm-resource-agent.socket` + `.service` | QM systemd socket + native helper | Read/adjust only `multimedia.service` |
@@ -26,7 +26,9 @@ systemd namespaces and explicitly separate scopes:
 Both allow only three specific cgroup knobs (MemoryMax, CPUWeight, AllowedCPUs),
 validate target and values, check the connecting peer has UID 0, and accept
 neither filesystem paths nor arbitrary systemctl arguments. The helper returns
-actual values from `systemctl show` after successful writes. For QM, all
+actual values from a native partition-local systemd D-Bus read after successful
+writes. Only a manual resource SET invokes the bounded `systemctl set-property`
+subprocess. Periodic reads never spawn `systemctl`. For QM, all
 resource operations run under the **QM systemd manager**, not the Root manager.
 The QM SOME/IP proxy uses the packaged `/usr/share/auto-apps/vsomeip-ipc.json`
 with the proven UDS route, not the old, refused `10.88.0.1:31000` TCP endpoint.
@@ -61,7 +63,8 @@ of falling back to a second bind or unlinking a foreign path.
 
 Both native helpers use `Type=notify`, signalling `READY=1` after the inherited
 listener is validated. The corresponding Quadlet is ordered after the helper;
-resource requests still use the same fixed 28-byte controller protocol. The
+resource tuning retains the fixed 28-byte ATC1 command protocol; the new
+read-only ATR1 query is 12 bytes, with a 40-byte response. The
 native agents no longer need `ReadWritePaths` for listener creation. The QM
 socket unit owns the private `/run/auto-apps-qm-agent` directory: do not use
 `RuntimeDirectory=` in the helper at the same time. The QM proxy mounts the
@@ -123,11 +126,91 @@ encodes `idle` as `0`; the systemd agent translates `0` into the literal
 as `default (100)`; `MemoryMax=infinity` is `unlimited`. CPUWeight and
 memory/affinity bounds are independent from synthetic demo workload budgets.
 
-The `Controller` snapshot protocol is **ATC3** (previously ATC2). It now
-includes baseline/current synthetic Multimedia CPU ms, last automatic action
-and cause, reductions, restorations and pending state. The Multimedia Client
-must be rebuilt with the Controller. The existing fixed 28-byte `ATC1`
-command protocol and SOME/IP service/client IDs are unchanged.
+The Controller snapshot protocol is **ATC4** (previously ATC3). In addition
+to automatic policy state it includes the parent effective CPU mask and
+windowed CPU diagnostics for Engine and Multimedia. The decoder accepts
+legacy ATC3 snapshots, but old clients cannot decode ATC4. The existing
+fixed 28-byte `ATC1` command protocol and SOME/IP IDs are unchanged.
+The read-only `ATR1` request/response bundles the three resource values,
+individual statuses and the parent mask. Both helpers and the QM proxy
+must be updated with the Controller.
+
+CPU-budget changes use 5 ms increments. Engine/Multimedia requests greater
+than the configured period are rejected by the target service. Affinity
+proposals include individual available CPUs (e.g. `0x1`, `0x2`) and the full
+parent mask. The helper validates against the *parent* effective cpuset,
+not the unit's own currently restricted cpuset, so re-expansion is possible
+without granting CPUs outside the partition.
+
+### Polling and diagnostics
+
+`AUTO_APPS_RESOURCE_POLL_SECONDS` defaults to 15 (range 5–300 seconds).
+Each round issues one batched resource request per target (three Root, one QM).
+The native agents reuse a partition-local private systemd D-Bus connection
+and read the unit's properties and effective cpuset. No systemd bus is mounted
+into the SOME/IP containers. Synthetic tuning GETs are separate (5 seconds),
+and snapshots and incoming health are independent of resource polling (1 Hz
+publication). Confirmed manual SET responses update the visible resource value
+without waiting for the next poll. The QM resource-status age is the time
+since its resource read, not a 1 Hz health heartbeat.
+
+Press `D` inside the Controller to toggle the diagnostics page. It shows
+separate CPU and RAM states, the configured period/deadline, completed jobs,
+worker CPU utilization, work-only off-CPU time, cumulative and windowed work
+and cycle misses, skipped releases, lateness of releases/Engine phase changes,
+and the measured miss rate. Engine/Multimedia health uses `demo_health` v2;
+Sensors retains v1 and does not provide these synthetic-job diagnostics.
+
+Work interference retains the previous threshold (`target CPU ms * 1.10 +
+10 ms`). Cycle deadlines instead measure completion relative to the anchored
+release; missed slots are counted and not replayed. A synthetic CPU warning
+remains visible for two seconds after a miss; setting the budget to zero
+clears it on the next health report while retaining cumulative counters.
+Neither synthetic threshold is a validated functional safety deadline.
+Engine phase lateness is observed separately; it is not a communication
+latency measurement or an end-to-end safety claim.
+
+Work wall/off-CPU sums cover completed jobs, excluding intentional sleep.
+Worker CPU share uses CPU-clock deltas between health reports (initial or
+unavailable-clock fallback: completed-work accounting). Runqueue sum/max
+uses `/proc/thread-self/schedstat` during work; max is the greatest cumulative
+runqueue wait of one completed job, **not** the maximum single descheduling
+interval. It is unknown if schedstats is unavailable. Guest steal is an
+aggregate `/proc/stat` delta; zero does not establish host isolation.
+Counters are local to the service lifetime. The displayed work-miss rate
+is based on observed windows (up to 60 seconds; at least 10 seconds coverage),
+not on a single instantaneous health flag.
+
+### Two-vCPU virtual baseline
+
+The supplied AIB defaults are Engine 50 ms and Multimedia 25 ms, with a
+100 ms period and 100 ms synthetic cycle deadline for each. The independent
+periods/deadlines can be changed through `ENGINE_DEMO_PERIOD_MS`,
+`ENGINE_DEMO_DEADLINE_MS`, `RADIO_DEMO_PERIOD_MS`, `RADIO_DEMO_DEADLINE_MS`.
+Periods are 5–2000 ms; deadlines are 1 ms through the period. CPU budget
+zero disables synthetic CPU work; nonzero peak budget must fit the period.
+Drive/Reverse/Parking and radio-only use half the peak; Fast and moving
+video use the full peak. The supplied Multimedia mutex now defaults to FREE
+for a stable baseline, but HELD remains available for deliberate interference.
+RT scheduling remains opt-in and is not automatically enabled.
+
+For the two-vCPU test VM, keep Engine on CPU 1 (`0x2`), QM, Multimedia and
+Sensors on CPU 0 (`0x1`). These are runtime choices, not hardcoded deployment
+requirements. An additional A/B test may pin the Controller and Root agent
+to CPU 0 using the following guest-side commands:
+
+```sh
+systemctl set-property --runtime controller.service AllowedCPUs=0
+systemctl set-property --runtime auto-apps-controller-host-agent.service AllowedCPUs=0
+```
+
+Do not automatically move PID 1 or kernel threads: CPU 0 may already be
+saturated. For comparison, keep the same playback, mutex, RAM, CPU budgets
+and affinities, and compare miss-counter deltas over several 60-second
+cycles with and without the Controller. A stop of the Controller also stops
+automatic CPU adjustment. Inspect Engine/Multimedia and resource helper logs.
+No hypervisor access is needed for this test; guest-only settings cannot
+guarantee host scheduling latency or a functional safety property.
 
 ## Automatic synthetic CPU regulation
 
@@ -137,26 +220,26 @@ mutex or RT scheduling automatically. It requires:
 
 1. Opt-in `AUTO_APPS_CONTROLLER_TUNING=1` and a confirmed, current Multimedia
    CPU budget from the SOME/IP GET method.
-2. Five consecutive fresh CPU-health samples reporting a measured CPU
-   *deadline overrun* (not just `DEGRADED` due to RAM/mutex problems).
+2. Five consecutive distinct valid v2 windows with completed jobs and a measured
+   *work-interference threshold violation* (not just `DEGRADED` due to RAM/mutex problems).
 3. No current manual or automatic CPU-write request and at least 60 seconds
-   since the last confirmed reduction. Samples with >=75% off-CPU time are
+   since the last confirmed reduction. Samples with >=75% work-only off-CPU time are
    treated as **ambiguous blocking/throttling**, not proven CPU demand, and
    cannot trigger automatic reduction.
 
-Each reduction halves the current budget down to a minimum of **20 ms**, one
+Each reduction halves the current budget down to a minimum of **5 ms**, one
 step per acknowledgement. A timeout invalidates the assumed current budget,
 forces a new GET, and backs off instead of repeating writes blindly.
 
 The policy captures the baseline from the first confirmed GET. Optionally
-`AUTO_APPS_MM_CPU_BASELINE_MS=150` defines the desired initial target, even
+`AUTO_APPS_MM_CPU_BASELINE_MS=25` defines the desired initial target, even
 if a previous Controller already reduced the running Multimedia process.
 The supplied AIB manifest uses this value, matching
-`RADIO_DEMO_CPU_MS=150`. A successful **manual** Multimedia CPU change becomes
+`RADIO_DEMO_CPU_MS=25`. A successful **manual** Multimedia CPU change becomes
 the new baseline and cancels the current recovery interval.
 
-When CPU **and available RAM health** remain normal and the last CPU deadline
-miss is zero for **90 consecutive seconds**, the Controller restores at most
+When CPU **and available RAM health** remain normal and no window contains
+work misses, cycle misses or skipped releases for **90 consecutive seconds**, the Controller restores at most
 one doubling step toward (never beyond) that baseline. Each further step
 requires another stable interval. Incoming RAM failure, CPU warnings without
 measured overruns, missing health or a stale/unknown CPU GET all block new
@@ -170,7 +253,8 @@ CPU utilization will meet any target under all workloads.
 
 ## Build and deployment
 
-Unpack the change overlay at the project root, commit if building via
+The native helper now links `libsystemd` (build dependencies: `systemd-devel`
+and `pkgconfig`). Unpack the change overlay at the project root, commit if building via
 `Makefile.rpm` (`git archive HEAD`), and rebuild the RPM, application container
 image, and AIB image from `auto-apps.aib.yml`.
 

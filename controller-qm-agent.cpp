@@ -30,6 +30,27 @@ public:
                 CONTROLLER_AGENT_INSTANCE_ID, CONTROLLER_AGENT_APPLY_METHOD_ID,
                 [this](const std::shared_ptr<vsomeip::message> &request) {
                     auto payload = request->get_payload();
+                    controller::ResourceQuery query;
+                    if (payload && controller::decode_resource_query(payload->get_data(),
+                            payload->get_length(),query)) {
+                        controller::ResourceReply reply;
+                        reply.query = query;
+                        if (request->get_client() != CONTROLLER_SERVICE_ID)
+                            reply.statuses.fill(controller::Status::Denied);
+                        else if (query.target != controller::Target::Multimedia)
+                            reply.statuses.fill(controller::Status::Unsupported);
+                        else if (!controller_host_ipc::request(query,reply,
+                                     controller_host_ipc::kQmSocket,3000)) {
+                            reply = controller::ResourceReply{};
+                            reply.query = query;
+                        }
+                        auto response = vsomeip::runtime::get()->create_response(request);
+                        auto bytes = vsomeip::runtime::get()->create_payload();
+                        bytes->set_data(controller::encode(reply));
+                        response->set_payload(bytes);
+                        app_->send(response);
+                        return;
+                    }
                     controller::Command cmd;
                     if (!payload || !controller::decode(payload->get_data(),
                             payload->get_length(), cmd) ||
@@ -45,7 +66,7 @@ public:
                                cmd.status == controller::Status::Pending) {
                         controller::Command reply;
                         if (controller_host_ipc::request(cmd, reply,
-                                controller_host_ipc::kQmSocket, 3000)) {
+                                controller_host_ipc::kQmSocket, 6000)) {
                             cmd = reply;
                         } else {
                             cmd.status = controller::Status::Unavailable;
