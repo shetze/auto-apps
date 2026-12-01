@@ -45,7 +45,7 @@ def render(manifest, metadata, image, target_script):
         matches[0].update(ref, name='localhost/auto-apps')
     manifest['content']['add_files'].extend([
         {'path': '/etc/auto-apps-ci-build.json', 'text': json.dumps(metadata, sort_keys=True) + '\n'},
-        {'path': '/usr/local/libexec/auto-apps-ci-validate.sh', 'text': target_script},
+        {'path': '/usr/libexec/auto-apps-ci-validate.sh', 'text': target_script},
     ])
     return manifest
 

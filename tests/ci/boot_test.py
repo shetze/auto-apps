@@ -49,7 +49,7 @@ def run(revision, driver, boot_timeout, test_timeout):
             break
         # An echoed command is NOT an exact matching result line. Only the
         # shell's actual printf after executing validation matches this regex.
-        console.sendline(f"bash /usr/local/libexec/auto-apps-ci-validate.sh {revision}; printf '\\n%s%d\\n' '{marker}' \"$?\"")
+        console.sendline(f"bash /usr/libexec/auto-apps-ci-validate.sh {revision}; printf '\\n%s%d\\n' '{marker}' \"$?\"")
         console.expect(r'(?m)^' + re.escape(marker) + r'([0-9]+)\r?$', timeout=test_timeout)
         status = int(console.match.group(1))
         if status:
