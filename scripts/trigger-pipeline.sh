@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # Re-deliver a signed push-style event for an already-pushed branch/commit.
 # Like the example, this is intended for a trusted buildspace administrator.
+set +x
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/ci/buildspace-common.sh"
 (( $# <= 2 )) || { echo 'Usage: scripts/trigger-pipeline.sh [branch] [commit]' >&2; exit 2; }
 branch=${1:-main}
 git check-ref-format "refs/heads/$branch" >/dev/null
+require_tools oc git jq curl python3 base64 sha256sum
+check_oc_login
 resolve_buildspace
-resolve_endpoints
-oc -n "$NAMESPACE" get repository "$REPOSITORY_NAME" >/dev/null
+check_operator_access trigger
+read_buildspace_config
 WEBHOOK_SECRET=$(oc -n "$NAMESPACE" get secret github-webhook-config -o jsonpath='{.data.webhook\.secret}' | base64 -d)
 [[ -n "$WEBHOOK_SECRET" ]]
 # Always resolve the remote, not a local unpushed commit.
