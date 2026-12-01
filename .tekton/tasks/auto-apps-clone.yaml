@@ -1,0 +1,66 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: auto-apps-clone
+spec:
+  description: Fetch the exact public GitHub event commit with full ancestry and tags.
+  params:
+  - name: url
+    type: string
+  - name: revision
+    type: string
+  - name: build-image
+    type: string
+    default: quay.io/shetze/codespaces:new
+  workspaces:
+  - name: output
+    description: Fresh per-run PVC shared with the RPM build.
+  steps:
+  - name: checkout
+    image: $(params.build-image)
+    env:
+    - name: REPO_URL
+      value: $(params.url)
+    - name: REVISION
+      value: $(params.revision)
+    - name: OUTPUT_DIR
+      value: $(workspaces.output.path)
+    script: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      # Pass event parameters via environment, not shell interpolation.
+      [[ "$REPO_URL" =~ ^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/?$ ]] || {
+        echo 'Expected a public HTTPS GitHub repository URL' >&2; exit 1;
+      }
+      [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || {
+        echo 'Expected a full Git commit SHA from the PaC event' >&2; exit 1;
+      }
+      command -v git >/dev/null || { echo 'Build image does not contain git' >&2; exit 1; }
+      cd "$OUTPUT_DIR"
+      workspace=$(pwd -P)
+      # A new PVC may contain a filesystem-created lost+found directory.
+      # Never erase or reuse another checkout.
+      shopt -s nullglob dotglob
+      for entry in *; do
+        if [[ "$entry" != lost+found || ! -d "$entry" || -L "$entry" ]]; then
+          echo "Clone workspace is not empty: $entry" >&2; exit 1
+        fi
+      done
+      shopt -u nullglob dotglob
+      export GIT_TERMINAL_PROMPT=0
+      export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$workspace"
+      # Do not rely on a writable home directory or persistent user Git config
+      # when the container is running under an arbitrary OpenShift UID.
+      HOME=$(mktemp -d)
+      export HOME
+      trap 'rm -rf -- "$HOME"' EXIT
+      git init --quiet .
+      git remote add origin "$REPO_URL"
+      git fetch --no-tags --no-recurse-submodules origin \
+        "$REVISION" '+refs/tags/*:refs/tags/*'
+      git checkout --quiet --detach "$REVISION"
+      [[ $(git rev-parse HEAD) == "$REVISION" ]] || { echo 'Wrong checkout revision' >&2; exit 1; }
+      [[ $(git rev-parse --is-shallow-repository) == false ]] || { echo 'Shallow history is not supported' >&2; exit 1; }
+      [[ -z $(git status --porcelain --untracked-files=no) ]] || { echo 'Tracked source is dirty' >&2; exit 1; }
+      printf 'Checked out %s (commits=%s, tags=%s)\n' \
+        "$REVISION" "$(git rev-list --count HEAD)" "$(git tag | wc -l)"

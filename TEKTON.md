@@ -25,6 +25,18 @@ CentOS Stream 10 ARM64 base as the existing project Containerfile.
 
 ## Pipeline stages
 
+All six task definitions are stored in `.tekton/tasks/` and resolved from the
+Git event revision. No external Tekton/Artifact Hub task catalog is required.
+The project-local `auto-apps-clone` task uses Git in the configured build image
+and checks out the exact event SHA, full ancestry and all advertised tags into
+an empty per-run PVC. It assumes a public GitHub HTTPS repository (as used by
+auto-apps); private repositories require separate checkout authentication.
+It does not initialize submodules, consistent with the original pipeline.
+An Artifact Hub 404 for `git-clone:0.9` occurs before a PipelineRun exists;
+updating this repository's pipeline and pushing to `main` fixes that resolver
+dependency without changing cluster configuration or RBAC.
+Run `python3 tests/ci/test_clone_task.py` for offline regression tests.
+
 | Task | Purpose |
 | --- | --- |
 | clone-repo | Fetch the event commit, full history and tags (release calculation in Makefile.rpm). |

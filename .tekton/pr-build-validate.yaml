@@ -3,7 +3,7 @@ kind: PipelineRun
 metadata:
   name: pr-build-validate
   annotations:
-    pipelinesascode.tekton.dev/task: '[git-clone:0.9]'
+    pipelinesascode.tekton.dev/task: .tekton/tasks/auto-apps-clone.yaml
     pipelinesascode.tekton.dev/task-1: .tekton/tasks/auto-apps-build-rpm.yaml
     pipelinesascode.tekton.dev/task-2: .tekton/tasks/auto-apps-setup-client.yaml
     pipelinesascode.tekton.dev/task-3: .tekton/tasks/auto-apps-build-images.yaml
@@ -66,18 +66,14 @@ spec:
     tasks:
     - name: clone-repo
       taskRef:
-        name: git-clone
+        name: auto-apps-clone
       params:
       - name: url
         value: $(params.repo_url)
       - name: revision
         value: $(params.revision)
-      - name: depth
-        value: '0'
-      - name: refspec
-        value: '$(params.revision) +refs/tags/*:refs/tags/*'
-      - name: submodules
-        value: 'false'
+      - name: build-image
+        value: $(params.build-image)
       workspaces:
       - name: output
         workspace: shared-workspace
