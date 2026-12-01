@@ -1,0 +1,12 @@
+# CI-only application image; same runtime as the project's Containerfile,
+# but install the actual RPM from this run instead of querying auto-apps:latest.
+FROM quay.io/centos/arm64v8:stream10
+COPY auto-apps.rpm /tmp/auto-apps.rpm
+COPY controller-probe /usr/local/bin/auto-apps-ci-controller-probe
+RUN printf '%s\n' '[autosd-custom]' 'name=autosd-custom' 'baseurl=http://rpmrepo-rpmrepo.apps.ocp.boernig.name/AutoSD-AT/repos/10-stream/' 'gpgcheck=0' 'enabled=1' > /etc/yum.repos.d/autosd-custom.repo \
+    && dnf install -y epel-release \
+    && dnf install -y /tmp/auto-apps.rpm vsomeip3-routingmanager vsomeip3-tools dlt-daemon dlt-tools socat \
+    && mkdir -p /tmp/log /run/dlt /run/vsomeip \
+    && chmod 0755 /usr/local/bin/auto-apps-ci-controller-probe \
+    && rm -f /tmp/auto-apps.rpm \
+    && dnf clean all

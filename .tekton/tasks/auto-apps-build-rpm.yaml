@@ -1,0 +1,24 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: auto-apps-build-rpm
+spec:
+  params:
+  - name: revision
+    type: string
+  - name: build-image
+    type: string
+    default: quay.io/shetze/codespaces:new
+  workspaces:
+  - name: source
+  steps:
+  - name: build-rpm
+    image: $(params.build-image)
+    script: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      cd /workspace/source
+      bash scripts/ci/build-rpm.sh
+    env:
+    - name: CI_REVISION
+      value: $(params.revision)

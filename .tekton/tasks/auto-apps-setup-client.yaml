@@ -1,0 +1,52 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: auto-apps-setup-client
+spec:
+  params:
+  - name: run-name
+    type: string
+  - name: namespace
+    type: string
+  - name: sender
+    type: string
+  workspaces:
+  - name: source
+  steps:
+  - name: setup-client
+    image: ghcr.io/rhadp/pipeline:latest
+    script: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      source /venv/bin/activate
+      BUILDSPACE=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)
+      CLIENT_NAME=auto-apps-$(printf '%s/%s' "$BUILDSPACE" "$RUN_NAME" | sha256sum | cut -c1-24)
+      export CAIB_TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
+      export HOME=$(mktemp -d)
+      trap 'rm -rf -- "$HOME"' EXIT
+      export KUBECONFIG="$HOME/kubeconfig"
+      API_SERVER="https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT_HTTPS:-443}"
+      oc config set-cluster auto-apps-ci --server="$API_SERVER" --certificate-authority=/var/run/secrets/kubernetes.io/serviceaccount/ca.crt >/dev/null
+      oc config set-credentials auto-apps-ci --token="$CAIB_TOKEN" >/dev/null
+      oc config set-context auto-apps-ci --cluster=auto-apps-ci --user=auto-apps-ci --namespace="$BUILDSPACE" >/dev/null
+      oc config use-context auto-apps-ci >/dev/null
+      umask 077
+      CONFIG="$HOME/client.yaml"
+      # Keep the client-creation contract from the example. Client is run-specific.
+      # The service account needs the Jumpstarter access role provisioned by buildspace.sh.
+      jmp admin create client "$CLIENT_NAME" --insecure-tls --unsafe --nointeractive \
+          -n "$JMP_NAMESPACE" --oidc-username "keycloak:${SENDER}-${RUN_NAME}" --out "$CONFIG"
+      test -s "$CONFIG"
+      oc -n "$BUILDSPACE" create secret generic "$CLIENT_NAME" --from-file="config=$CONFIG"
+    env:
+    - name: RUN_NAME
+      value: $(params.run-name)
+    - name: JMP_NAMESPACE
+      value: $(params.namespace)
+    - name: SENDER
+      value: $(params.sender)
+    - name: JMP_GRPC_ENDPOINT
+      valueFrom:
+        configMapKeyRef:
+          name: jumpstarter-devspaces-config
+          key: JUMPSTARTER_GRPC_ENDPOINT

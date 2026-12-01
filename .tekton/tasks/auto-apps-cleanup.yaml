@@ -1,0 +1,76 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: auto-apps-cleanup
+spec:
+  params:
+  - name: run-name
+    type: string
+  - name: namespace
+    type: string
+  workspaces:
+  - name: source
+  steps:
+  - name: cleanup
+    image: ghcr.io/rhadp/builder:latest
+    script: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      source /venv/bin/activate
+      BUILDSPACE=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)
+      CLIENT_NAME=auto-apps-$(printf '%s/%s' "$BUILDSPACE" "$RUN_NAME" | sha256sum | cut -c1-24)
+      export CAIB_TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
+      export HOME=$(mktemp -d)
+      trap 'rm -rf -- "$HOME"' EXIT
+      export KUBECONFIG="$HOME/kubeconfig"
+      API_SERVER="https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT_HTTPS:-443}"
+      oc config set-cluster auto-apps-ci --server="$API_SERVER" --certificate-authority=/var/run/secrets/kubernetes.io/serviceaccount/ca.crt >/dev/null
+      oc config set-credentials auto-apps-ci --token="$CAIB_TOKEN" >/dev/null
+      oc config set-context auto-apps-ci --cluster=auto-apps-ci --user=auto-apps-ci --namespace="$BUILDSPACE" >/dev/null
+      oc config use-context auto-apps-ci >/dev/null
+      # Run even when clone/build/setup failed. Attempt independent cleanup actions
+      # and report failures, retaining the client secret if remote cleanup failed.
+      rc=0
+      umask 077
+      export JMP_CLIENT_CONFIG="$HOME/client.yaml"
+      secret=$(oc -n "$BUILDSPACE" get secret "$CLIENT_NAME" --ignore-not-found -o jsonpath='{.data.config}')
+      if [[ -n "$secret" ]]; then
+          printf '%s' "$secret" | base64 -d > "$JMP_CLIENT_CONFIG"
+          unset secret
+          lease_file=/workspace/source/.ci-artifacts/jmp-lease
+          if [[ -s "$lease_file" ]]; then
+              lease=$(cat "$lease_file")
+              echo "Releasing lease $lease"
+              timeout 90 jmp delete leases "$lease" || rc=1
+          fi
+          # The workspace might not have been created (early build failure). Use
+          # the list of accessible workspaces only to diagnose deletion failures;
+          # never delete other workspaces or images by wildcard.
+          if [[ -f /workspace/source/.ci-artifacts/workspace-requested ]]; then
+              timeout 180 caib workspace delete "$CLIENT_NAME" || rc=1
+          fi
+      fi
+      if (( rc == 0 )); then
+          oc -n "$JMP_NAMESPACE" delete client "$CLIENT_NAME" --ignore-not-found || rc=1
+          if (( rc == 0 )); then
+              oc -n "$BUILDSPACE" delete secret "$CLIENT_NAME" --ignore-not-found || rc=1
+          fi
+      else
+          echo "Cleanup incomplete for $CLIENT_NAME; retained client credentials for retry" >&2
+      fi
+      exit "$rc"
+    env:
+    - name: RUN_NAME
+      value: $(params.run-name)
+    - name: JMP_NAMESPACE
+      value: $(params.namespace)
+    - name: CAIB_SERVER
+      valueFrom:
+        configMapKeyRef:
+          name: builder-devspaces-config
+          key: CAIB_SERVER
+    - name: JMP_GRPC_ENDPOINT
+      valueFrom:
+        configMapKeyRef:
+          name: jumpstarter-devspaces-config
+          key: JUMPSTARTER_GRPC_ENDPOINT

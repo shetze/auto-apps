@@ -1,0 +1,176 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: pr-build-validate
+  annotations:
+    pipelinesascode.tekton.dev/task: '[git-clone:0.9]'
+    pipelinesascode.tekton.dev/task-1: .tekton/tasks/auto-apps-build-rpm.yaml
+    pipelinesascode.tekton.dev/task-2: .tekton/tasks/auto-apps-setup-client.yaml
+    pipelinesascode.tekton.dev/task-3: .tekton/tasks/auto-apps-build-images.yaml
+    pipelinesascode.tekton.dev/task-4: .tekton/tasks/auto-apps-validate.yaml
+    pipelinesascode.tekton.dev/task-5: .tekton/tasks/auto-apps-cleanup.yaml
+    pipelinesascode.tekton.dev/on-event: '[push,pull_request]'
+    pipelinesascode.tekton.dev/on-target-branch: '[main]'
+    pipelinesascode.tekton.dev/cancel-in-progress: 'false'
+spec:
+  params:
+  - name: repo_url
+    value: '{{ repo_url }}'
+  - name: revision
+    value: '{{ revision }}'
+  - name: sender
+    value: '{{ sender }}'
+  taskRunTemplate:
+    serviceAccountName: pipeline
+    podTemplate:
+      nodeSelector:
+        auto.node-role/builder: 'true'
+        kubernetes.io/arch: arm64
+  timeouts:
+    pipeline: 4h
+    tasks: 3h45m
+    finally: 15m
+  pipelineSpec:
+    params:
+    - name: repo_url
+      type: string
+    - name: revision
+      type: string
+    - name: sender
+      type: string
+    - name: namespace
+      type: string
+      default: auto-jumpstarter
+    - name: build-image
+      type: string
+      default: quay.io/shetze/codespaces:new
+    - name: manifest
+      type: string
+      default: auto-apps.aib.yml
+    - name: exporter-labels
+      type: array
+      default:
+      - type=virtual
+      - device=qemu
+    - name: lease-timeout
+      type: string
+      default: '1800'
+    - name: lease-duration
+      type: string
+      default: 00:30:00
+    - name: console-driver
+      type: string
+      default: serial
+    workspaces:
+    - name: shared-workspace
+    tasks:
+    - name: clone-repo
+      taskRef:
+        name: git-clone
+      params:
+      - name: url
+        value: $(params.repo_url)
+      - name: revision
+        value: $(params.revision)
+      - name: depth
+        value: '0'
+      - name: refspec
+        value: '$(params.revision) +refs/tags/*:refs/tags/*'
+      - name: submodules
+        value: 'false'
+      workspaces:
+      - name: output
+        workspace: shared-workspace
+      timeout: 10m
+    - name: build-rpm
+      taskRef:
+        name: auto-apps-build-rpm
+      params:
+      - name: revision
+        value: $(params.revision)
+      - name: build-image
+        value: $(params.build-image)
+      workspaces:
+      - name: source
+        workspace: shared-workspace
+      runAfter:
+      - clone-repo
+      timeout: 40m
+    - name: setup-jmp
+      taskRef:
+        name: auto-apps-setup-client
+      params:
+      - name: run-name
+        value: $(context.pipelineRun.name)
+      - name: namespace
+        value: $(params.namespace)
+      - name: sender
+        value: $(params.sender)
+      workspaces:
+      - name: source
+        workspace: shared-workspace
+      runAfter:
+      - build-rpm
+      timeout: 5m
+    - name: build-images
+      taskRef:
+        name: auto-apps-build-images
+      params:
+      - name: run-name
+        value: $(context.pipelineRun.name)
+      - name: build-image
+        value: $(params.build-image)
+      - name: manifest
+        value: $(params.manifest)
+      workspaces:
+      - name: source
+        workspace: shared-workspace
+      runAfter:
+      - setup-jmp
+      timeout: 100m
+    - name: flash-validate
+      taskRef:
+        name: auto-apps-validate
+      params:
+      - name: run-name
+        value: $(context.pipelineRun.name)
+      - name: revision
+        value: $(params.revision)
+      - name: disk-image
+        value: $(tasks.build-images.results.disk-image)
+      - name: exporter-labels
+        value: $(params.exporter-labels[*])
+      - name: lease-timeout
+        value: $(params.lease-timeout)
+      - name: lease-duration
+        value: $(params.lease-duration)
+      - name: console-driver
+        value: $(params.console-driver)
+      workspaces:
+      - name: source
+        workspace: shared-workspace
+      runAfter:
+      - build-images
+      timeout: 60m
+    finally:
+    - name: cleanup
+      taskRef:
+        name: auto-apps-cleanup
+      params:
+      - name: run-name
+        value: $(context.pipelineRun.name)
+      - name: namespace
+        value: $(params.namespace)
+      workspaces:
+      - name: source
+        workspace: shared-workspace
+      timeout: 10m
+  workspaces:
+  - name: shared-workspace
+    volumeClaimTemplate:
+      spec:
+        accessModes:
+        - ReadWriteOnce
+        resources:
+          requests:
+            storage: 4Gi
