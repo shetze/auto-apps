@@ -22,8 +22,12 @@ License:        GPLv2+
 BuildArch:      noarch
 Requires:       %{name} = %{version}-%{release}
 Requires:       selinux-policy >= %{_selinux_policy_version}
-Requires(post): policycoreutils, selinux-policy-automotive
-Requires(postun): policycoreutils
+# The module references types provided by both of these packages. Keep the
+# dependencies for the entire installed lifetime, not just for scriptlets.
+Requires:       selinux-policy-automotive
+Requires:       vsomeip3-selinux
+Requires(posttrans): policycoreutils, libselinux-utils, gawk, grep
+Requires(preun): policycoreutils, libselinux-utils, gawk
 
 %description selinux
 This package installs and loads the custom SELinux policy module for auto-apps.
@@ -50,19 +54,63 @@ semodule_package -o auto-apps.pp -m auto-apps.mod
 mkdir -p %{buildroot}%{_datadir}/selinux/packages/automotive
 install -m 0644 auto-apps.pp %{buildroot}%{_datadir}/selinux/packages/automotive/auto-apps.pp
 
-%post selinux
-# 1. Load policy module into SELinux
-/usr/sbin/semodule -i %{_datadir}/selinux/packages/automotive/auto-apps.pp &> /dev/null || :
+%posttrans selinux
+# The vSomeIP module must already be in the store, not merely unpacked.
+# End-of-transaction installation also works in an offline AIB installroot.
+# Do not reload the build host's kernel as part of the store transaction.
+echo "auto-apps-selinux: installing automotive module at priority 200"
+/usr/sbin/semodule -n -s automotive -X 200 -i %{_datadir}/selinux/packages/automotive/auto-apps.pp || {
+    echo "auto-apps-selinux: failed to install module into automotive store" >&2
+    exit 1
+}
 
-# 2. Apply file contexts to affected directories/files
-/usr/sbin/restorecon -R %{_bindir}/engine-service %{_bindir}/multimedia-client %{_bindir}/multimedia-service %{_bindir}/sensors-service %{_bindir}/controller-service %{_bindir}/controller-qm-agent %{_bindir}/controller-host-agent &> /dev/null || :
+# Never delete a higher-priority administrator override automatically. This
+# also detects legacy releases that installed our module at priority 400.
+modules=$(/usr/sbin/semodule -s automotive -lfull) || exit 1
+if ! echo "$modules" | awk '$1 == 200 && $2 == "auto-apps" { found=1 } END { exit !found }'; then
+    echo "auto-apps-selinux: packaged module missing from automotive store after installation" >&2
+    exit 1
+fi
+enabled=$(/usr/sbin/semodule -s automotive -l) || exit 1
+if ! echo "$enabled" | grep -Fxq auto-apps; then
+    echo "auto-apps-selinux: module is not enabled; check local policy configuration" >&2
+    exit 1
+fi
+if echo "$modules" | awk '$2 == "auto-apps" && $1 > 200 { found=1 } END { exit !found }'; then
+    echo "auto-apps-selinux: WARNING: higher-priority auto-apps module overrides the packaged module; review semodule -s automotive -lfull" >&2
+fi
 
-%postun selinux
-if [ $1 -eq 0 ]; then
-    # If the package is completely uninstalled: remove module
-    /usr/sbin/semodule -r auto-apps &> /dev/null || :
-    # Reset context to default
-    /usr/sbin/restorecon -R %{_bindir}/engine-service %{_bindir}/multimedia-client %{_bindir}/multimedia-service %{_bindir}/sensors-service %{_bindir}/controller-service %{_bindir}/controller-qm-agent %{_bindir}/controller-host-agent &> /dev/null || :
+# Like the vSomeIP package, reload separately only if SELinux is enabled in
+# this environment. An offline image boots with the newly compiled policy.
+if /usr/sbin/selinuxenabled; then
+    /usr/sbin/semodule -s automotive -R || {
+        echo "auto-apps-selinux: automotive policy reload failed" >&2
+        exit 1
+    }
+    # The TE-only module adds no file-context definitions. Restore existing
+    # executable labels on a live system; AIB labels the offline image.
+    /usr/sbin/restorecon %{_bindir}/engine-service %{_bindir}/multimedia-client %{_bindir}/multimedia-service %{_bindir}/sensors-service %{_bindir}/controller-service %{_bindir}/controller-qm-agent %{_bindir}/controller-host-agent || exit 1
+else
+    echo "auto-apps-selinux: SELinux not enabled in this environment; kernel reload deferred until boot"
+fi
+
+%preun selinux
+# On final erase, remove only the packaged priority while its policy
+# dependencies are still installed. During an update, leave the old module
+# active until the new package's end-of-transaction scriptlet replaces it.
+if [ "$1" -eq 0 ]; then
+    modules=$(/usr/sbin/semodule -s automotive -lfull) || exit 1
+    if echo "$modules" | awk '$1 == 200 && $2 == "auto-apps" { found=1 } END { exit !found }'; then
+        /usr/sbin/semodule -n -s automotive -X 200 -r auto-apps || {
+            echo "auto-apps-selinux: failed to remove packaged automotive module" >&2
+            exit 1
+        }
+        if /usr/sbin/selinuxenabled; then
+            /usr/sbin/semodule -s automotive -R || exit 1
+        fi
+    fi
+    # No custom file contexts are defined by auto-apps.te, so there is no
+    # package-specific file labeling to undo. Preserve local policy modules.
 fi
 
 %files

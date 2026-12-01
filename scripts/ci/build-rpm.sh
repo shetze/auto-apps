@@ -10,6 +10,7 @@ done
 [[ $(uname -m) == aarch64 ]] || { echo 'Native aarch64 builder required' >&2; exit 1; }
 python3 -c 'import yaml' # configuration tests must not be silently skipped
 python3 tests/ci/test_render_manifest.py
+python3 tests/ci/test_selinux_packaging.py
 [[ $(git rev-parse --is-shallow-repository) == false ]] || { echo 'Full Git history required for Makefile.rpm release calculation' >&2; exit 1; }
 revision=$(git rev-parse HEAD)
 [[ $revision == "${CI_REVISION:-$revision}" ]] || { echo 'Unexpected Git revision' >&2; exit 1; }

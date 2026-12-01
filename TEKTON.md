@@ -237,17 +237,26 @@ ordinary user nor an administrator must enter a PAT to run the grant script.
 
 ## Validation contract
 
-The build checks the project's CMake/CTest suite and the additional CI manifest
-transformation tests. The guest checks, as root on the demo QEMU target:
+The build checks the project's CMake/CTest suite, the CI manifest
+transformation tests and the SELinux packaging regression tests
+(`tests/ci/test_selinux_packaging.py`). The guest checks, as root on the demo QEMU target:
 
 - expected commit metadata, ARM64 architecture, automotive SELinux policy,
   enforcing mode before and after the validation;
-- active root and QM systemd units (including both native resource agents and
-  both socket units);
+- installed root RPM database queries without header/signature diagnostics,
+  a readable Bash RPM and vSomeIP policy RPM, a provider of `/bin/sh`, an
+  executable shell, and dependency checks of Bash, auto-apps,
+  auto-apps-selinux and vsomeip3-selinux;
 - identical expected RPM NVRs on root, in QM and the running application
   containers, and SHA256 equality for executable and IPC configuration copies;
-- installed auto-apps policy package hash, module presence and all the live
-  allow permissions implicated in the Multimedia OFFLINE regression;
+- matching source-RPM identity and the SHA256 hash of the policy payload;
+  exactly one enabled auto-apps module at priority 200 in the automotive store,
+  an enabled vSomeIP module, and CIL equality between the stored auto-apps
+  module and the shipped `.pp` (converted on the target using the same HLL
+  converter); all five live allow permissions implicated in the Multimedia
+  OFFLINE regression;
+- active root and QM systemd units (including both native resource agents and
+  both socket units);
 - both private resource sockets listening as Unix sequential-packet sockets
   with mode 0600;
 - actual controller status events over SOME/IP: two distinct consecutive valid
@@ -262,6 +271,15 @@ Failures produce guest service logs, SELinux AVCs and socket/telemetry context.
 This is a boot/resource/communication smoke test, not a complete functional
 safety or performance test. Video, interactive tuning, reverse camera, and
 stress tests are not part of this initial gate.
+
+The RPM/header and policy-store checks run before waiting for services, so a
+missing module or unreadable Bash header is reported directly. A skipped RPM
+header is a failure even if RPM exits zero. These checks use normal RPM
+verification settings and never pass `--nosignature`, `--nodigest` or
+`--nodeps`. This is not a new cryptographic package-signing infrastructure:
+locally built RPMs are not necessarily signed, and these checks do not prove
+that every package has a trusted signature. For the packaging migration and
+manual diagnosis see [SELINUX-PACKAGING.md](SELINUX-PACKAGING.md).
 
 ## Cluster prerequisites / first-run checks
 

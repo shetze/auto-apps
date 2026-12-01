@@ -12,12 +12,17 @@ else
 endif
 # ----------------------------------------------------------
 
-.PHONY: srpm rpm clean
+.DEFAULT_GOAL := auto-apps-$(VERSION).tar.gz
+.PHONY: srpm rpm clean FORCE
 
-auto-apps-$(VERSION).tar.gz:
+# Source and release depend on Git HEAD/history, not just file timestamps.
+# Regenerate both on every RPM build, including after a new commit.
+FORCE:
+
+auto-apps-$(VERSION).tar.gz: FORCE
 	git archive HEAD . --prefix=auto-apps-$(VERSION)/ --output=$@
 
-auto-apps.spec: auto-apps.spec.in
+auto-apps.spec: auto-apps.spec.in FORCE
 	sed 's/@@VERSION@@/$(VERSION)/g' $< > $@
 	sed -i 's/^Release:.*/Release:        $(RELEASE)%{?dist}/' $@
 	echo "" >> $@
