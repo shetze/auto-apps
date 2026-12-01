@@ -50,7 +50,7 @@ spec:
       git -C "$export_staging" add -f rpms
       git -C "$export_staging" -c user.name=CI -c user.email=ci@localhost commit -qm 'Pipeline RPM export'
       touch "$artifacts/workspace-requested"
-      caib workspace create "$CLIENT_NAME" --arch arm64 --image "$BUILD_IMAGE" --client "$JMP_CLIENT_CONFIG"
+      caib workspace create "$CLIENT_NAME" --arch arm64 --client "$JMP_CLIENT_CONFIG"
       caib workspace sync "$CLIENT_NAME" "$export_staging"
       caib workspace exec "$CLIENT_NAME" -- bash -c 'set -euo pipefail; mkdir -p /workspace/export; test -z "$(find /workspace/export -maxdepth 1 -name "*.rpm" -print -quit)"; cp /workspace/src/rpms/*.rpm /workspace/export/; createrepo_c /workspace/export; test -s /workspace/export/repodata/repomd.xml'
       # Shipwright builds the runtime application image from this run's RPM. AIB
