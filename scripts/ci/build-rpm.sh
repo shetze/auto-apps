@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 repo=$PWD
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$repo"
-for cmd in git cmake ctest make g++ rpmbuild rpm checkmodule semodule_package python3; do
+for cmd in git cmake ctest make g++ rpmbuild rpm checkmodule semodule_package python3 jq; do
     command -v "$cmd" >/dev/null || { echo "Missing build tool: $cmd" >&2; exit 1; }
 done
 [[ $(uname -m) == aarch64 ]] || { echo 'Native aarch64 builder required' >&2; exit 1; }
@@ -12,6 +12,7 @@ python3 -c 'import yaml' # configuration tests must not be silently skipped
 python3 tests/ci/test_render_manifest.py
 python3 tests/ci/test_selinux_packaging.py
 python3 tests/ci/test_buildah_pipeline.py
+python3 tests/ci/test_release_promotion.py
 [[ $(git rev-parse --is-shallow-repository) == false ]] || { echo 'Full Git history required for Makefile.rpm release calculation' >&2; exit 1; }
 revision=$(git rev-parse HEAD)
 [[ $revision == "${CI_REVISION:-$revision}" ]] || { echo 'Unexpected Git revision' >&2; exit 1; }

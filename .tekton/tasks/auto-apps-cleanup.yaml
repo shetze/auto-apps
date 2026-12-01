@@ -41,7 +41,7 @@ spec:
           if [[ -s "$lease_file" ]]; then
               lease=$(cat "$lease_file")
               echo "Releasing lease $lease"
-              timeout 90 jmp delete leases "$lease" || rc=1
+              timeout 90 jmp delete leases --client-config "$JMP_CLIENT_CONFIG" "$lease" || rc=1
           fi
           # The workspace might not have been created (early build failure). Use
           # the list of accessible workspaces only to diagnose deletion failures;

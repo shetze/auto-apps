@@ -44,7 +44,7 @@ spec:
       umask 077
       export JMP_CLIENT_CONFIG="$HOME/client.yaml"
       oc -n "$BUILDSPACE" get secret "$CLIENT_NAME" -o jsonpath='{.data.config}' | base64 -d > "$JMP_CLIENT_CONFIG"
-      test -s "$JMP_CLIENT_CONFIG"
+      test -s "$JMP_CLIENT_CONFIG" || { echo "Missing Jumpstarter client configuration: $CLIENT_NAME" >&2; exit 1; }
       cd /workspace/source
       python3 -c 'import pexpect'
       [[ "$REVISION" =~ ^[0-9a-f]{40,64}$ ]]
@@ -52,7 +52,8 @@ spec:
       [[ "$DISK_IMAGE" =~ ^[a-zA-Z0-9._:/@+-]+$ ]]
       args=()
       for label in "$@"; do args+=(-l "$label"); done
-      lease=$(timeout "$LEASE_TIMEOUT" jmp create lease "${args[@]}" --duration "$LEASE_DURATION" -o name)
+      echo "Acquiring Jumpstarter lease using client $CLIENT_NAME"
+      lease=$(timeout "$LEASE_TIMEOUT" jmp create lease --client-config "$JMP_CLIENT_CONFIG" "${args[@]}" --duration "$LEASE_DURATION" -o name)
       test -n "$lease"
       # Persist before flash; finally does not reference a possibly missing result.
       printf '%s\n' "$lease" > .ci-artifacts/jmp-lease
@@ -60,7 +61,7 @@ spec:
       echo "Acquired lease $lease"
       # HOME is isolated, as in the example: use the exporter's scoped OCI pull
       # credentials, rather than forwarding this pod's unrelated Tekton pull auth.
-      timeout --kill-after=15 650 jmp shell --lease "$lease" <<EOF | tee .ci-artifacts/flash.log
+      timeout --kill-after=15 650 jmp shell --client-config "$JMP_CLIENT_CONFIG" --lease "$lease" <<EOF | tee .ci-artifacts/flash.log
       set -e
       j flasher flash oci://$DISK_IMAGE
       j power on
@@ -70,12 +71,13 @@ spec:
       tr -d '\r' < .ci-artifacts/flash.log | grep -x 'AUTO_APPS_CI_FLASHED'
       # Verify actual guest exit status, not merely a successful jmp shell.
       # Bound the complete serial operation independently of per-expect deadlines.
-      timeout --kill-after=15 850 jmp shell --lease "$lease" <<EOF | tee .ci-artifacts/validation.log
+      timeout --kill-after=15 850 jmp shell --client-config "$JMP_CLIENT_CONFIG" --lease "$lease" <<EOF | tee .ci-artifacts/validation.log
       set -e
       python3 tests/ci/boot_test.py --revision $REVISION --console-driver $CONSOLE_DRIVER
       exit
       EOF
       tr -d '\r' < .ci-artifacts/validation.log | grep -x 'AUTO_APPS_CI_VALIDATION_PASSED'
+      printf '%s' "$REVISION" > "$(results.validated-revision.path)"
     env:
     - name: RUN_NAME
       value: $(params.run-name)
@@ -96,3 +98,6 @@ spec:
           key: JUMPSTARTER_GRPC_ENDPOINT
     args:
     - $(params.exporter-labels[*])
+  results:
+  - name: validated-revision
+    type: string

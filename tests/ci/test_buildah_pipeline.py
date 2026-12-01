@@ -46,7 +46,7 @@ class PipelineContract(unittest.TestCase):
         tasks = list(self.tasks.values()) + self.spec['pipelineSpec']['finally']
         external = [t for t in tasks if 'resolver' in t['taskRef']]
         self.assertEqual([t['name'] for t in external], ['build-container'])
-        self.assertEqual(len(local), 6)
+        self.assertEqual(len(local), 7)
         project_tasks = [t for t in tasks if 'resolver' not in t['taskRef']]
         self.assertEqual(set(local), {t['taskRef']['name'] for t in project_tasks})
         for task in project_tasks:
@@ -71,8 +71,11 @@ class PipelineContract(unittest.TestCase):
 
     def test_dedicated_service_account_without_user_namespace_override(self):
         self.assertEqual(self.spec['taskRunTemplate']['serviceAccountName'], 'pipeline')
-        override, = self.spec['taskRunSpecs']
-        self.assertEqual(override, {'pipelineTaskName': 'build-container', 'serviceAccountName': 'auto-apps-container-builder'})
+        overrides = {item['pipelineTaskName']: item for item in self.spec['taskRunSpecs']}
+        self.assertEqual(overrides, {
+            'build-container': {'pipelineTaskName': 'build-container', 'serviceAccountName': 'auto-apps-container-builder'},
+            'publish-release': {'pipelineTaskName': 'publish-release', 'serviceAccountName': 'auto-apps-release-publisher'},
+        })
         pod = self.spec['taskRunTemplate']['podTemplate']
         self.assertEqual(pod['nodeSelector'], {'kubernetes.io/arch': 'arm64', 'auto.node-role/builder': 'true'})
         self.assertNotIn('hostUsers', pod)

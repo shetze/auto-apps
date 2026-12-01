@@ -29,8 +29,8 @@ CentOS Stream 10 ARM64 base as the existing project Containerfile.
 
 ## Pipeline stages
 
-Six project-local task definitions are stored in `.tekton/tasks/` and resolved
-from the Git event revision. The seventh Task, `buildah`, is resolved from
+Seven project-local task definitions are stored in `.tekton/tasks/` and resolved
+from the Git event revision. The eighth Task, `buildah`, is resolved from
 `openshift-pipelines` by Tekton. No external Tekton/Artifact Hub catalog is
 required.
 The project-local `auto-apps-clone` task uses Git in the configured build image
@@ -50,14 +50,15 @@ Run `python3 tests/ci/test_clone_task.py` for offline regression tests.
 | build-container | Build the application OCI image directly with Buildah from `.ci-artifacts/app-context`, push a per-run tag to the internal OpenShift registry, return the actual pushed digest. |
 | setup-jmp | Create a run-specific Jumpstarter client and a scoped Kubernetes Secret. |
 | build-images | Create a run-specific CAIB workspace and RPM repository; consume the Buildah image digest; generate a CI-only AIB manifest using pinned RPM versions in root and QM and the immutable app image; build ARM64 QEMU qcow2. |
-| flash-validate | Acquire a QEMU lease; flash the exact disk image; boot; verify guest runtime with an explicit serial result marker. |
+| flash-validate | Acquire a QEMU lease with the explicit client config; flash the exact disk image; boot; verify guest runtime with an explicit serial result marker; return the validated revision. |
+| publish-release | Only on a validated push to main: promote the exact application image digest into the separate release namespace, update the versioned release tag and rolling aliases. |
 | cleanup (finally) | Release the run's lease, delete its workspace and client, and remove its client Secret. Preserve credentials if remote cleanup fails. |
 
 The shared Tekton PVC contains `.ci-artifacts/` (RPM copies, metadata, generated
 AIB manifest and flash/validation logs). No branch RPMs are published into the
 shared RPM repository. The build returns `disk-image` and `app-image` task
 results. The standard Buildah Task publishes `IMAGE_URL` and `IMAGE_DIGEST` results.
-The pipeline constructs the immutable application reference from the latter. OCI artifacts and ImageBuild records are retained for
+The pipeline constructs the immutable application reference from the latter. Successful main builds also produce `release-image` and `release-tag` task results. OCI artifacts and ImageBuild records are retained for
 inspection; configure registry retention independently. A run-specific workspace/client
 name is derived from the namespace and PipelineRun name.
 
@@ -71,6 +72,9 @@ system build. The `codespaces:new` and orchestration tool tags are mutable.
 The standard Buildah Task and its image are platform-managed and can change
 with a Pipelines operator upgrade; record the resolved Task and image digest
 for controlled deployments.
+
+For the release-enabled pipeline, run the separate release provisioning script
+before pushing the update (see [Release promotion](#release-promotion)).
 
 ## Provision, delegate access and trigger
 
@@ -291,7 +295,7 @@ extra grants added outside the setup script are not revoked automatically.
 Cancel any stalled old PipelineRun before starting another run. Existing
 PipelineRuns retain their original definitions.
 
-This is the only new administrative step for a functioning buildspace. Do not
+This is the administrative step for the standard Buildah migration. Separately provision release promotion as described below. Do not
 rerun `buildspace.sh`, change the GitHub PAT, install Shipwright, or alter the
 CAIB workspace image allowlist. Fresh installations run the same migration
 from `grant-buildspace-access.sh`. The ordinary operator's role is unchanged;
@@ -393,7 +397,7 @@ The remaining CAIB steps are unchanged in purpose: create a default workspace,
 sync both RPMs, create the local repository, and submit `caib image build-dev`
 to build the qcow2. Shipwright API and `caib container build` are no longer
 used. The new stage has a 40 minute timeout; overall PipelineRun timeout is
-4h45m (tasks 4h30m, finally 15m). The existing cleanup retains application tags
+5h (tasks 4h45m, finally 15m, including the 10 minute promotion task). The existing cleanup retains application tags
 and does not delete unrelated registry artifacts.
 
 ### First-run diagnostics
@@ -432,6 +436,142 @@ removed by this migration. It belongs to the old CAIB path and may have an
 associated registry auth Secret. Inspect and remove only that exact obsolete
 resource as administrator if it is no longer needed, according to the
 installed operator's cleanup behavior.
+
+## Release promotion
+
+### Provisioning (administrator, once per buildspace)
+
+The release namespace is **`auto-apps-release`**, containing ImageStream
+`auto-apps`. This is a separate project in the existing OpenShift integrated
+registry, not a second registry. It is explicitly bound to the originating
+buildspace and Git repository. The administrator must opt in to this migration;
+it is not performed by the ordinary buildspace setup or webhook script.
+
+```sh
+# In the auto-apps Git repository, using an administrator context:
+scripts/grant-release-access.sh
+scripts/grant-release-access.sh --check
+```
+
+If the AIB pods use an identity other than `ado-build`, set
+`AIB_SERVICE_ACCOUNT` consistently with `grant-container-build-access.sh`.
+The script does not change SCCs, the normal pipeline or Buildah identity,
+existing releases, the webhook or GitHub PAT. It creates the namespace and
+ImageStream only when absent and refuses to adopt unrelated objects.
+
+| Identity | Permission |
+| --- | --- |
+| `auto-apps-release-publisher` (in buildspace) | `get` on the source ImageStream `auto-apps` and its `layers` subresource; `get,update` on the single pre-created release ImageStream `auto-apps` |
+| Actual AIB build ServiceAccount (default `automotive-dev-operator-system/ado-build`) | `system:image-puller` within `auto-apps-release` |
+| Buildah ServiceAccount | No additional access to the release namespace |
+| Human operator | No additional access by default; grant read or pull access separately if needed |
+
+Bootstrap requires an administrator who can create the namespace and named
+resources, create/bind the corresponding namespaced Roles, bind the puller
+ClusterRole, and impersonate the publisher and AIB identities for the access
+checks. `--check` is read-only. The ordinary `pipeline` and Buildah identities
+are not granted release write access. Permissions are additive; audit any
+pre-existing grants independently.
+
+**Trust boundary:** the PaC `when` expressions and the validation result are
+workflow gates, not a security boundary against malicious CI code. The
+publisher identity is in the buildspace and can update the named release
+ImageStream, including its tags. Only enable release publication for trusted
+repository authors/CI definitions. Protect `main` and restrict PaC PR execution
+to trusted contributors; the supplied source-provenance workflow is not a
+secure environment for arbitrary third-party PR code. For untrusted PRs use a
+separate trusted release pipeline/namespace and admission controls that prevent
+PR-created workloads from selecting the publisher identity. The script does not
+change cluster-wide PaC policy or grant access to external contributors.
+
+### Promotion semantics
+
+`publish-release` is an ordinary task (not `finally`). It runs after successful
+`flash-validate` on a `push` to `main` only. Pull-request runs validate but do not
+promote. `flash-validate` returns `validated-revision` only after the actual
+guest success marker has been checked. The promotion verifies that revision,
+RPM metadata, run-specific source tag and the immutable digest supplied by AIB.
+No second container build is performed.
+
+The destination ImageStream receives:
+
+- `release-<version_release>-<first 16 digest hex characters>`: retained tag
+  identifying the validated RPM version and exact image (e.g.
+  `release-0.4-24.el10-5aab3028c0a97694`). It is never repointed to different
+  content by the script; the digest suffix avoids ordinary rebuild collisions.
+- `release` and `stable`: rolling aliases for the most recently promoted
+  successful main run. Both are advanced together in the ImageStream spec.
+  An older commit that completes or is rerun later can become stable; this
+  policy means last successful promotion, not highest Git/RPM version. Use the
+  retained tag or digest for reproducible deployments.
+
+The script updates ImageStream `spec.tags` with `ImageStreamImage` references to
+an exact digest and `referencePolicy: Local`, using the current resourceVersion
+for optimistic concurrency. This uses the same OpenShift ImageStream tagging
+mechanism as `oc tag`; it does not push new layers or copy/rebuild the image.
+It preserves earlier release tags and their provenance annotations. It checks
+that all three tags resolve in ImageStream status to the expected digest before
+returning success. On overlapping promotions, the later successful spec update
+wins; if another promotion overtakes the status check, the older task reports
+a failure rather than forcing the aliases back. A failed reconciliation may
+leave desired tags in spec; inspect status and fix the cause before consuming.
+The source tags are not deleted by the pipeline. Retain the release tags and
+configure registry pruning/retention accordingly. This is same-cluster storage,
+not an independent backup; test pulls from the destination namespace on the
+installed registry before deleting any source project or tags.
+
+The task records Git SHA, RPM version, PipelineRun name and validated disk
+reference as annotations on each tag. The disk reference is provenance, not a
+promise that CAIB retains the disk indefinitely. Promotion happens before the
+existing `finally` cleanup. A cleanup failure can therefore make the overall
+PipelineRun fail even though runtime validation and publication succeeded.
+
+### Use the released application image in a regular CAIB build
+
+```sh
+oc -n auto-apps-release get istag
+oc -n auto-apps-release get imagestream auto-apps -o json | jq '.spec.tags'
+DIGEST=$(oc -n auto-apps-release get istag auto-apps:stable -o jsonpath='{.image.metadata.name}')
+printf '%s\n' "$DIGEST"
+```
+
+In **both** `content.container_images` and `qm.content.container_images` of
+your production manifest, replace the `localhost/auto-apps` entry with:
+
+```yaml
+- source: image-registry.openshift-image-registry.svc:5000/auto-apps-release/auto-apps
+  tag: stable
+  name: localhost/auto-apps
+```
+
+Prefer `digest: sha256:...` instead of `tag: stable` for a controlled build.
+Keep the other container images and the internal `localhost/auto-apps` name.
+The AIB builder pulls with its own configured registry credentials. This
+migration does not modify `auto-apps.aib.yml` or the CI manifest generator.
+
+**RPMs are not published by this change.** A production OS build must also
+obtain the matching application and SELinux RPM versions from a persistent RPM
+repository (or another deliberately retained export). Read the version from the
+release tag annotations and pin the exact NVRs in root and QM. The current CI
+workspace is deleted in cleanup; do not assume the release image tag also
+publishes the two RPMs. The CI controller probe remains inside the released
+container because the validated image is published unchanged. The retention of
+other OS dependencies/lockfiles is outside this change.
+
+### Jumpstarter validation and cleanup
+
+`JMP_CLIENT_CONFIG` is still set for compatibility, but lease acquisition,
+both `jmp shell` calls and lease deletion now pass `--client-config` explicitly.
+This avoids relying on the CLI version's environment variable support or a
+default client in the isolated temporary HOME. The isolated HOME remains
+intentional: do not forward unrelated Tekton registry credentials to the
+exporter. CAIB workspace creation and the QEMU test itself are unchanged.
+
+Run `python3 tests/ci/test_release_promotion.py` (requires `jq` and PyYAML) and
+`python3 tests/ci/test_buildspace_access.py` to check the workflow and grant
+contracts offline. Mocked ImageStream status does not establish that the real
+registry can serve a destination digest or that the exporter can acquire its
+lease; confirm both in the next actual pipeline run.
 
 ## Validation contract
 

@@ -27,7 +27,11 @@ if args[:2]==['auth','can-i']:
     if needle and needle in ' '.join(args): print('no'); sys.exit(1)
     if os.environ.get('DENY_CLIENT') and 'clients.jumpstarter.dev' in args: print('no'); sys.exit(1)
     print('yes'); sys.exit(0)
-if args[:1]==['-n']: args=args[2:]
+namespace = args[1] if args[:1]==['-n'] else ''
+if namespace: args=args[2:]
+if args[:3]==['get','namespace','auto-apps-release']:
+    if os.environ.get('RELEASE_MISSING'): sys.exit(0)
+    print(json.dumps({'metadata':{'labels':{'app.kubernetes.io/part-of':'auto-apps'},'annotations':{'auto-apps.dev/buildspace':os.environ.get('RELEASE_OWNER','buildspace-example-auto-apps'),'auto-apps.dev/repository':'example/auto-apps'}}})); sys.exit(0)
 if args[:2]==['get','namespace']:
     print(json.dumps({'metadata':{'labels':{'app.kubernetes.io/part-of':os.environ.get('NS_LABEL','auto-apps')}}})); sys.exit(0)
 if args[:2]==['get','clusterrole']: print('clusterrole/'+args[2]); sys.exit(0)
@@ -39,6 +43,9 @@ if args[:2]==['get','sa']:
 if args[:2]==['get','scc']:
     print(json.dumps({'allowPrivilegedContainer':bool(os.environ.get('PRIV_SCC')),'runAsUser':{'type':'RunAsAny'},'allowedCapabilities':['SETFCAP'],'userNamespaceLevel':'RequirePodLevel' if os.environ.get('REQUIRE_USERNS') else 'AllowHostLevel'})); sys.exit(0)
 if args[:2]==['get','service']: print('service/'+args[2]); sys.exit(0)
+if args[:3]==['get','imagestream','auto-apps'] and namespace=='auto-apps-release':
+    if os.environ.get('RELEASE_MISSING'): sys.exit(0)
+    print(json.dumps({'metadata':{'annotations':{'auto-apps.dev/buildspace':os.environ.get('RELEASE_STREAM_OWNER','buildspace-example-auto-apps')}}})); sys.exit(0)
 if args[:2]==['get','imagestream']: print('imagestream/'+args[2]); sys.exit(0)
 if args[:3]==['get','configmap','builder-devspaces-config']: print('automotive-dev-operator-system'); sys.exit(0)
 if args[:3]==['get','task','buildah']:
@@ -71,7 +78,7 @@ if args[:3]==['get','secret','github-webhook-config']:
     sys.exit(0)
 if args[:2]==['create','configmap']:
     print(json.dumps({'kind':'ConfigMap','metadata':{'name':args[2]}})); sys.exit(0)
-if args[:2]==['apply','-f'] or args[:2]==['patch','secret']:
+if args[:2] in (['apply','-f'],['create','-f'],['patch','secret']):
     payload=sys.stdin.read()
     with open(os.environ['MOCK_LOG'],'a') as f: f.write(json.dumps(['payload',payload])+'\n')
     sys.exit(0)
@@ -270,6 +277,37 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertTrue(any(c[-3:]==['delete','pipelineruns.tekton.dev','finished'] for c in calls))
         self.assertFalse(any(c[-3:]==['delete','pipelineruns.tekton.dev','running'] for c in calls))
+
+    def test_release_grants_only_scoped_access(self):
+        import yaml
+        result,calls=self.run_script('grant-release-access.sh',RELEASE_MISSING='1')
+        self.assertEqual(result.returncode,0,result.stderr)
+        objects=[o for c in calls if c[0]=='payload' for o in yaml.safe_load_all(c[1]) if o]
+        self.assertEqual(len(objects),8)
+        self.assertFalse(any(o['kind']=='ClusterRoleBinding' for o in objects))
+        role=next(o for o in objects if o['kind']=='Role' and o['metadata']['name']=='auto-apps-release-promote')
+        self.assertEqual(role['metadata']['namespace'],'auto-apps-release')
+        self.assertEqual(role['rules'],[{'apiGroups':['image.openshift.io'],'resources':['imagestreams'],'resourceNames':['auto-apps'],'verbs':['get','update']}])
+        self.assertTrue(any('--as=system:serviceaccount:'+NS+':auto-apps-release-publisher' in c and 'update' in c and 'auto-apps-release' in c for c in calls))
+        self.assertTrue(any('--as=system:serviceaccount:automotive-dev-operator-system:ado-build' in c and '--subresource=layers' in c and 'auto-apps-release' in c for c in calls))
+        self.assertFalse(any(o['kind']=='RoleBinding' and o['roleRef']['name']=='system:image-builder' for o in objects))
+
+    def test_release_preflight_is_read_only(self):
+        result,calls=self.run_script('grant-release-access.sh','--check')
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertFalse(any(c[0]=='payload' for c in calls))
+        result,calls=self.run_script('grant-release-access.sh','--check',RELEASE_MISSING='1')
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('Release namespace missing',result.stderr)
+        self.assertFalse(any(c[0]=='payload' for c in calls))
+
+    def test_release_refuses_foreign_namespace_or_stream(self):
+        for env in ({'RELEASE_OWNER':'foreign'},{'RELEASE_STREAM_OWNER':'foreign'}):
+            with self.subTest(env=env):
+                result,calls=self.run_script('grant-release-access.sh',**env)
+                self.assertNotEqual(result.returncode,0)
+                self.assertIn('Refusing to adopt unrelated',result.stderr)
+                self.assertFalse(any(c[0]=='payload' for c in calls))
 
 if __name__ == '__main__':
     unittest.main()

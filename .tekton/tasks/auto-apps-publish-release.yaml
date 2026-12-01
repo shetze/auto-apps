@@ -1,0 +1,71 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: auto-apps-publish-release
+spec:
+  description: Promote the validated image digest to the dedicated release ImageStream without rebuilding.
+  params:
+  - name: run-name
+    type: string
+  - name: run-uid
+    type: string
+  - name: revision
+    type: string
+  - name: validated-revision
+    type: string
+  - name: app-image
+    type: string
+  - name: disk-image
+    type: string
+  - name: event-type
+    type: string
+  - name: target-branch
+    type: string
+  workspaces:
+  - name: source
+  results:
+  - name: release-image
+    type: string
+  - name: release-tag
+    type: string
+  steps:
+  - name: publish-release
+    image: ghcr.io/rhadp/builder:latest
+    script: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      source /venv/bin/activate
+      export BUILDSPACE=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)
+      export HOME=$(mktemp -d)
+      trap 'rm -rf -- "$HOME"' EXIT
+      umask 077
+      export KUBECONFIG="$HOME/kubeconfig"
+      API_SERVER="https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT_HTTPS:-443}"
+      oc config set-cluster auto-apps-ci --server="$API_SERVER" --certificate-authority=/var/run/secrets/kubernetes.io/serviceaccount/ca.crt >/dev/null
+      oc config set-credentials auto-apps-ci --token="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" >/dev/null
+      oc config set-context auto-apps-ci --cluster=auto-apps-ci --user=auto-apps-ci --namespace="$BUILDSPACE" >/dev/null
+      oc config use-context auto-apps-ci >/dev/null
+      bash "$SOURCE_DIR/scripts/ci/promote-release.sh"
+    env:
+    - name: SOURCE_DIR
+      value: $(workspaces.source.path)
+    - name: RUN_NAME
+      value: $(params.run-name)
+    - name: RUN_UID
+      value: $(params.run-uid)
+    - name: REVISION
+      value: $(params.revision)
+    - name: VALIDATED_REVISION
+      value: $(params.validated-revision)
+    - name: APP_IMAGE
+      value: $(params.app-image)
+    - name: DISK_IMAGE
+      value: $(params.disk-image)
+    - name: EVENT_TYPE
+      value: $(params.event-type)
+    - name: TARGET_BRANCH
+      value: $(params.target-branch)
+    - name: RELEASE_IMAGE_RESULT
+      value: $(results.release-image.path)
+    - name: RELEASE_TAG_RESULT
+      value: $(results.release-tag.path)
