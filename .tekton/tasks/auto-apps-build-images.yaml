@@ -39,7 +39,7 @@ spec:
       artifacts="$PWD/.ci-artifacts"
       python3 -c 'import yaml'
       test -s "$artifacts/metadata.json"
-      # Consume only the digest produced by the local Buildah Task. Never resolve a
+      # Consume only the digest produced by the standard Buildah Task. Never resolve a
       # tag and never ask CAIB/Shipwright to build the application image again.
       repository="image-registry.openshift-image-registry.svc:5000/$BUILDSPACE/auto-apps"
       app_image="$APP_IMAGE"

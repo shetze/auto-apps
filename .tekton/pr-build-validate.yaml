@@ -9,7 +9,6 @@ metadata:
     pipelinesascode.tekton.dev/task-3: .tekton/tasks/auto-apps-build-images.yaml
     pipelinesascode.tekton.dev/task-4: .tekton/tasks/auto-apps-validate.yaml
     pipelinesascode.tekton.dev/task-5: .tekton/tasks/auto-apps-cleanup.yaml
-    pipelinesascode.tekton.dev/task-6: .tekton/tasks/auto-apps-build-container.yaml
     pipelinesascode.tekton.dev/on-event: '[push,pull_request]'
     pipelinesascode.tekton.dev/on-target-branch: '[main]'
     pipelinesascode.tekton.dev/cancel-in-progress: 'false'
@@ -27,15 +26,10 @@ spec:
       nodeSelector:
         auto.node-role/builder: 'true'
         kubernetes.io/arch: arm64
-  # The per-task annotations survive PaC inlining of the local Task.
+  # Only the standard Buildah Task uses the dedicated registry identity.
   taskRunSpecs:
   - pipelineTaskName: build-container
     serviceAccountName: auto-apps-container-builder
-    podTemplate:
-      hostUsers: false
-      nodeSelector:
-        auto.node-role/builder: 'true'
-        kubernetes.io/arch: arm64
   timeouts:
     pipeline: 4h45m
     tasks: 4h30m
@@ -54,9 +48,6 @@ spec:
     - name: build-image
       type: string
       default: quay.io/shetze/codespaces:new
-    - name: buildah-image
-      type: string
-      default: registry.redhat.io/rhel9/buildah:latest
     - name: manifest
       type: string
       default: auto-apps.aib.yml
@@ -107,12 +98,27 @@ spec:
       timeout: 40m
     - name: build-container
       taskRef:
-        name: auto-apps-build-container
+        resolver: cluster
+        params:
+        - name: kind
+          value: task
+        - name: name
+          value: buildah
+        - name: namespace
+          value: openshift-pipelines
       params:
-      - name: run-name
-        value: $(context.pipelineRun.name)
-      - name: buildah-image
-        value: $(params.buildah-image)
+      - name: IMAGE
+        value: image-registry.openshift-image-registry.svc:5000/$(context.pipelineRun.namespace)/auto-apps:run-$(context.pipelineRun.uid)
+      - name: CONTEXT
+        value: .ci-artifacts/app-context
+      - name: DOCKERFILE
+        value: .ci-artifacts/app-context/Containerfile
+      - name: BUILD_EXTRA_ARGS
+        value: --platform=linux/arm64
+      - name: TLS_VERIFY
+        value: 'true'
+      - name: SKIP_PUSH
+        value: 'false'
       workspaces:
       - name: source
         workspace: shared-workspace
@@ -142,7 +148,7 @@ spec:
       - name: run-name
         value: $(context.pipelineRun.name)
       - name: app-image
-        value: $(tasks.build-container.results.image-ref)
+        value: image-registry.openshift-image-registry.svc:5000/$(context.pipelineRun.namespace)/auto-apps@$(tasks.build-container.results.IMAGE_DIGEST)
       - name: manifest
         value: $(params.manifest)
       workspaces:

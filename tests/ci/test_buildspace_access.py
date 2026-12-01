@@ -33,14 +33,28 @@ if args[:2]==['get','namespace']:
 if args[:2]==['get','clusterrole']: print('clusterrole/'+args[2]); sys.exit(0)
 if args[:2]==['get','sa']:
     if args[2]=='ado-build' and os.environ.get('NO_AIB_SA'): sys.exit(1)
+    if args[-1]=='json':
+        print(json.dumps({'secrets':[{'name':'mock-dockercfg'}]})); sys.exit(0)
     print('serviceaccount/'+args[2]); sys.exit(0)
 if args[:2]==['get','scc']:
-    print(json.dumps({'allowPrivilegedContainer':bool(os.environ.get('PRIV_SCC')),'runAsUser':{'type':'RunAsAny'},'allowedCapabilities':['SETFCAP']})); sys.exit(0)
+    print(json.dumps({'allowPrivilegedContainer':bool(os.environ.get('PRIV_SCC')),'runAsUser':{'type':'RunAsAny'},'allowedCapabilities':['SETFCAP'],'userNamespaceLevel':'RequirePodLevel' if os.environ.get('REQUIRE_USERNS') else 'AllowHostLevel'})); sys.exit(0)
 if args[:2]==['get','service']: print('service/'+args[2]); sys.exit(0)
 if args[:2]==['get','imagestream']: print('imagestream/'+args[2]); sys.exit(0)
 if args[:3]==['get','configmap','builder-devspaces-config']: print('automotive-dev-operator-system'); sys.exit(0)
-if args[:3]==['get','configmap','auto-apps-registry-ca']:
-    print('-----BEGIN CERTIFICATE-----\nmock\n-----END CERTIFICATE-----'); sys.exit(0)
+if args[:3]==['get','task','buildah']:
+    if os.environ.get('NO_BUILD_TASK'): sys.exit(1)
+    task={'apiVersion':'tekton.dev/v1','spec':{
+        'params':[{'name':name,'type':'string'} for name in ['IMAGE','CONTEXT','DOCKERFILE','BUILD_EXTRA_ARGS','TLS_VERIFY','SKIP_PUSH']]+[{'name':'BUILD_ARGS','type':'array','default':['']}],
+        'results':[{'name':'IMAGE_URL','type':'string'},{'name':'IMAGE_DIGEST','type':'string'}],
+        'workspaces':[{'name':'source'},{'name':'dockerconfig','optional':True},{'name':'rhel-entitlement','optional':True}],
+        'steps':[{'securityContext':{'capabilities':{'add':['SETFCAP']},'privileged':bool(os.environ.get('PRIV_TASK'))}}]}}
+    if os.environ.get('MISSING_DIGEST'): task['spec']['results'].pop()
+    if os.environ.get('EXTRA_WORKSPACE'): task['spec']['workspaces'].append({'name':'other'})
+    print(json.dumps(task)); sys.exit(0)
+if args[:3]==['get','configmap','resolvers-feature-flags']:
+    print(json.dumps({'data':{'enable-cluster-resolver':'false' if os.environ.get('NO_RESOLVER') else 'true'}})); sys.exit(0)
+if args[:3]==['get','configmap','cluster-resolver-config']:
+    print(json.dumps({'data':{'allowed-namespaces':os.environ.get('RESOLVER_ALLOW',''),'blocked-namespaces':os.environ.get('RESOLVER_BLOCK','')}})); sys.exit(0)
 if args[:3]==['get','configmap','auto-apps-buildspace']:
     if os.environ.get('NO_CONFIG'): print('Error from server (NotFound): configmaps "auto-apps-buildspace" not found', file=sys.stderr); sys.exit(1)
     if any('jsonpath=' in a for a in args): print('example/auto-apps')
@@ -189,7 +203,8 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         import yaml
         objects=[o for c in calls if c[0]=='payload' for o in yaml.safe_load_all(c[1]) if o]
-        self.assertEqual(len(objects),7)
+        self.assertEqual(len(objects),6)
+        self.assertFalse(any(o['kind']=='ConfigMap' for o in objects))
         self.assertTrue(all(o['metadata']['namespace']==NS for o in objects))
         self.assertFalse(any(o.get('kind')=='ClusterRoleBinding' for o in objects))
         sa=next(o for o in objects if o['kind']=='ServiceAccount')
@@ -221,6 +236,30 @@ class AccessTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode,0)
                 self.assertIn(message,result.stderr)
                 self.assertFalse(any(c[0]=='payload' for c in calls))
+
+    def test_standard_task_and_resolver_preflight_refuses_invalid_configuration(self):
+        for options, message in (
+            ({'NO_BUILD_TASK':'1'}, 'Task openshift-pipelines/buildah unavailable'),
+            ({'MISSING_DIGEST':'1'}, 'parameter/result/workspace contract'),
+            ({'EXTRA_WORKSPACE':'1'}, 'parameter/result/workspace contract'),
+            ({'PRIV_TASK':'1'}, 'parameter/result/workspace contract'),
+            ({'NO_RESOLVER':'1'}, 'cluster resolver is disabled'),
+            ({'RESOLVER_ALLOW':'some-other-ns'}, 'namespace policy'),
+            ({'RESOLVER_BLOCK':'openshift-pipelines'}, 'namespace policy'),
+            ({'RESOLVER_BLOCK':'*'}, 'namespace policy'),
+            ({'REQUIRE_USERNS':'1'}, 'does not match the non-privileged'),
+            ({'BUILDAH_SCC':'auto-apps-buildah-userns'}, 'Unset the legacy BUILDAH_SCC'),
+        ):
+            with self.subTest(options=options):
+                result,calls=self.run_script('grant-container-build-access.sh',**options)
+                self.assertNotEqual(result.returncode,0,result.stderr)
+                self.assertIn(message,result.stderr)
+                self.assertFalse(any(c[0]=='payload' for c in calls))
+
+    def test_cluster_resolver_explicit_allow_with_wildcard_block(self):
+        result,calls=self.run_script('grant-container-build-access.sh','--check',RESOLVER_ALLOW='openshift-pipelines',RESOLVER_BLOCK='*')
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertFalse(any(c[0]=='payload' for c in calls))
 
     def test_cleanup_deletion_optional(self):
         result,calls=self.run_script('cleanup.sh','--delete',DENY='delete pipelineruns.tekton.dev')

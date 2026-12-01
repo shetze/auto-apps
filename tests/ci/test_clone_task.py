@@ -21,7 +21,7 @@ class CloneTaskTest(unittest.TestCase):
         self.pipeline = yaml.safe_load((ROOT / ".tekton/pr-build-validate.yaml").read_text())
         self.task = yaml.safe_load((ROOT / ".tekton/tasks/auto-apps-clone.yaml").read_text())
 
-    def test_all_task_refs_are_local(self):
+    def test_project_task_refs_are_local(self):
         annotations = self.pipeline["metadata"]["annotations"]
         task_paths = [value for key, value in annotations.items()
                       if key == "pipelinesascode.tekton.dev/task" or
@@ -33,7 +33,8 @@ class CloneTaskTest(unittest.TestCase):
             self.assertEqual(task["kind"], "Task")
             names.add(task["metadata"]["name"])
         spec = self.pipeline["spec"]["pipelineSpec"]
-        refs = {step["taskRef"]["name"] for step in spec["tasks"] + spec["finally"]}
+        refs = {step["taskRef"]["name"] for step in spec["tasks"] + spec["finally"]
+                if "resolver" not in step["taskRef"]}
         self.assertEqual(refs, names)
         clone = spec["tasks"][0]
         self.assertEqual(clone["name"], "clone-repo")

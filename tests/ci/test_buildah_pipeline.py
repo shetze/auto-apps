@@ -1,16 +1,11 @@
 #!/usr/bin/env python3
-"""Offline regression tests for direct Buildah task wiring and artifact handoff.
+"""Offline contract tests for the installed OpenShift Buildah Task integration.
 
-The tests exercise the actual shell scripts with simulated Buildah/CAIB and
-kernel identity, not a container runtime or OpenShift admission controller.
+The platform Task itself is managed by the operator. These tests deliberately
+check wiring and artifact identity, not live pod admission or registry I/O.
 """
-import hashlib
 import importlib.util
-import json
-import os
 from pathlib import Path
-import subprocess
-import tempfile
 import unittest
 import yaml
 
@@ -19,10 +14,16 @@ REGISTRY = 'image-registry.openshift-image-registry.svc:5000'
 NS = 'buildspace-example-auto-apps'
 DIGEST = 'sha256:' + 'a' * 64
 REPO = f'{REGISTRY}/{NS}/auto-apps'
+CONTEXT = '.ci-artifacts/app-context'
+REPO_EXPRESSION = REGISTRY + '/$(context.pipelineRun.namespace)/auto-apps'
 
 
 def load(name):
     return yaml.safe_load((ROOT / name).read_text())
+
+
+def params(items):
+    return {p['name']: p['value'] for p in items}
 
 
 class PipelineContract(unittest.TestCase):
@@ -30,10 +31,10 @@ class PipelineContract(unittest.TestCase):
         self.pipeline = load('.tekton/pr-build-validate.yaml')
         self.spec = self.pipeline['spec']
         self.tasks = {t['name']: t for t in self.spec['pipelineSpec']['tasks']}
-        self.builder = load('.tekton/tasks/auto-apps-build-container.yaml')
+        self.builder = self.tasks['build-container']
         self.aib = load('.tekton/tasks/auto-apps-build-images.yaml')
 
-    def test_all_local_task_contracts(self):
+    def test_project_task_contracts_and_only_one_cluster_resolver(self):
         annotations = self.pipeline['metadata']['annotations']
         paths = [v for k, v in annotations.items() if k == 'pipelinesascode.tekton.dev/task' or k.startswith('pipelinesascode.tekton.dev/task-')]
         local = {}
@@ -43,53 +44,64 @@ class PipelineContract(unittest.TestCase):
             self.assertEqual(definition['kind'], 'Task')
             local[definition['metadata']['name']] = definition['spec']
         tasks = list(self.tasks.values()) + self.spec['pipelineSpec']['finally']
-        self.assertEqual(len(local), 7)
-        self.assertEqual(set(local), {t['taskRef']['name'] for t in tasks})
-        for task in tasks:
+        external = [t for t in tasks if 'resolver' in t['taskRef']]
+        self.assertEqual([t['name'] for t in external], ['build-container'])
+        self.assertEqual(len(local), 6)
+        project_tasks = [t for t in tasks if 'resolver' not in t['taskRef']]
+        self.assertEqual(set(local), {t['taskRef']['name'] for t in project_tasks})
+        for task in project_tasks:
             spec = local[task['taskRef']['name']]
             self.assertEqual({p['name'] for p in task.get('params', [])}, {p['name'] for p in spec.get('params', [])}, task['name'])
             self.assertEqual({w['name'] for w in task.get('workspaces', [])}, {w['name'] for w in spec.get('workspaces', [])}, task['name'])
 
-    def test_dedicated_nonprivileged_builder(self):
+    def test_resolves_installed_buildah_and_uses_its_interface(self):
+        ref = self.builder['taskRef']
+        self.assertEqual(ref['resolver'], 'cluster')
+        self.assertNotIn('name', ref)
+        self.assertEqual(params(ref['params']), {'kind': 'task', 'name': 'buildah', 'namespace': 'openshift-pipelines'})
+        self.assertEqual(params(self.builder['params']), {
+            'IMAGE': REPO_EXPRESSION + ':run-$(context.pipelineRun.uid)',
+            'CONTEXT': CONTEXT,
+            'DOCKERFILE': CONTEXT + '/Containerfile',
+            'BUILD_EXTRA_ARGS': '--platform=linux/arm64',
+            'TLS_VERIFY': 'true',
+            'SKIP_PUSH': 'false',
+        })
+        self.assertEqual(self.builder['workspaces'], [{'name': 'source', 'workspace': 'shared-workspace'}])
+
+    def test_dedicated_service_account_without_user_namespace_override(self):
         self.assertEqual(self.spec['taskRunTemplate']['serviceAccountName'], 'pipeline')
         override, = self.spec['taskRunSpecs']
-        self.assertEqual(override['pipelineTaskName'], 'build-container')
-        self.assertEqual(override['serviceAccountName'], 'auto-apps-container-builder')
-        self.assertIs(override['podTemplate']['hostUsers'], False)
-        self.assertEqual(
-            override['podTemplate']['nodeSelector']['kubernetes.io/arch'],
-            'arm64',
-        )
-        for annotations in (
-            override.get('metadata', {}).get('annotations', {}),
-            self.builder['metadata'].get('annotations', {}),
-        ):
-            self.assertNotIn('io.kubernetes.cri-o.userns-mode', annotations)
-            self.assertNotIn('io.openshift.builder', annotations)
-        step, = self.builder['spec']['steps']
-        self.assertNotEqual(step['securityContext'].get('privileged'), True)
-        self.assertEqual(step['securityContext']['runAsUser'], 0)
-        self.assertEqual(step['securityContext']['capabilities']['add'], ['SETFCAP'])
-        self.assertEqual(self.spec['taskRunTemplate']['podTemplate']['nodeSelector']['kubernetes.io/arch'], 'arm64')
-        self.assertEqual(next(v for v in self.builder['spec']['volumes'] if v['name'] == 'container-storage'), {'name': 'container-storage', 'emptyDir': {}})
-        self.assertEqual(next(v for v in self.builder['spec']['volumes'] if v['name'] == 'registry-ca')['configMap']['name'], 'auto-apps-registry-ca')
+        self.assertEqual(override, {'pipelineTaskName': 'build-container', 'serviceAccountName': 'auto-apps-container-builder'})
+        pod = self.spec['taskRunTemplate']['podTemplate']
+        self.assertEqual(pod['nodeSelector'], {'kubernetes.io/arch': 'arm64', 'auto.node-role/builder': 'true'})
+        self.assertNotIn('hostUsers', pod)
+        self.assertNotIn('securityContext', pod)
+        for metadata in (self.pipeline['metadata'], self.builder.get('metadata', {})):
+            for key in ('io.kubernetes.cri-o.userns-mode', 'io.openshift.builder', 'openshift.io/required-scc'):
+                self.assertNotIn(key, metadata.get('annotations', {}))
 
-    def test_pipeline_uses_digest_and_default_workspace(self):
-        self.assertEqual(self.tasks['build-container']['runAfter'], ['build-rpm'])
+    def test_obsolete_local_implementation_removed(self):
+        self.assertFalse((ROOT / '.tekton/tasks/auto-apps-build-container.yaml').exists())
+        self.assertFalse((ROOT / 'scripts/ci/build-container.sh').exists())
+        self.assertNotIn('buildah-image', {p['name'] for p in self.spec['pipelineSpec']['params']})
+
+    def test_pipeline_uses_pushed_digest_and_default_workspace(self):
+        self.assertEqual(self.builder['runAfter'], ['build-rpm'])
         self.assertEqual(self.tasks['setup-jmp']['runAfter'], ['build-container'])
         self.assertEqual(self.tasks['build-images']['runAfter'], ['setup-jmp'])
         self.assertEqual(self.tasks['flash-validate']['runAfter'], ['build-images'])
-        self.assertIn({'name': 'app-image', 'value': '$(tasks.build-container.results.image-ref)'}, self.tasks['build-images']['params'])
-        self.assertEqual({x['name'] for x in self.builder['spec']['results']}, {'image-url', 'image-digest', 'image-ref'})
+        self.assertEqual(params(self.tasks['build-images']['params'])['app-image'], REPO_EXPRESSION + '@$(tasks.build-container.results.IMAGE_DIGEST)')
         script = self.aib['spec']['steps'][0]['script']
         self.assertNotIn('caib container build', script)
         self.assertNotIn('BUILD_IMAGE', script)
         self.assertIn('caib workspace create "$CLIENT_NAME" --arch arm64 --client', script)
         self.assertIn('caib image build-dev', script)
         self.assertNotIn('build-image', {x['name'] for x in self.aib['spec']['params']})
-        # The known-good RPM/clone toolchain is not changed by this migration.
+        self.assertIn('Expected immutable Buildah result from this buildspace registry repository', script)
+        self.assertIn('^sha256:[a-f0-9]{64}$', script)
         for name in ('clone-repo', 'build-rpm'):
-            self.assertIn({'name': 'build-image', 'value': '$(params.build-image)'}, self.tasks[name]['params'])
+            self.assertEqual(params(self.tasks[name]['params'])['build-image'], '$(params.build-image)')
 
     def test_manifest_digest_in_root_and_qm(self):
         spec = importlib.util.spec_from_file_location('render_manifest', ROOT / 'scripts/ci/render-manifest.py')
@@ -102,129 +114,6 @@ class PipelineContract(unittest.TestCase):
             image, = [i for i in content['container_images'] if i['name'] == 'localhost/auto-apps']
             self.assertEqual(image, {'source': REPO, 'digest': DIGEST, 'name': 'localhost/auto-apps'})
             self.assertIn(metadata['packages']['auto-apps'], content['rpms'])
-
-
-BUILDAH = r'''#!/usr/bin/env python3
-import json, os, sys
-from pathlib import Path
-args = sys.argv[1:]
-with open(os.environ['TEST_LOG'], 'a') as f:
-    f.write(json.dumps(args)+'\n')
-for cmd in ['version', 'login', 'bud', 'push']:
-    if cmd in args: break
-if cmd == 'login':
-    assert sys.stdin.read() == 'fake-token'
-    assert '--password-stdin' in args
-    Path(args[args.index('--authfile')+1]).write_text('fake-credentials')
-if os.environ.get('FAIL_COMMAND') == cmd:
-    print('mock failure: '+cmd, file=sys.stderr); sys.exit(1)
-if cmd == 'push':
-    Path(args[args.index('--digestfile')+1]).write_text(os.environ.get('MOCK_DIGEST', 'sha256:'+'a'*64)+'\n')
-'''
-
-
-class BuildahScript(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.base = Path(self.tmp.name)
-        bin_dir = self.base / 'bin'
-        bin_dir.mkdir()
-        for name, script in {
-            'buildah': BUILDAH,
-            'id': '#!/bin/sh\necho 0\n',
-            'uname': '#!/bin/sh\necho aarch64\n',
-        }.items():
-            p = bin_dir / name
-            p.write_text(script)
-            p.chmod(0o755)
-        self.sa = self.base / 'sa'
-        self.sa.mkdir()
-        (self.sa / 'namespace').write_text(NS)
-        (self.sa / 'token').write_text('fake-token')
-        self.cert = self.base / 'cert'
-        self.cert.mkdir()
-        (self.cert / 'service-ca.crt').write_text('fake-ca')
-        self.uid_map = self.base / 'uid_map'
-        self.uid_map.write_text('0 100000 65536\n')
-        self.context = self.base / 'source/.ci-artifacts/app-context'
-        self.context.mkdir(parents=True)
-        for name in ('Containerfile', 'auto-apps.rpm', 'controller-probe'):
-            (self.context / name).write_text('test')
-        (self.context.parent / 'metadata.json').write_text('{}')
-        # Replace only runtime paths in the test copy; no bypass of the actual
-        # UID map/architecture/certificate validation exists in production.
-        script = (ROOT / 'scripts/ci/build-container.sh').read_text()
-        script = script.replace('/var/run/secrets/kubernetes.io/serviceaccount', str(self.sa))
-        script = script.replace('/var/run/auto-apps/registry-ca', str(self.cert))
-        script = script.replace('/proc/self/uid_map', str(self.uid_map))
-        self.script = self.base / 'build-container.sh'
-        self.script.write_text(script)
-        self.log = self.base / 'commands'
-        self.env = dict(os.environ, PATH=f'{bin_dir}:{os.environ["PATH"]}', RUN_NAME='ci-run', SOURCE_DIR=str(self.base/'source'), TEST_LOG=str(self.log), IMAGE_URL_RESULT=str(self.base/'url'), IMAGE_DIGEST_RESULT=str(self.base/'digest'), IMAGE_REF_RESULT=str(self.base/'ref'))
-        for name in ['FAIL_COMMAND', 'MOCK_DIGEST']:
-            self.env.pop(name, None)
-
-    def run_script(self, **env):
-        result = subprocess.run(['bash', str(self.script)], env=dict(self.env, **env), text=True, capture_output=True, timeout=30)
-        self.assertNotIn('fake-token', result.stdout + result.stderr)
-        calls = [json.loads(x) for x in self.log.read_text().splitlines()] if self.log.exists() else []
-        self.assertNotIn('fake-token', str(calls))
-        return result, calls
-
-    def test_successful_push_and_digest_handoff(self):
-        result, calls = self.run_script()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        tag = hashlib.sha256(f'{NS}/ci-run'.encode()).hexdigest()[:24]
-        self.assertEqual((self.base/'url').read_text(), f'{REPO}:run-{tag}')
-        self.assertEqual((self.base/'digest').read_text(), DIGEST)
-        self.assertEqual((self.base/'ref').read_text(), REPO+'@'+DIGEST)
-        self.assertEqual(len(calls), 4)
-        login, bud, push = calls[1:]
-        self.assertIn('--password-stdin', login)
-        self.assertIn('--tls-verify=true', push)
-        self.assertIn('--tls-verify=true', bud)
-        self.assertIn('--storage-driver=vfs', bud)
-        self.assertIn('--isolation=chroot', bud)
-        self.assertIn(str(self.context/'Containerfile'), bud)
-        self.assertIn(str(self.context), bud)
-        self.assertIn('docker://'+(self.base/'url').read_text(), push)
-        self.assertFalse(Path(login[login.index('--authfile')+1]).exists())
-
-    def test_failed_build_does_not_push(self):
-        result, calls = self.run_script(FAIL_COMMAND='bud')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse(any('push' in c for c in calls))
-        self.assertFalse((self.base/'ref').exists())
-
-    def test_failed_push_or_invalid_digest_never_publishes_results(self):
-        for options in ({'FAIL_COMMAND': 'push'}, {'MOCK_DIGEST': 'invalid'}):
-            with self.subTest(options=options):
-                result, _ = self.run_script(**options)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertFalse((self.base/'ref').exists())
-                self.assertFalse((self.base/'url').exists())
-                self.assertFalse((self.base/'digest').exists())
-
-    def test_refuses_unmapped_root(self):
-        self.uid_map.write_text('0 0 4294967295\n')
-        result, calls = self.run_script()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('nonzero host UID', result.stderr)
-        self.assertEqual(calls, [])
-
-    def test_missing_ca_or_artifact_fails_before_buildah(self):
-        (self.cert / 'service-ca.crt').unlink()
-        result, calls = self.run_script()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('injected registry service CA', result.stderr)
-        self.assertEqual(calls, [])
-        (self.cert / 'service-ca.crt').write_text('fake-ca')
-        (self.context / 'auto-apps.rpm').unlink()
-        result, calls = self.run_script()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('Missing build artifact', result.stderr)
-        self.assertEqual(calls, [])
 
 
 if __name__ == '__main__':

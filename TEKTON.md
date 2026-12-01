@@ -18,8 +18,9 @@ The pipeline follows the supplied Tekton example's OpenShift Pipelines as Code,
 Automotive Dev Operator (CAIB), Jumpstarter and QEMU architecture. Pushes to
 `main` and pull requests targeting `main` trigger it. The default development
 build image is **quay.io/shetze/codespaces:new** for checkout and the already
-working native RPM build. The OCI build uses the standard RHEL Buildah image
-(`registry.redhat.io/rhel9/buildah:latest`, configurable as `buildah-image`).
+working native RPM build. The OCI build resolves the operator-provided `openshift-pipelines/buildah`
+Task using the Tekton cluster resolver. The platform controls its Buildah
+image and execution settings.
 The CAIB workspace uses the platform default toolchain image, not Codespaces.
 The example's separate RHADP builder,
 pipeline and exporter tool images remain responsible for CAIB/Jumpstarter
@@ -28,8 +29,10 @@ CentOS Stream 10 ARM64 base as the existing project Containerfile.
 
 ## Pipeline stages
 
-All seven task definitions are stored in `.tekton/tasks/` and resolved from the
-Git event revision. No external Tekton/Artifact Hub task catalog is required.
+Six project-local task definitions are stored in `.tekton/tasks/` and resolved
+from the Git event revision. The seventh Task, `buildah`, is resolved from
+`openshift-pipelines` by Tekton. No external Tekton/Artifact Hub catalog is
+required.
 The project-local `auto-apps-clone` task uses Git in the configured build image
 and checks out the exact event SHA, full ancestry and all advertised tags into
 an empty per-run PVC. It assumes a public GitHub HTTPS repository (as used by
@@ -53,8 +56,8 @@ Run `python3 tests/ci/test_clone_task.py` for offline regression tests.
 The shared Tekton PVC contains `.ci-artifacts/` (RPM copies, metadata, generated
 AIB manifest and flash/validation logs). No branch RPMs are published into the
 shared RPM repository. The build returns `disk-image` and `app-image` task
-results. The Buildah task also publishes `image-url`, `image-digest` and
-`image-ref` results. OCI artifacts and ImageBuild records are retained for
+results. The standard Buildah Task publishes `IMAGE_URL` and `IMAGE_DIGEST` results.
+The pipeline constructs the immutable application reference from the latter. OCI artifacts and ImageBuild records are retained for
 inspection; configure registry retention independently. A run-specific workspace/client
 name is derived from the namespace and PipelineRun name.
 
@@ -64,8 +67,10 @@ packages; existing vsomeip, dlt, QM, other required repos and service settings
 are preserved. The app container name remains `localhost/auto-apps` inside
 both partitions. Dependencies are still resolved from the configured upstream
 repositories: this is artifact isolation, not a fully reproducible hermetic
-system build. The `codespaces:new`, Buildah tool image and orchestration tool
-tags are mutable; pin trusted tool image digests for a controlled deployment.
+system build. The `codespaces:new` and orchestration tool tags are mutable.
+The standard Buildah Task and its image are platform-managed and can change
+with a Pipelines operator upgrade; record the resolved Task and image digest
+for controlled deployments.
 
 ## Provision, delegate access and trigger
 
@@ -255,21 +260,36 @@ RoleBindings (including legacy `platform-users` grants) before revoking them.
 This change replaces the former single-script privileged setup; neither an
 ordinary user nor an administrator must enter a PAT to run the grant script.
 
-## Direct Buildah container builds (no Shipwright)
+## Platform-standard Buildah container builds (no Shipwright)
 
 ### Migration of an existing buildspace
 
-Extract the Buildah update into the existing repository. Before pushing the
-new PipelineRun definition, use the same OpenShift administrator context and
-repository/`BUILDSPACE_NAMESPACE` as for the original installation:
+Extract the standard-Buildah update into the existing repository. Remove the
+obsolete project-local Task and script explicitly; extracting an archive
+cannot delete existing files. The regression tests require these deletions.
+Use the same OpenShift administrator context and repository/`BUILDSPACE_NAMESPACE`
+as for the original installation before pushing the new PipelineRun definition:
 
 ```sh
+tar -xzf /path/to/auto-apps-tekton-standard-buildah-update.tar.gz
+git rm --ignore-unmatch .tekton/tasks/auto-apps-build-container.yaml scripts/ci/build-container.sh
+unset BUILDAH_SCC
 oc whoami
 scripts/grant-container-build-access.sh
 scripts/grant-container-build-access.sh --check
 python3 tests/ci/test_buildah_pipeline.py
+python3 tests/ci/test_clone_task.py
 # Review, commit and push the update; the existing PaC webhook starts the run.
 ```
+
+This returns the Buildah ServiceAccount's existing namespaced SCC grant to
+`pipelines-scc`. It does not create, modify or delete any cluster SCC. Any SCC
+created during user namespace experiments or legacy `auto-apps-registry-ca`
+ConfigMap is no longer needed by this pipeline. They are intentionally not
+deleted automatically: inspect other consumers before removing them. Any
+extra grants added outside the setup script are not revoked automatically.
+Cancel any stalled old PipelineRun before starting another run. Existing
+PipelineRuns retain their original definitions.
 
 This is the only new administrative step for a functioning buildspace. Do not
 rerun `buildspace.sh`, change the GitHub PAT, install Shipwright, or alter the
@@ -296,9 +316,11 @@ AIB_SERVICE_ACCOUNT=actual-aib-service-account scripts/grant-container-build-acc
 `AIB_NAMESPACE` can override the default only if consistent with the existing
 builder configuration. The selected identity must exist. The script does not
 install an operator or guess an alternate identity if its default is missing.
-The administrator must be able to read the registry service, SCC, named
-ClusterRoles, AIB ServiceAccount and buildspace resources, create/apply the
-namespaced ServiceAccount, ImageStream, ConfigMap, Role and RoleBindings,
+The administrator must be able to read the installed `openshift-pipelines/buildah`
+Task and resolver configuration (if present in the Pipelines namespace), the
+registry service, SCC, named ClusterRoles, AIB ServiceAccount and buildspace
+resources; create/apply the namespaced ServiceAccount, ImageStream, Role and
+RoleBindings;
 use/bind the respective permissions, and impersonate both service accounts
 with their normal authenticated groups for authorization checks. The user
 never needs these administrative rights. All newly written objects are in
@@ -309,49 +331,55 @@ the project buildspace.
 | Resource / identity | Scope / purpose |
 | --- | --- |
 | `auto-apps-container-builder` ServiceAccount | Used only by the `build-container` PipelineTask via `spec.taskRunSpecs[].serviceAccountName` (Tekton v1). |
-| `auto-apps-container-build-scc` Role and RoleBinding | Grant `use` of one existing SCC, default `pipelines-scc`, only to the new SA in the buildspace. |
+| `auto-apps-container-build-scc` Role and RoleBinding | Grant `use` of the existing `pipelines-scc` only to the dedicated SA in the buildspace. |
 | `auto-apps-container-image-builder` RoleBinding | `system:image-builder` to the new SA in the buildspace. |
 | `auto-apps-container-image-puller` RoleBinding | `system:image-puller` in the buildspace to the named AIB SA in the builder namespace. |
 | `auto-apps` ImageStream | All run-specific application image tags in the buildspace. |
-| `auto-apps-registry-ca` ConfigMap | OpenShift service-ca injects `service-ca.crt`, mounted read-only in the Buildah step. |
 
-The new role bindings do not confer permissions in the shared builder
-namespace and do not change the default `pipeline` SA. Registry roles apply
-to the project namespace, not just one ImageStream. Other pre-existing grants
-remain effective. The script checks SCC authorization and registry layer
-get/update (builder) and get (AIB puller) with SA impersonation. It rejects a
-privileged SCC or one lacking the requested UID/capability. Select a different
-approved SCC via `BUILDAH_SCC` if needed; the script never creates or modifies a
-cluster-scoped SCC. User namespace support and actual pod admission cannot
-be established by `oc auth can-i` alone.
+The role bindings do not confer permissions in the shared builder namespace
+and do not change the default `pipeline` SA. Registry roles apply to the
+project namespace, not just one ImageStream. Other pre-existing grants remain
+effective. The setup checks SCC authorization and registry layer get/update
+(builder) and get (AIB puller) with SA impersonation. It rejects a privileged
+SCC or one incompatible with the standard Task's UID/capability requirements,
+including an SCC requiring a pod user namespace. No custom SCC is required.
 
-The repository-local task uses the OpenShift Buildah user namespace mechanism
-(`io.kubernetes.cri-o.userns-mode: auto`, `io.openshift.builder: true`). Both
-Task metadata and per-task PipelineRun metadata set these annotations to
-preserve them if PaC inlines the Task. The step runs with UID 0 **inside a
-user namespace**, requires `SETFCAP`, and does not request privileged mode,
-host mounts, or a Docker socket. It checks `/proc/self/uid_map` before building
-and refuses to run as unmapped root. Container storage is an `emptyDir` with
-the `vfs` driver and chroot isolation. This requires a CRI-O/OpenShift version
-supporting user namespaces with the shared PVC and the approved SCC.
-No automatic privileged fallback is provided. If the task fails at admission
-or the UID-map check, inspect the task pod and compare with the platform's
-`buildah-ns` task; do not grant privileged rights to the entire pipeline.
+The `build-container` PipelineTask uses the Tekton cluster resolver with
+`kind=task`, `name=buildah`, `namespace=openshift-pipelines`. Its input contract
+was checked against the installed Task: `IMAGE`, `DOCKERFILE`, `CONTEXT`,
+`BUILD_EXTRA_ARGS`, `TLS_VERIFY` and `SKIP_PUSH`; results `IMAGE_URL` and
+`IMAGE_DIGEST`; required workspace `source`. It uses the platform default
+storage driver (`vfs` in the inspected Task). The Buildah step requests
+`SETFCAP` but not `privileged: true`. No CRI-O user namespace annotations,
+`hostUsers` override, custom SCC annotation or project-local Buildah script
+are used. This intentionally uses the supported standard-Task security
+model, not the stronger native pod user namespace isolation attempted
+previously. Do not change the cluster SCC or grant privileged rights if the
+next run fails. The preflight checks the Task interface and known resolver
+configuration before changing Buildah grants. It never enables a disabled
+resolver or changes cluster namespace policy automatically.
 
-The task authenticates to
-`image-registry.openshift-image-registry.svc:5000` with its mounted service
-account token passed to `buildah login --password-stdin`. It verifies TLS
-against the injected service CA. The authfile lives in a temporary directory
-inside the step and is removed on exit. Neither tokens nor authfiles are
-written into the shared PVC, manifest or Task results. Buildah's build and
-push output are visible directly in the Tekton logs.
+The source workspace contains the generated `.ci-artifacts/app-context` and
+its `Containerfile`; the build is explicitly `linux/arm64`. The standard Task
+uses the dedicated ServiceAccount's Tekton-initialized Docker credentials
+for the internal registry. The optional `dockerconfig` workspace is omitted
+intentionally; do not copy credentials into the source PVC. `TLS_VERIFY=true`
+and `SKIP_PUSH=false` are explicit. The platform's standard credential and
+CA injection must work, including trust of the internal registry certificate.
+The setup warns if the ServiceAccount has no linked credentials, but a
+successful RBAC preflight cannot prove that the correct credentials and CA
+reach the Buildah process. If push fails, inspect the actual TaskRun and pod,
+then fix the platform credential/CA integration (or bind an appropriately
+scoped Docker config Secret using the optional workspace). Do not disable TLS
+verification. No project-local registry CA ConfigMap is mounted anymore.
 
 ### Artifact identity and AIB handoff
 
-The build image is tagged `auto-apps:run-<hash>` where the hash is derived from
-namespace and PipelineRun name. The actual registry push digest is captured
-with `buildah push --digestfile`; the `image-ref` result is
-`image-registry.openshift-image-registry.svc:5000/<buildspace>/auto-apps@sha256:...`.
+The build image is tagged `auto-apps:run-<PipelineRun UID>` in the current
+buildspace's internal registry. The standard Task returns the digest of the
+pushed image as `IMAGE_DIGEST`. The `build-images` task receives the reference
+`image-registry.openshift-image-registry.svc:5000/<buildspace>/auto-apps@sha256:...`
+constructed from that result and the same namespace/repository as the push.
 The AIB task accepts only an immutable digest from that project repository. The
 existing manifest generator writes `source`, `digest`, and
 `name: localhost/auto-apps` to both root and QM. It does not resolve `latest`
@@ -377,20 +405,27 @@ oc -n "$NS" get imagestream auto-apps
 oc -n "$NS" get istag
 # With the Buildah task pod name from the list:
 oc -n "$NS" describe pod <build-container-pod>
-oc -n "$NS" logs <build-container-pod> -c step-build-container
-oc -n openshift-pipelines get task buildah-ns -o yaml
+oc -n "$NS" logs <build-container-pod> -c step-build
+oc -n openshift-pipelines get task buildah -o yaml
+oc -n openshift-pipelines get cm resolvers-feature-flags cluster-resolver-config -o yaml
 ```
 
-If the platform's default Buildah image is different, set the `buildah-image`
-Pipeline parameter to a verified ARM64-capable image (in the Git-tracked
-PipelineRun for PaC). The default RHEL 9 Buildah image requires the cluster's
-registry.redhat.io pull access. If a separate pull secret is required, the
-administrator can link it to `auto-apps-container-builder` with `oc secrets
-link ... --for=pull` in the buildspace. The operator does not grant human users
-access to registry credentials. If the build succeeds but the AIB pull fails,
-verify the actual AIB pod ServiceAccount, registry credentials and private
-image support on the installed operator/AIB version; retain the run's image
-and digest for diagnosis.
+The Pipelines operator manages the Buildah image. The inspected Task pins its
+RHEL 9 Buildah image by digest. The image must support ARM64 and the node
+must be able to pull it from `registry.redhat.io`. If the step cannot be
+scheduled or its image cannot be pulled, inspect the pod events and its
+ServiceAccount imagePullSecrets. For internal registry push errors, check the
+standard Tekton Docker credential injection and service CA bundle. If the
+build succeeds but the AIB pull fails, verify the actual AIB pod
+ServiceAccount, registry credentials and private image support on the
+installed operator/AIB version; retain the run's image and digest for
+diagnosis.
+
+A failure before creation of the build-container pod can be a cluster
+resolver issue rather than a Buildah issue. Inspect the TaskRun conditions,
+ResolutionRequests and the operator-managed resolver configuration. The
+resolver namespace may vary by installation. Neither the builder SA nor the
+human operator needs write access to the shared Task.
 
 A previous `ContainerBuild` CR stuck without status is not automatically
 removed by this migration. It belongs to the old CAIB path and may have an
@@ -447,8 +482,9 @@ manual diagnosis see [SELINUX-PACKAGING.md](SELINUX-PACKAGING.md).
 
 ## Cluster prerequisites / first-run checks
 
-- OpenShift Pipelines and PaC, CRI-O user namespaces for Buildah, the internal
-  OpenShift OCI registry and service-ca operator, CAIB with workspace and
+- OpenShift Pipelines and PaC, the cluster resolver with access to
+  `openshift-pipelines/buildah`, an appropriate `pipelines-scc`, the internal
+  OpenShift OCI registry and platform credential/CA injection, CAIB with workspace and
   image-build support, Jumpstarter and QEMU exporter with `type=virtual,device=qemu`.
   Shipwright / Builds for Red Hat OpenShift is not required.
 - Native ARM64 build nodes with `auto.node-role/builder=true`, writable shared
@@ -483,9 +519,9 @@ manual diagnosis see [SELINUX-PACKAGING.md](SELINUX-PACKAGING.md).
   references; Bash syntax checked setup scripts and embedded Tekton scripts.
 - Python source compiled for syntax; 4 new manifest generator tests passed;
   12 existing Python deployment/configuration tests passed.
-- Direct Buildah tests exercise the shell script with a mock Buildah CLI,
-  fake kernel UID mapping and test-only credentials, and check local YAML
-  wiring and digest manifest rendering. RBAC tests exercise mock `oc` commands.
+- The standard Buildah regression tests check the resolver, Task parameter and
+  workspace wiring, removal of custom isolation overrides and immutable
+  digest manifest rendering. RBAC tests exercise mock `oc` commands.
 - No live OpenShift/Buildah/CAIB/Jumpstarter execution, ARM64 RPM build, C++ probe build
   or QEMU boot was possible in the delivery environment. The first actual
   PipelineRun is therefore the integration test for the external tooling and
