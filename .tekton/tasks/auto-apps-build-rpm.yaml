@@ -14,6 +14,7 @@ spec:
   steps:
   - name: build-rpm
     image: $(params.build-image)
+    imagePullPolicy: Always
     script: |
       #!/usr/bin/env bash
       set -euo pipefail
