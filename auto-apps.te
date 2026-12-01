@@ -16,9 +16,9 @@ require {
 
 
 #============= qm_container_ipc_t ==============
-allow qm_container_ipc_t qm_file_t:dir { add_name write };
+allow qm_container_ipc_t qm_file_t:dir { add_name remove_name write };
 allow qm_container_ipc_t qm_file_t:file { create write };
-allow qm_container_ipc_t qm_file_t:sock_file { create setattr write };
+allow qm_container_ipc_t qm_file_t:sock_file { create setattr unlink write };
 allow qm_container_ipc_t qm_t:unix_stream_socket connectto;
 
 #============= qm_t ==============
@@ -27,5 +27,6 @@ allow qm_t vsomeip_var_run_t:sock_file { open read unlink };
 
 #============= vsomeip_t ==============
 allow vsomeip_t ipc_t:unix_stream_socket connectto;
-allow vsomeip_t ipc_var_run_t:dir search;
+allow vsomeip_t ipc_var_run_t:dir { search write };
 allow vsomeip_t ipc_var_run_t:sock_file write;
+
