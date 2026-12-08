@@ -87,12 +87,27 @@ content:
       text: |
         D /run/ipc/auto-apps-controller 0700 root root -
         L /run/auto-apps-controller - - - - /run/ipc/auto-apps-controller
-    - path: /etc/containers/systemd/qm.container.d/vsomeip-qm.conf
+    - path: /etc/qmc.conf.d/50-volumes.conf
       text: |
-        [Container]
-        Volume=/run/ipc/:/run/ipc/
-        Volume=/run/vsomeip/:/run/vsomeip/
-        Volume=/run/dlt/:/run/dlt/
+        {
+          "mounts": [
+            {
+              "source": "/run/ipc",
+              "destination": "/run/ipc",
+              "options": ["rbind", "rw"]
+            },
+            {
+              "source": "/run/vsomeip",
+              "destination": "/run/vsomeip",
+              "options": ["rbind", "rw"]
+            },
+            {
+              "source": "/run/dlt",
+              "destination": "/run/dlt",
+              "options": ["rbind", "rw"]
+            }
+          ]
+        }
     - path: /usr/lib/systemd/system/dlt.service
       text: |
         [Unit]
