@@ -33,7 +33,8 @@ spec:
       umask 077
       CONFIG="$HOME/client.yaml"
       # Keep the client-creation contract from the example. Client is run-specific.
-      # The service account needs the Jumpstarter access role provisioned by buildspace.sh.
+      # The pipeline SA needs cross-namespace client/credential access.
+      # An administrator provisions it with scripts/grant-jumpstarter-access.sh.
       jmp admin create client "$CLIENT_NAME" --insecure-tls --unsafe --nointeractive \
           -n "$JMP_NAMESPACE" --oidc-username "keycloak:${SENDER}-${RUN_NAME}" --out "$CONFIG"
       test -s "$CONFIG"

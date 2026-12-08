@@ -93,6 +93,11 @@ OpenShift `User` object. Grant access only to trusted repository operators:
 oc whoami
 oc whoami --show-server
 scripts/grant-buildspace-access.sh alice@example.org
+# If Jumpstarter runtime access is missing, the bootstrap stops after the
+# local grants. Review the shared-namespace trust boundary below, then:
+scripts/grant-jumpstarter-access.sh
+scripts/grant-jumpstarter-access.sh --check
+scripts/grant-buildspace-access.sh alice@example.org
 # Optional: allow this operator to delete PipelineRuns in this buildspace.
 scripts/grant-buildspace-access.sh alice@example.org --allow-cleanup
 ```
@@ -101,8 +106,11 @@ The script creates or reconciles the repository's buildspace namespace, waits
 for the Pipelines operator's `pipeline` ServiceAccount, installs namespaced
 Role/RoleBindings, creates the endpoint ConfigMaps, precreates the webhook
 Secret without credentials (only if absent), and reconciles the PaC Repository.
-It also invokes `grant-container-build-access.sh` to provision the dedicated
-Buildah identity and registry permissions described below.
+It verifies the Jumpstarter runtime access through `grant-jumpstarter-access.sh --check`,
+and then invokes `grant-container-build-access.sh` to provision the dedicated
+Buildah identity and registry permissions described below. If the Jumpstarter
+check fails, the local configuration is retained; explicitly provision the
+shared-namespace grant and rerun the bootstrap.
 It preserves existing webhook credentials. Existing namespaces must have the
 `app.kubernetes.io/part-of=auto-apps` label and must not belong to another
 repository. Inspect an unrelated or differently labelled namespace before
@@ -134,7 +142,15 @@ scripts/trigger-pipeline.sh main
 ```
 
 `check-buildspace-access.sh` is a read-only preflight (add `--cleanup` to
-check the optional deletion permission). `buildspace.sh` verifies the active
+check the optional deletion permission). It also verifies that the buildspace
+appears in the actual OpenShift Project API list and that project details can
+be read, using the current user's identity. This is separate from permission
+checks for known namespaced resources. A signed PaC webhook may work even when
+the project is missing from the console's project selector. If visibility is
+missing, the administrator should rerun `grant-buildspace-access.sh <user>`;
+allow the project authorization cache to refresh, then rerun the preflight
+and reload the console. Do not grant cluster-wide namespace list/get rights
+or an admin/edit role to repair project visibility. `buildspace.sh` verifies the active
 OpenShift login, exact named-resource permissions and configuration before
 requesting a PAT. Authentication errors advise `oc login`; authorization errors
 show the specific missing verb/resource/namespace and the administrator
@@ -171,6 +187,8 @@ provided to authenticated OpenShift users. These are not added by this script.
 
 | Resource (API group) | Names | Verbs | Purpose |
 | --- | --- | --- | --- |
+| namespaces (core) | this buildspace only | get | OpenShift Project API's namespaced authorization review |
+| projects (project.openshift.io) | this buildspace only | get | Read OpenShift project metadata |
 | configmaps (core) | auto-apps-buildspace | get | Read repository and PaC endpoint |
 | repositories (pipelinesascode.tekton.dev) | `<namespace>-pac` | get | Verify the repository binding |
 | secrets (core) | github-webhook-config | get, patch | Read/replace provider PAT and preserve webhook signing secret; manual trigger |
@@ -178,6 +196,14 @@ provided to authenticated OpenShift users. These are not added by this script.
 | pods (core) | all in this namespace | get, list, watch | Locate task pods |
 | pods/log (core subresource) | all in this namespace | get | Inspect task logs |
 | pipelineruns (tekton.dev) | all in this namespace | delete (optional) | Remove runs via cleanup script |
+
+The metadata rules are deliberately part of the existing namespaced operator
+Role, not a ClusterRoleBinding. OpenShift evaluates project membership using
+`get namespaces` with the project's namespace context. That is not equivalent
+to granting ordinary cluster-scoped `oc get namespaces` access. The normal
+OpenShift authenticated-user permissions provide the filtered project list;
+the actual project list is the verification contract. No blanket `view` role
+is added; further console panels may require separate, justified permissions.
 
 No namespace creation, Role/RoleBinding management, pod creation/exec,
 PipelineRun creation, arbitrary Secret read/create, cluster-wide rights, or
@@ -229,12 +255,11 @@ cannot be limited by RBAC name prefixes. The ServiceAccount is therefore
 trusted with the namespace's secrets and should run only approved CI code.
 A RoleBinding referencing a ClusterRole is still namespaced; it does not
 confer privileges in the shared builder or Jumpstarter namespace. After
-creating the human grant the bootstrap checks the actual ServiceAccount's
-`create/get/delete` on local Secrets and `clients.jumpstarter.dev` in
-`auto-jumpstarter`, using impersonation. Missing rights are reported; the
-script exits nonzero and tells the administrator that the user grant has
-already been installed but runtime access is not verified. Do not rerun with
-a broader human role to work around this error.
+creating the human grant the bootstrap calls the read-only Jumpstarter runtime
+check described below. It checks the actual ServiceAccount using impersonation.
+Missing rights are reported; the bootstrap exits nonzero and tells the
+administrator that the user grant is already installed. Do not rerun with a
+broader human role to work around this error.
 
 The exact rules of the two platform ClusterRoles and the CAIB API authorization
 mechanism are external to this repository. Inspect them on the installed
@@ -254,6 +279,64 @@ rights to other shared namespaces. The direct Kubernetes access checks are not
 a complete test of provider authentication or authorization; the first real
 PipelineRun remains necessary. The actual external-role rules and provider
 versions were not available in the delivery environment.
+
+### 4a. Jumpstarter runtime provisioning (explicit administrator opt-in)
+
+The `setup-jmp` task runs `jmp admin create client ... --out <file>` as
+`system:serviceaccount:<buildspace>:pipeline`. It creates a Client CR in
+`auto-jumpstarter`, reads it until its credentials are available, retrieves the
+referenced Secret and reads the CA certificate ConfigMap (current upstream
+Jumpstarter implementation). The final task deletes the Client. The local
+`jumpstarter-access-role` binding in the buildspace does not authorize these
+operations in `auto-jumpstarter`.
+
+For an existing buildspace, no webhook reconfiguration is needed. With an
+administrator context, run from the project root:
+
+```sh
+scripts/grant-jumpstarter-access.sh --check
+# If denied, review the following trust boundary before granting access:
+scripts/grant-jumpstarter-access.sh
+scripts/grant-jumpstarter-access.sh --check
+scripts/grant-container-build-access.sh --check
+scripts/grant-release-access.sh --check
+```
+
+The grant script checks the buildspace label, PaC URL, pipeline ServiceAccount
+and configured Jumpstarter namespace. It creates a per-buildspace Role and
+RoleBinding in `auto-jumpstarter` only. It never grants rights to a human user,
+installs a ClusterRoleBinding, or binds the broad platform Jumpstarter role
+in the shared namespace. The exact additional permissions are:
+
+| Resource in `auto-jumpstarter` | Verbs |
+| --- | --- |
+| clients.jumpstarter.dev | create, get, delete |
+| secrets | get |
+| configmaps/jumpstarter-service-ca-cert | get |
+
+The read-only `--check` also verifies create/get/delete of Secrets in the
+buildspace. It does not read or print credential Secret contents. It does not
+validate the CAIB API or Jumpstarter gRPC lease policy.
+
+**Shared namespace trust boundary:** ordinary Kubernetes RBAC cannot limit
+these dynamic Client and credential Secret names by prefix or ownership. This
+Role therefore permits getting any named Secret and creating/getting/deleting
+any Client in `auto-jumpstarter`. This may expose other clients' or platform
+credentials; the existing CLI workflow is only appropriate for explicitly
+trusted CI identities in an isolated demo environment. Review PaC admission
+and trusted-author/PR policies before applying the grant. For untrusted or
+multi-tenant workloads, use a dedicated Jumpstarter namespace (requires an
+explicit pipeline/endpoint migration) or a trusted service that mediates
+client provisioning and returns only the run's credentials. Do not apply
+this grant in such an environment without that isolation. The script prints
+commands to revoke only its own Role and RoleBinding. Existing external
+bindings are not removed.
+
+The delegated user runs `check-buildspace-access.sh` with their own context;
+that script verifies only the human operator. All three administrative
+`--check` commands require an administrator or equivalent privileges,
+including ServiceAccount/group impersonation. A namespace-read denial for
+an ordinary user is expected and is not grounds for elevating that user.
 
 ### 5. Migration from the original setup
 

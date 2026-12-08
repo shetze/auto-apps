@@ -32,6 +32,13 @@ if namespace: args=args[2:]
 if args[:3]==['get','namespace','auto-apps-release']:
     if os.environ.get('RELEASE_MISSING'): sys.exit(0)
     print(json.dumps({'metadata':{'labels':{'app.kubernetes.io/part-of':'auto-apps'},'annotations':{'auto-apps.dev/buildspace':os.environ.get('RELEASE_OWNER','buildspace-example-auto-apps'),'auto-apps.dev/repository':'example/auto-apps'}}})); sys.exit(0)
+if args[:2]==['get','projects.project.openshift.io']:
+    if os.environ.get('DENY_PROJECT_LIST'): print('Forbidden',file=sys.stderr); sys.exit(1)
+    names=['other-project'] if os.environ.get('HIDE_PROJECT') else ['other-project','buildspace-example-auto-apps']
+    print(json.dumps({'items':[{'metadata':{'name':name}} for name in names]})); sys.exit(0)
+if args[:2]==['get','projects.project.openshift.io/buildspace-example-auto-apps']:
+    if os.environ.get('DENY_PROJECT_GET'): print('Forbidden',file=sys.stderr); sys.exit(1)
+    print('project.project.openshift.io/buildspace-example-auto-apps'); sys.exit(0)
 if args[:2]==['get','namespace']:
     print(json.dumps({'metadata':{'labels':{'app.kubernetes.io/part-of':os.environ.get('NS_LABEL','auto-apps')}}})); sys.exit(0)
 if args[:2]==['get','clusterrole']: print('clusterrole/'+args[2]); sys.exit(0)
@@ -48,6 +55,7 @@ if args[:3]==['get','imagestream','auto-apps'] and namespace=='auto-apps-release
     print(json.dumps({'metadata':{'annotations':{'auto-apps.dev/buildspace':os.environ.get('RELEASE_STREAM_OWNER','buildspace-example-auto-apps')}}})); sys.exit(0)
 if args[:2]==['get','imagestream']: print('imagestream/'+args[2]); sys.exit(0)
 if args[:3]==['get','configmap','builder-devspaces-config']: print('automotive-dev-operator-system'); sys.exit(0)
+if args[:3]==['get','configmap','jumpstarter-devspaces-config']: print(os.environ.get('JMP_CONFIG_NAMESPACE','auto-jumpstarter')); sys.exit(0)
 if args[:3]==['get','task','buildah']:
     if os.environ.get('NO_BUILD_TASK'): sys.exit(1)
     task={'apiVersion':'tekton.dev/v1','spec':{
@@ -152,8 +160,28 @@ class AccessTests(unittest.TestCase):
         result,calls=self.run_script('check-buildspace-access.sh',NO_CONSOLE='1')
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn('access verified',result.stdout)
+        self.assertIn('Runtime identities are NOT checked here',result.stdout)
+        self.assertIn('grant-jumpstarter-access.sh --check',result.stdout)
+        self.assertFalse(any(any(a.startswith('--as=') for a in c) for c in calls))
         self.assertFalse(any('--show-console' in c or c[0]=='payload' for c in calls))
         self.assertTrue(any('--subresource=log' in c for c in calls))
+        self.assertIn(['oc','get','projects.project.openshift.io','-o','json'],calls)
+        self.assertIn(['oc','get','projects.project.openshift.io/'+NS,'-o','name'],calls)
+
+    def test_preflight_requires_actual_project_visibility(self):
+        for options in ({'HIDE_PROJECT':'1'}, {'DENY_PROJECT_LIST':'1'}, {'DENY_PROJECT_GET':'1'}):
+            with self.subTest(options=options):
+                result,calls=self.run_script('check-buildspace-access.sh',**options)
+                self.assertNotEqual(result.returncode,0)
+                self.assertIn('OpenShift Project API' if 'DENY_PROJECT_GET' not in options else 'project details are inaccessible',result.stderr)
+                self.assertNotIn('access verified',result.stdout)
+                self.assertFalse(any(c[0]=='payload' for c in calls))
+                self.assertFalse(any(any(a.startswith('--as=') for a in c) for c in calls))
+
+    def test_webhook_setup_does_not_depend_on_project_listing(self):
+        result,calls=self.run_script('buildspace.sh',GITHUB_PAT='FAKE-TEST-PAT',HIDE_PROJECT='1')
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertFalse(any('projects.project.openshift.io' in c for c in calls))
 
     def test_setup_only_patches_existing_secret(self):
         result,calls=self.run_script('buildspace.sh',GITHUB_PAT='FAKE-TEST-PAT',NO_CONSOLE='1')
@@ -187,6 +215,10 @@ class AccessTests(unittest.TestCase):
         secret=next(r for r in role['rules'] if r['resources']==['secrets'])
         self.assertEqual(secret['resourceNames'],['github-webhook-config'])
         self.assertEqual(set(secret['verbs']),{'get','patch'})
+        for resource,group in [('namespaces',''),('projects','project.openshift.io')]:
+            rules=[r for r in role['rules'] if resource in r['resources']]
+            self.assertEqual(rules,[{'apiGroups':[group],'resources':[resource],'resourceNames':[NS],'verbs':['get']}])
+        self.assertFalse(any(o.get('kind')=='ClusterRole' for o in objects))
         self.assertTrue(any('clients.jumpstarter.dev' in c and '--as=system:serviceaccount:'+NS+':pipeline' in c for c in calls))
         self.assertFalse(any('create' in c and 'secret' in c for c in calls if c[0]=='oc' and c[:3]!=['oc','auth','can-i']))
 
@@ -194,6 +226,7 @@ class AccessTests(unittest.TestCase):
         result,calls=self.run_script('grant-buildspace-access.sh','bob',DENY_CLIENT='1',NO_SECRET='1')
         self.assertNotEqual(result.returncode,0)
         self.assertIn('Human-user grant installed',result.stderr)
+        self.assertIn('grant-jumpstarter-access.sh',result.stderr)
         self.assertTrue(any(c[0]=='oc' and 'create' in c and 'secret' in c for c in calls))
         human=[json.loads(c[1]) for c in calls if c[0]=='payload' and c[1].lstrip().startswith('{') and json.loads(c[1]).get('kind')=='RoleBinding']
         self.assertEqual(len(human),1)
@@ -204,6 +237,57 @@ class AccessTests(unittest.TestCase):
         self.assertNotEqual(result.returncode,0)
         self.assertIn('Refusing to use existing namespace',result.stderr)
         self.assertFalse(any(c[0]=='payload' for c in calls))
+
+    def test_jumpstarter_grant_scoped_to_pipeline_and_required_resources(self):
+        import yaml
+        result,calls=self.run_script('grant-jumpstarter-access.sh')
+        self.assertEqual(result.returncode,0,result.stderr)
+        objects=[o for c in calls if c[0]=='payload' for o in yaml.safe_load_all(c[1]) if o]
+        self.assertEqual(len(objects),2)
+        role,binding=objects
+        self.assertEqual(role['kind'],'Role')
+        self.assertEqual(binding['kind'],'RoleBinding')
+        self.assertTrue(all(o['metadata']['namespace']=='auto-jumpstarter' for o in objects))
+        self.assertEqual(role['rules'],[
+            {'apiGroups':['jumpstarter.dev'],'resources':['clients'],'verbs':['create','get','delete']},
+            {'apiGroups':[''],'resources':['secrets'],'verbs':['get']},
+            {'apiGroups':[''],'resources':['configmaps'],'resourceNames':['jumpstarter-service-ca-cert'],'verbs':['get']},
+        ])
+        self.assertEqual(binding['roleRef']['name'],role['metadata']['name'])
+        self.assertEqual(binding['roleRef']['kind'],'Role')
+        self.assertEqual(binding['subjects'],[{'kind':'ServiceAccount','name':'pipeline','namespace':NS}])
+        self.assertIn('ALL Secrets',result.stderr)
+        for verb,resource,namespace in (
+            ('create','clients.jumpstarter.dev','auto-jumpstarter'),
+            ('get','clients.jumpstarter.dev','auto-jumpstarter'),
+            ('delete','clients.jumpstarter.dev','auto-jumpstarter'),
+            ('get','secrets','auto-jumpstarter'),
+            ('get','configmaps/jumpstarter-service-ca-cert','auto-jumpstarter'),
+            ('create','secrets',NS),('get','secrets',NS),('delete','secrets',NS),
+        ):
+            self.assertTrue(any(c[:7]==['oc','auth','can-i',verb,resource,'-n',namespace]
+                and '--as=system:serviceaccount:'+NS+':pipeline' in c for c in calls), (verb,resource,namespace))
+
+    def test_jumpstarter_check_is_read_only_and_detects_missing_runtime_rights(self):
+        result,calls=self.run_script('grant-jumpstarter-access.sh','--check')
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertFalse(any(c[0]=='payload' for c in calls))
+        for denied in ('create clients.jumpstarter.dev -n auto-jumpstarter',
+                       'get secrets -n auto-jumpstarter',
+                       'get configmaps/jumpstarter-service-ca-cert -n auto-jumpstarter'):
+            with self.subTest(denied=denied):
+                result,calls=self.run_script('grant-jumpstarter-access.sh','--check',DENY=denied)
+                self.assertNotEqual(result.returncode,0)
+                self.assertIn('Jumpstarter runtime authorization not verified',result.stderr)
+                self.assertFalse(any(c[0]=='payload' for c in calls))
+
+    def test_jumpstarter_refuses_unrelated_buildspace_or_namespace_mismatch(self):
+        for env in ({'NS_LABEL':'foreign'},{'JMP_CONFIG_NAMESPACE':'other'},
+                    {'JUMPSTARTER_NAMESPACE':'other'}):
+            with self.subTest(env=env):
+                result,calls=self.run_script('grant-jumpstarter-access.sh',**env)
+                self.assertNotEqual(result.returncode,0)
+                self.assertFalse(any(c[0]=='payload' for c in calls))
 
     def test_container_build_migration_is_scoped(self):
         result,calls=self.run_script('grant-container-build-access.sh')

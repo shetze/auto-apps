@@ -134,6 +134,17 @@ metadata:
   name: auto-apps-buildspace-operator
   namespace: $NAMESPACE
 rules:
+# OpenShift project discovery evaluates a namespaced synthetic GET of the
+# Namespace object. Keep both project metadata rules local to this Role.
+# Neither rule grants cluster-scoped namespace listing or administration.
+- apiGroups: [""]
+  resources: ["namespaces"]
+  resourceNames: ["$NAMESPACE"]
+  verbs: ["get"]
+- apiGroups: ["project.openshift.io"]
+  resources: ["projects"]
+  resourceNames: ["$NAMESPACE"]
+  verbs: ["get"]
 - apiGroups: [""]
   resources: ["configmaps"]
   resourceNames: ["auto-apps-buildspace"]
@@ -182,19 +193,11 @@ else
     echo 'Cleanup deletion not granted by this invocation (existing bindings are unchanged).'
 fi
 printf 'User grant installed: %s\nRevoke with: oc -n %q delete rolebinding %q %q --ignore-not-found\n' "$operator_binding" "$NAMESPACE" "$operator_binding" "$cleanup_binding"
-# Verify the explicit Kubernetes operations of the existing tasks using the
-# pipeline identity (including its usual authenticated groups). The CAIB API,
-# Jumpstarter token issuance, SCCs and other operator behavior are installation
-# specific; do not invent broader grants in shared namespaces to pass a check.
-sa="system:serviceaccount:$NAMESPACE:pipeline"
-impersonate=(--as="$sa" --as-group=system:serviceaccounts --as-group="system:serviceaccounts:$NAMESPACE" --as-group=system:authenticated)
-failed=0
-for verb in create get delete; do
-    require_access "$verb" secrets -n "$NAMESPACE" "${impersonate[@]}" || failed=1
-    require_access "$verb" clients.jumpstarter.dev -n "$JUMPSTARTER_NAMESPACE" "${impersonate[@]}" || failed=1
-done
-if (( failed )); then
-    fail "Human-user grant installed, but pipeline service-account authorization could not be verified. Check the reported permissions and impersonation rights. The platform administrator must authorize the actual Jumpstarter/CAIB service access; no shared-namespace or cluster-wide grants were added automatically."
+# Shared-namespace Jumpstarter access is an explicit administrative opt-in:
+# client configuration retrieval requires reading dynamically named credentials.
+# Verify the full lifecycle, without granting that shared Secret access here.
+if ! "$(dirname "${BASH_SOURCE[0]}")/grant-jumpstarter-access.sh" --check; then
+    fail 'Human-user grant installed, but Jumpstarter runtime access is not verified. An administrator must review and run scripts/grant-jumpstarter-access.sh, then rerun this bootstrap. Do not grant the human user broader rights.'
     exit 1
 fi
 # Provision the dedicated Buildah identity and registry access. This migration
