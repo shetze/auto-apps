@@ -64,6 +64,113 @@ verify_selinux_module() (
     echo 'CI: stored policy matches the exact RPM module'
 )
 
+# The migration guard is read-only and intentionally does not remove files:
+# a legacy drop-in can also originate from the image builder/vendor packages.
+verify_qm_launcher() (
+    shopt -s nullglob dotglob
+    local root=${1:-} base path
+    local failed=0
+    for base in /etc /run /usr/lib /usr/share; do
+        for path in "$root$base/containers/systemd/qm.container" \
+                    "$root$base/containers/systemd/qm.container.d/"*.conf; do
+            if [[ -f $path || -L $path ]]; then
+                echo "CI: legacy outer QM configuration requires migration: $path" >&2
+                failed=1
+            fi
+        done
+    done
+    if (( failed )); then
+        echo 'CI: use a qmc-compatible QM package AND image builder; do not delete generated policy blindly' >&2
+        return 1
+    fi
+    command -v qmc >/dev/null || { echo 'CI: qmc not installed' >&2; return 1; }
+)
+
+verify_qm_mounts() {
+    # Inspect the OCI bundle used at the most recent launch, not merely the
+    # current on-disk drop-in. Vendor mounts unrelated to IPC are allowed.
+    timeout 15 qmc inspect --oci --field /mounts | python3 -c '
+import json, sys
+from pathlib import PurePosixPath
+mounts = json.load(sys.stdin)
+for path in ("/run/ipc", "/run/vsomeip", "/run/dlt"):
+    matches = [m for m in mounts if m.get("destination") == path]
+    if len(matches) != 1:
+        sys.exit(f"CI: expected exactly one active QM mount for {path}")
+    m = matches[0]
+    opts = m.get("options", [])
+    if (m.get("source") != path or m.get("type") != "bind"
+            or "rbind" not in opts or "rw" not in opts or "ro" in opts):
+        sys.exit(f"CI: incorrect active QM mount: {m}")
+for m in mounts:
+    if m.get("type") != "bind":
+        continue
+    for key in ("source", "destination"):
+        parts = PurePosixPath(m.get(key, "")).parts
+        if {"auto-apps-qm-agent", "auto-apps-controller"}.intersection(parts):
+            sys.exit(f"CI: unexpected explicit private resource-socket mount: {m}")
+        if m.get(key, "").rstrip("/") in ("", "/run"):
+            sys.exit(f"CI: unexpected broad host bind mount: {m}")
+print("CI: launched QM OCI IPC mounts verified")
+'
+}
+
+verify_qm_memory_limit() {
+    # Percent-based systemd limits are converted to bytes and page-rounded.
+    # Allow at most one percentage point of total RAM for rounding/accounting.
+    local bytes=$1 total_kib=$2
+    python3 - "$bytes" "$total_kib" <<'PYMEM'
+import sys
+try:
+    limit, total_kib = map(int, sys.argv[1:])
+except ValueError:
+    sys.exit("CI: QM MemoryMax must be a finite byte limit")
+total = total_kib * 1024
+if total <= 0 or not 39 * total <= 100 * limit <= 41 * total:
+    sys.exit(f"CI: expected QM MemoryMax=40% of RAM, got {limit} of {total} bytes")
+print(f"CI: QM MemoryMax {limit} bytes ({100 * limit / total:.2f}% of host RAM)")
+PYMEM
+}
+
+verify_qm_resources() {
+    local limit weight total_kib group actual
+    systemctl show qm.service -p Slice -p ControlGroup -p CPUWeight -p MemoryMax -p AllowedCPUs || return 1
+    limit=$(systemctl show qm.service -p MemoryMax --value) || return 1
+    weight=$(systemctl show qm.service -p CPUWeight --value) || return 1
+    group=$(systemctl show qm.service -p ControlGroup --value) || return 1
+    total_kib=$(awk '$1 == "MemTotal:" {print $2}' /proc/meminfo) || return 1
+    verify_qm_memory_limit "$limit" "$total_kib" || return 1
+    if [[ $weight != idle && $weight != 0 ]]; then
+        echo "CI: expected QM CPUWeight=idle, got $weight" >&2
+        return 1
+    fi
+    if [[ $group != /* || $group == / || $group == *..* ]]; then
+        echo "CI: invalid QM ControlGroup: $group" >&2
+        return 1
+    fi
+    actual=$(cat "/sys/fs/cgroup$group/memory.max") || return 1
+    verify_qm_memory_limit "$actual" "$total_kib" || return 1
+    # An additional finite OCI payload limit would silently constrain the
+    # controller's MemoryMax tuning even when the service limit is raised.
+    timeout 15 qmc inspect --oci --field /linux/resources | python3 -c '
+import json, sys
+memory = json.load(sys.stdin).get("memory", {}) or {}
+limit = memory.get("limit")
+if limit not in (None, -1):
+    sys.exit(f"CI: unexpected independent QM payload memory limit: {limit}")
+'
+}
+
+verify_shared_qm_socket() {
+    local path=$1 host_inode qm_inode
+    [[ -S $path ]] || { echo "CI: host socket missing: $path" >&2; return 1; }
+    timeout 15 qmc exec test -S "$path" || { echo "CI: QM shared socket missing: $path" >&2; return 1; }
+    host_inode=$(stat -Lc '%d:%i' "$path") || return 1
+    qm_inode=$(timeout 15 qmc exec stat -Lc '%d:%i' "$path") || return 1
+    [[ $host_inode == "$qm_inode" ]] || { echo "CI: QM socket is not the host socket: $path ($host_inode != $qm_inode)" >&2; return 1; }
+    echo "CI: shared host/QM socket verified: $path ($host_inode)"
+}
+
 # When sourced by tests, define functions only.
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
     return 0
@@ -72,7 +179,7 @@ fi
 expected_revision=${1:?expected Git SHA required}
 metadata=/etc/auto-apps-ci-build.json
 [[ $EUID == 0 ]]
-trap 'rc=$?; if (( rc )); then echo "CI: target diagnostics (exit $rc)"; getenforce || :; semodule -s automotive -lfull | grep -E "auto-apps|vsomeip" || :; systemctl --no-pager --failed || :; journalctl -b --no-pager -n 50 -u controller.service -u auto-apps-controller-host-agent.service -u routingmanagerd.service || :; timeout 15 podman exec qm journalctl -b --no-pager -n 50 -u controller-qm-agent.service -u auto-apps-qm-resource-agent.service -u multimedia.service || :; ausearch -m AVC,USER_AVC -ts boot -i | tail -80 || :; fi; exit "$rc"' EXIT
+trap 'rc=$?; if (( rc )); then echo "CI: target diagnostics (exit $rc)"; getenforce || :; semodule -s automotive -lfull | grep -E "auto-apps|vsomeip" || :; systemctl --no-pager --failed || :; journalctl -b --no-pager -n 50 -u qm.service -u controller.service -u auto-apps-controller-host-agent.service -u routingmanagerd.service || :; timeout 15 qmc exec journalctl -b --no-pager -n 50 -u controller-qm-agent.service -u auto-apps-qm-resource-agent.service -u multimedia.service || :; ausearch -m AVC,USER_AVC -ts boot -i | tail -80 || :; fi; exit "$rc"' EXIT
 read_meta() {
     python3 - "$metadata" "$@" <<'PY'
 import json, sys
@@ -113,6 +220,8 @@ for name in auto-apps auto-apps-selinux; do
     [[ $(rpm -q --qf '%{SOURCERPM}\n' "$name") == "$source_rpm" ]]
 done
 verify_selinux_module
+rpm -q qm
+verify_qm_launcher
 check_allow() {
     local result
     result=$(sesearch -A -s "$1" -t "$2" -c "$3" -p "$4" /sys/fs/selinux/policy)
@@ -135,14 +244,18 @@ wait_active() {
 }
 # systemctl is-active with multiple units succeeds when ANY is active; explicitly
 # require each unit independently below.
-for unit in qm.service routingmanagerd.service engine.service sensors.service controller.service auto-apps-controller-host-agent.service auto-apps-controller-host-agent.socket; do
+for unit in qm.service routingmanagerd.socket dlt.socket routingmanagerd.service engine.service sensors.service controller.service auto-apps-controller-host-agent.service auto-apps-controller-host-agent.socket; do
     wait_active systemctl is-active --quiet "$unit"
 done
+verify_qm_mounts
+verify_qm_resources
+verify_shared_qm_socket /run/vsomeip/vsomeip-0
+verify_shared_qm_socket /run/dlt/dlt.socket
 for unit in multimedia.service routingmanagerd.service controller-qm-agent.service auto-apps-qm-resource-agent.service auto-apps-qm-resource-agent.socket; do
-    wait_active timeout 15 podman exec qm systemctl is-active --quiet "$unit"
+    wait_active timeout 15 qmc exec systemctl is-active --quiet "$unit"
 done
-[[ $(podman exec qm rpm -q --qf "$qf" auto-apps) == "$app" ]]
-check_hash /usr/bin/controller-host-agent podman exec qm
+[[ $(qmc exec rpm -q --qf "$qf" auto-apps) == "$app" ]]
+check_hash /usr/bin/controller-host-agent qmc exec
 for binding in 'engine engine-service' 'sensors sensors-service' 'controller controller-service'; do
     read -r name binary <<<"$binding"
     [[ $(podman exec "systemd-$name" rpm -q --qf "$qf" auto-apps) == "$app" ]]
@@ -151,19 +264,22 @@ for binding in 'engine engine-service' 'sensors sensors-service' 'controller con
 done
 for binding in 'multimedia multimedia-service' 'controller-qm-agent controller-qm-agent'; do
     read -r name binary <<<"$binding"
-    [[ $(podman exec qm podman exec "systemd-$name" rpm -q --qf "$qf" auto-apps) == "$app" ]]
-    check_hash "/usr/bin/$binary" podman exec qm podman exec "systemd-$name"
-    check_hash /usr/share/auto-apps/vsomeip-ipc.json podman exec qm podman exec "systemd-$name"
+    [[ $(qmc exec podman exec "systemd-$name" rpm -q --qf "$qf" auto-apps) == "$app" ]]
+    check_hash "/usr/bin/$binary" qmc exec podman exec "systemd-$name"
+    check_hash /usr/share/auto-apps/vsomeip-ipc.json qmc exec podman exec "systemd-$name"
 done
 root_socket=/run/ipc/auto-apps-controller/host.sock
 qm_socket=/run/auto-apps-qm-agent/qm.sock
 [[ -S $root_socket && $(stat -c %a "$root_socket") == 600 ]]
-podman exec qm test -S "$qm_socket"
-[[ $(podman exec qm stat -c %a "$qm_socket") == 600 ]]
+qmc exec test -S "$qm_socket"
+# The private QM resource-agent socket must not be present on the host. This
+# does not assert that the Root resource socket under /run/ipc is invisible.
+[[ ! -e $qm_socket && ! -L $qm_socket ]]
+[[ $(qmc exec stat -c %a "$qm_socket") == 600 ]]
 systemctl show auto-apps-controller-host-agent.socket -p Listen -p ActiveState -p SocketMode
-podman exec qm systemctl show auto-apps-qm-resource-agent.socket -p Listen -p ActiveState -p SocketMode
+qmc exec systemctl show auto-apps-qm-resource-agent.socket -p Listen -p ActiveState -p SocketMode
 ss -xln | grep -F "$root_socket" | grep -E '^u_seq[[:space:]]'
-podman exec qm ss -xln | grep -F "$qm_socket" | grep -E '^u_seq[[:space:]]'
+qmc exec ss -xln | grep -F "$qm_socket" | grep -E '^u_seq[[:space:]]'
 # Run the read-only protocol client in an ipc_t container, not privileged and
 # without mounting the host D-Bus or private resource sockets.
 timeout 180 podman run --rm --pull=never --network none \

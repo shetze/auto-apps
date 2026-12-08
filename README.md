@@ -4,6 +4,37 @@ This directory contains a set of applications that demonstrate how
 typical automotive applications use SOME/IP to talk to each
 other. These apps work both natively and in a container.
 
+## QM runtime (AutoSD 10)
+
+The image now requires the qmc/crun-based QM implementation. The outer QM
+container is started by `qm.service`, not by Podman/Quadlet. The AIB manifest
+installs shared IPC mounts under `/etc/qmc.conf.d/50-volumes.conf` and service
+ordering/resource limits under `/etc/systemd/system/qm.service.d/`.
+The inner application containers still use Podman/Quadlet.
+
+Use a matching qmc-capable Automotive Image Builder (AIB/CAIB) and QM RPM.
+If `qm.service` reports legacy `qm.container` or `qm.container.d/*.conf`
+configuration, inspect the reported files and migrate their source (including
+AIB-generated or vendor configuration). Do not simply remove generated
+isolation settings from a running system. Old QM releases are not supported
+by this manifest.
+
+From the Root partition:
+
+```sh
+rpm -q qm
+systemctl status qm.service
+journalctl -b -u qm.service --no-pager
+qmc inspect
+qmc exec -t bash
+```
+
+The controller's 40% initial memory ceiling and idle CPU weight apply to the
+whole `qm.service`, including nested workloads, not a separate OCI payload
+limit. See [CONTROLLER.md](CONTROLLER.md) for the changed cgroup hierarchy.
+See the upstream [QM configuration reference](https://github.com/containers/qm/blob/main/docs/docs/configuration.md)
+for the container/service settings split.
+
 ## Controller / resource tuning (AutoSD 10)
 
 The Root Controller runs inside an **`ipc_t`** container, with a separate
@@ -16,12 +47,15 @@ services use the established shared UDS route. The global
 
 Press `C` in `multimedia-client` for the password-protected Controller monitor
 and `T` to authenticate again and unlock tuning. Configure the local PIN/password
-once in the running Multimedia container (or natively with the same client):
+once in the running Multimedia container (or natively with the same client).
+From Root, use `qmc exec` to enter QM and then the inner Podman container:
 
 ```sh
-podman exec -ti systemd-multimedia multimedia-client --set-controller-password
-podman exec -ti systemd-multimedia multimedia-client
+qmc exec -t podman exec -it systemd-multimedia multimedia-client --set-controller-password
+qmc exec -t podman exec -it systemd-multimedia multimedia-client
 ```
+
+When already inside QM, run the inner `podman exec -it ...` command directly.
 
 No default PIN is shipped. `C` and `T` require separate confirmations; individual
 edits do not. Closing the view or locking tuning revokes its local grant.

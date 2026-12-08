@@ -4,7 +4,8 @@
 This also prevents the legacy erroneous controller.socket and
 Root auto-apps-controller-host-agent.socket pair from racing on wrong inodes.
 """
-from pathlib import Path
+import json
+from pathlib import Path, PurePosixPath
 import unittest
 
 try:
@@ -72,10 +73,18 @@ class SocketDeploymentTests(unittest.TestCase):
         self.assertIn('Requires=routingmanagerd.service auto-apps-qm-resource-agent.service',
                       qm_controller)
         root_tmpfiles = self.root['/usr/lib/tmpfiles.d/auto-apps-controller.conf']
-        root_mounts = self.root['/etc/containers/systemd/qm.container.d/vsomeip-qm.conf']
+        root_mounts = json.loads(self.root['/etc/qmc.conf.d/50-volumes.conf'])['mounts']
         self.assertNotIn('auto-apps-qm-agent', root_tmpfiles)
-        self.assertNotIn('auto-apps-qm-agent', root_mounts)
-        self.assertNotIn('auto-apps-controller/', root_mounts)
+        # No explicit private resource-socket mount in either direction. The
+        # broad shared /run/ipc mount still exposes the Root socket's pathname;
+        # access to that socket is governed by DAC/SELinux, not invisibility.
+        for mount in root_mounts:
+            for key in ('source', 'destination'):
+                with self.subTest(mount=mount, key=key):
+                    parts = PurePosixPath(mount[key]).parts
+                    self.assertNotIn('auto-apps-qm-agent', parts)
+                    self.assertNotIn('auto-apps-controller', parts)
+                    self.assertNotIn(mount[key].rstrip('/'), ('', '/run'))
         self.assertNotIn('/usr/lib/systemd/system/auto-apps-qm-resource-agent.socket', self.root)
 
     def test_helper_accepts_only_inherited_socket_and_does_not_unlink(self):

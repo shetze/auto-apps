@@ -661,7 +661,12 @@ lease; confirm both in the next actual pipeline run.
 The build checks the project's CMake/CTest suite, the CI manifest
 transformation tests, SELinux packaging regression tests
 (`tests/ci/test_selinux_packaging.py`) and direct Buildah task wiring and
-artifact-handling tests (`tests/ci/test_buildah_pipeline.py`). The guest checks, as root on the demo QEMU target:
+artifact-handling tests (`tests/ci/test_buildah_pipeline.py`), plus the
+mocked qmc migration/target checks (`tests/ci/test_qmc_target_validation.py`).
+The image requires a qmc-capable QM package and a matching AIB/CAIB builder.
+An older builder that generates legacy outer `qm.container.d/*.conf` files
+will fail the QM startup migration guard; fix the image-builder integration,
+not the application Quadlets. The guest checks, as root on the demo QEMU target:
 
 - expected commit metadata, ARM64 architecture, automotive SELinux policy,
   enforcing mode before and after the validation;
@@ -677,10 +682,20 @@ artifact-handling tests (`tests/ci/test_buildah_pipeline.py`). The guest checks,
   module and the shipped `.pp` (converted on the target using the same HLL
   converter); all five live allow permissions implicated in the Multimedia
   OFFLINE regression;
+- a qmc-based outer QM launcher (no legacy outer Quadlet configuration,
+  including vendor/AIB-generated files); actual launched OCI bind mounts for
+  `/run/ipc`, `/run/vsomeip` and `/run/dlt`, plus shared vSomeIP/DLT socket
+  device/inode identity across Root and QM;
+- initial `qm.service` MemoryMax around 40% of host RAM (one percentage point
+  tolerance), the corresponding kernel `memory.max`, CPUWeight=idle, and no
+  independent finite qmc payload memory cap; log the actual cgroup and slice;
 - active root and QM systemd units (including both native resource agents and
-  both socket units);
+  both socket units); use `qmc exec` to reach the outer QM environment, retaining
+  `podman exec` only for application containers;
 - both private resource sockets listening as Unix sequential-packet sockets
-  with mode 0600;
+  with mode 0600; the QM-local socket is absent on Root. The shared `/run/ipc`
+  mount is not proof of isolation of the Root socket pathname from QM; DAC
+  and SELinux restrictions remain necessary;
 - actual controller status events over SOME/IP: two distinct consecutive valid
   snapshots for QM, Engine, Multimedia and Sensors; current health telemetry,
   no UNKNOWN/OFFLINE/TIMEOUT/PENDING for MemoryMax, CPUWeight and CPU affinity.
@@ -689,7 +704,8 @@ artifact-handling tests (`tests/ci/test_buildah_pipeline.py`). The guest checks,
 The probe uses the unused Multimedia client identity (0x1002) in this headless
 CI run. It does not issue SET commands, disable SELinux, restart services, or
 modify resource settings. Do not run the ncurses client simultaneously with it.
-Failures produce guest service logs, SELinux AVCs and socket/telemetry context.
+Failures produce guest service logs (including `qm.service` and QM-local logs
+via `qmc exec`), SELinux AVCs and socket/telemetry context.
 This is a boot/resource/communication smoke test, not a complete functional
 safety or performance test. Video, interactive tuning, reverse camera, and
 stress tests are not part of this initial gate.

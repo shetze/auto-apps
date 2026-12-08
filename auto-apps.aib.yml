@@ -55,7 +55,10 @@ content:
       tag: latest
       name: localhost/auto-apps
   make_dirs:
-    - path: /etc/containers/systemd/qm.container.d
+    - path: /etc/qmc.conf.d
+      parents: true
+      exist_ok: true
+    - path: /etc/systemd/system/qm.service.d
       parents: true
       exist_ok: true
     - path: /etc/qm/containers/systemd/
@@ -87,6 +90,7 @@ content:
       text: |
         D /run/ipc/auto-apps-controller 0700 root root -
         L /run/auto-apps-controller - - - - /run/ipc/auto-apps-controller
+    # qmc owns the outer QM container; application Quadlets are unchanged.
     - path: /etc/qmc.conf.d/50-volumes.conf
       text: |
         {
@@ -108,6 +112,21 @@ content:
             }
           ]
         }
+    # QM can start before basic.target. Ensure the shared host sockets exist
+    # before qmc creates its mount namespace; do not wait for application services.
+    - path: /etc/systemd/system/qm.service.d/50-auto-apps-ipc.conf
+      text: |
+        [Unit]
+        Requires=systemd-tmpfiles-setup.service routingmanagerd.socket dlt.socket
+        After=systemd-tmpfiles-setup.service routingmanagerd.socket dlt.socket
+    # Apply the limit to the entire qm.service cgroup (including its payload),
+    # not a second, independent qmc memory-max limit. The controller tunes this
+    # same systemd property.
+    - path: /etc/systemd/system/qm.service.d/60-auto-apps-resources.conf
+      text: |
+        [Service]
+        MemoryMax=40%
+        CPUWeight=idle
     - path: /usr/lib/systemd/system/dlt.service
       text: |
         [Unit]
@@ -414,9 +433,7 @@ content:
 
 
 qm:
-  memory_limit:
-  # Do not allow QM to use more than 40% of memory before OOM kicks in
-    max: 40%
+  # Outer QM resource settings are in qm.service.d above.
   content:
     repos:
       - id: epel

@@ -113,8 +113,51 @@ class VsomeipIpcTests(unittest.TestCase):
         # an IPC-only agent config. The agent preflight outputs to /run.
         self.assertIn('/etc/vsomeip.json',root_files)
         self.assertIn('/etc/vsomeip.json',qm_files)
-        self.assertIn('Volume=/run/vsomeip/',
-                      root_files['/etc/containers/systemd/qm.container.d/vsomeip-qm.conf'])
+        # Outer QM uses JSON mount operations; inner application Quadlets above
+        # still use Volume=. Preserve the complete shared IPC mount contract.
+        qm_config = json.loads(root_files['/etc/qmc.conf.d/50-volumes.conf'])
+        mounts = qm_config['mounts']
+        shared_paths = ('/run/ipc', '/run/vsomeip', '/run/dlt')
+        self.assertEqual(len(mounts), len(shared_paths))
+        self.assertEqual([mount['destination'] for mount in mounts], list(shared_paths))
+        for path, mount in zip(shared_paths, mounts):
+            with self.subTest(path=path):
+                self.assertEqual(mount['source'], path)
+                self.assertIn('rw', mount['options'])
+                self.assertNotIn('ro', mount['options'])
+                self.assertFalse(mount.get('remove', False))
+                self.assertFalse(mount.get('optional', False))
+
+    @unittest.skipUnless(yaml, 'PyYAML required for manifest validation')
+    def test_outer_qm_configuration_and_startup_contract(self):
+        manifest = yaml.safe_load((ROOT/'auto-apps.aib.yml').read_text())
+        content = manifest['content']
+        root_files = {item['path']: item for item in content['add_files']}
+        dirs = {item['path'].rstrip('/') for item in content.get('make_dirs', [])}
+        self.assertIn('/etc/qmc.conf.d', dirs)
+        self.assertIn('/etc/systemd/system/qm.service.d', dirs)
+        paths = set(root_files) | dirs | {item['link'] for item in content.get('add_symlinks', [])}
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertNotRegex(path, r'^/(etc|run|usr/lib|usr/share)/containers/systemd/qm\.container(?:$|\.d(?:/|$))')
+        # Do not allow a second project-owned drop-in to override the mounts
+        # or set an independent payload memory cap.
+        qmc_paths = [path for path in root_files if re.fullmatch(
+            r'/(?:etc|usr/share/qm)/qmc\.conf(?:\.d/[^/]+\.conf)?', path)]
+        self.assertEqual(qmc_paths, ['/etc/qmc.conf.d/50-volumes.conf'])
+        self.assertNotIn('memory-max', json.loads(root_files[qmc_paths[0]]['text']))
+        ordering = root_files['/etc/systemd/system/qm.service.d/50-auto-apps-ipc.conf']['text']
+        dependencies = {'systemd-tmpfiles-setup.service', 'routingmanagerd.socket', 'dlt.socket'}
+        self.assertIn('[Unit]', ordering)
+        for key in ('Requires', 'After'):
+            matches = re.findall(r'^' + key + r'=(.*)$', ordering, re.M)
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(set(matches[0].split()), dependencies)
+        limits = root_files['/etc/systemd/system/qm.service.d/60-auto-apps-resources.conf']['text']
+        self.assertIn('[Service]', limits)
+        self.assertIn('MemoryMax=40%', limits.splitlines())
+        self.assertIn('CPUWeight=idle', limits.splitlines())
+        self.assertNotIn('memory_limit', manifest['qm'])
 
     def test_rpm_and_install_consistent(self):
         cmake = (ROOT/'CMakeLists.txt').read_text()

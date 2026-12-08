@@ -24,6 +24,18 @@ class ManifestTests(unittest.TestCase):
         self.assertIn(self.meta['packages']['auto-apps-selinux'],out['content']['rpms'])
         self.assertEqual(out['image']['selinux_mode'],'enforcing')
         self.assertIn('auto-apps',self.source['content']['rpms'])
+    def test_qmc_configuration_survives_rendering(self):
+        out = mod.render(copy.deepcopy(self.source), self.meta, 'registry.example/ci/app:run-123', 'echo test\n')
+        for path in ('/etc/qmc.conf.d/50-volumes.conf',
+                     '/etc/systemd/system/qm.service.d/50-auto-apps-ipc.conf',
+                     '/etc/systemd/system/qm.service.d/60-auto-apps-resources.conf'):
+            with self.subTest(path=path):
+                original = [f for f in self.source['content']['add_files'] if f['path'] == path]
+                self.assertEqual(len(original), 1)
+                self.assertEqual([f for f in out['content']['add_files'] if f['path'] == path], original)
+        self.assertNotIn('memory_limit', out['qm'])
+        self.assertEqual(out['qm']['content']['add_files'], self.source['qm']['content']['add_files'])
+
     def test_latest_rejected(self):
         with self.assertRaises(ValueError):
             mod.render(copy.deepcopy(self.source),self.meta,'registry.example/app:latest','')

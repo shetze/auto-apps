@@ -71,6 +71,9 @@ int main() {
     assert(!decode_resource_reply(rbytes.data(),rbytes.size()-1,reply2));
     assert(controller_systemd::parent_group("/system.slice/engine.service")=="/system.slice");
     assert(controller_systemd::parent_group("/engine.service")=="/");
+    // qmc-based QM is a peer of system.slice, not a child of it.
+    assert(controller_systemd::parent_group("/qm.service")=="/");
+    assert(controller_systemd::parent_group("/qm.service/payload")=="/qm.service");
     assert(controller_systemd::parent_group("/").empty());
     controller_ui::Row affinity{Target::Engine,Knob::Affinity,1};
     assert(controller_ui::adjust(affinity,1,1,3)==2);
@@ -121,6 +124,7 @@ int main() {
     assert(!controller_systemd::is_unit("sshd.service"));
     assert(!controller_systemd::is_unit("../../etc/passwd"));
     assert(controller_systemd::cg_path("/system.slice/qm.service"));
+    assert(controller_systemd::cg_path("/qm.service"));
     assert(!controller_systemd::cg_path("/tmp/../../etc"));
     std::uint32_t mask = 0;
     assert(controller_systemd::cpu_mask("0-3,5,7", mask));

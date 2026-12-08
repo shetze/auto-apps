@@ -73,7 +73,13 @@ socket unit owns the private `/run/auto-apps-qm-agent` directory: do not use
 `RuntimeDirectory=` in the helper at the same time. The QM proxy mounts the
 QM-local socket directory read-only; it no longer receives the obsolete
 Root-created `/run/auto-apps-qm-agent` or Root Controller socket mounts.
-Root/QM vsomeip and DLT continue using existing shared `/run/ipc` mounts.
+Root/QM vsomeip and DLT continue using the shared `/run/ipc`, `/run/vsomeip`
+and `/run/dlt` mount paths. The outer bind mounts are now defined as JSON
+in `/etc/qmc.conf.d/50-volumes.conf`; application Quadlets still use
+`Volume=` internally. The host tmpfiles and vSomeIP/DLT socket units are
+required and ordered before `qm.service` by
+`/etc/systemd/system/qm.service.d/50-auto-apps-ipc.conf`. This avoids a race
+with qmc's earlier boot startup.
 **Security note:** the Root host socket still resides under `/run/ipc`, which is
 shared with QM for existing middleware needs. Its directory entry may therefore
 be visible from QM despite the removed *direct* Controller directory mount.
@@ -121,7 +127,8 @@ There is no factory PIN and no plaintext password in the image. Until a valid
 verifier is configured, `C` displays a setup hint and the Controller view stays
 locked. Radio, video and the existing interference monitor are unaffected.
 
-For the AutoSD deployment, run the following in the QM environment, where the
+For the AutoSD deployment, first enter QM from Root with `qmc exec -t bash`.
+Run the following in the QM environment, where the
 `systemd-multimedia` container is running:
 
 ```sh
@@ -210,6 +217,39 @@ encodes `idle` as `0`; the systemd agent translates `0` into the literal
 1–10000 for services and 1–100 for QM. A missing systemd value is displayed
 as `default (100)`; `MemoryMax=infinity` is `unlimited`. CPUWeight and
 memory/affinity bounds are independent from synthetic demo workload budgets.
+
+### Outer QM runtime and resource hierarchy
+
+The qmc/crun-based QM service replaces the outer Podman container. Its
+upstream unit uses `Slice=-.slice`, `Delegate=yes` and
+`DelegateSubgroup=supervisor`: QM is normally a peer of `system.slice` and
+`user.slice`, with a delegated payload cgroup beneath `qm.service`. Inner
+application services (including `multimedia.service`) remain managed by the
+QM-local systemd/Podman stack. The actual hierarchy is observable via
+`systemctl show -p Slice -p ControlGroup qm.service engine.service` and
+`systemd-cgls` on Root. Do not compare the QM and Engine CPUWeight numbers as
+if they were siblings: QM competes with the entire `system.slice` at the
+root level, and the Engine competes with other services within that slice.
+CPUWeight is a relative scheduling weight, not a CPU reservation or a CPU
+utilization percentage. `idle` is a separate scheduling mode.
+
+The Root helper continues to target `qm.service` through systemd and discovers
+its actual `ControlGroup` dynamically (including its parent effective CPU
+mask). The QM helper continues to target its local `multimedia.service`.
+No change to the protocol, whitelisted units, tuning bounds or automatic
+mitigation policy is needed for this migration.
+
+The manifest sets `MemoryMax=40%` and `CPUWeight=idle` in
+`/etc/systemd/system/qm.service.d/60-auto-apps-resources.conf`. The controller
+reads/tunes the service limit, not a separate qmc JSON `memory-max` limit.
+The old manifest-level `qm.memory_limit` setting is replaced by this single
+project-owned service drop-in; a qmc-compatible AIB must not emit legacy outer
+Quadlets or a hidden independent payload cap. The default limit covers the
+launcher and its entire QM subtree. Runtime changes still use
+`systemctl set-property --runtime` with the existing checks. A stricter
+ancestor/payload limit would constrain that tuning and must be investigated.
+The CI target validator checks the unit and kernel memory limit and rejects an
+additional finite OCI payload memory cap.
 
 The Controller snapshot protocol is **ATC4** (previously ATC3). In addition
 to automatic policy state it includes the parent effective CPU mask and
@@ -351,10 +391,14 @@ systemctl show auto-apps-controller-host-agent.socket -p ActiveState -p Listen -
 ss -xlnp | grep host.sock
 ls -lZ /run/ipc/auto-apps-controller/host.sock
 journalctl -b -u auto-apps-controller-host-agent.socket -u auto-apps-controller-host-agent.service --no-pager -n 100
-systemctl show qm.service engine.service sensors.service -p CPUWeight -p MemoryMax -p ActiveState
+systemctl show qm.service engine.service sensors.service -p CPUWeight -p MemoryMax -p ActiveState -p ControlGroup -p Slice
+journalctl -b -u qm.service --no-pager -n 100
+qmc inspect --oci --field /mounts
+qmc inspect --oci --field /linux/resources
+systemd-cgls
 ```
 
-QM checks (first enter `podman exec -it qm /bin/bash` from Root):
+QM checks (first enter `qmc exec -t /bin/bash` from Root):
 
 ```sh
 systemctl status auto-apps-qm-resource-agent.socket auto-apps-qm-resource-agent.service controller-qm-agent.service multimedia.service
