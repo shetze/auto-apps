@@ -1,4 +1,4 @@
-module auto-apps 1.1;
+module auto-apps 1.2;
 
 require {
         type qm_t;
@@ -36,6 +36,10 @@ allow qm_container_ipc_t vsomeip_var_run_t:file { create getattr lock open read 
 # configured routing host. If the shared directory has the generic IPC
 # label, give only that named file the vSomeIP type, not all IPC files.
 type_transition qm_container_ipc_t ipc_var_run_t:file vsomeip_var_run_t "vsomeip.lck";
+# The nested router can also create this lock in a QM-local runtime directory
+# labelled qm_file_t (observed unlink AVC at QM shutdown). Give only this
+# named file the vSomeIP type, not arbitrary QM regular files.
+type_transition qm_container_ipc_t qm_file_t:file vsomeip_var_run_t "vsomeip.lck";
 # The QM/IPC base policy already permits creating sockets in ipc_var_run_t.
 # Do not grant generic file access to the shared IPC tree or additional
 # permissions to the private Root and QM resource-agent sockets.

@@ -1131,7 +1131,7 @@ public:
                   online && fresh ? PairGood : PairError);
         draw_text(2, 2, width - 4,
                   diagnostics ? "C Close  D Back to resource view  Esc Back" :
-                  (tune_mode ? "C Close  D Diagnostics  T Lock  Arrows Select  +/- Change  Enter Apply" :
+                  (tune_mode ? "C Close  D Diagnostics  Arrows Select  +/- Change  Enter Apply" :
                    "C Close  D CPU diagnostics  T Unlock tuning  Arrows Select"), PairMuted);
         const int xs[4] = {23, 37, 51, 65};
         draw_text(4, 2, 20, "RESOURCE / STATUS", PairMuted);
@@ -1459,14 +1459,13 @@ int main(int argc, char **argv) {
             wint_t key = 0;
             const int result = terminal.read_key(key);
             const bool tuning_available = controller_gate.visible() && controller_tuning_available();
-            if (!tuning_available && (controller_gate.tuning() ||
-                                      controller_gate.challenge() == controller_auth::Challenge::Tune)) {
-                controller_gate.leave_tuning();
+            // Keep the session grant across transient disconnects; never submit
+            // a stale edit. Fresh server telemetry is still required for SET.
+            if (!tuning_available && controller_editing) {
                 controller_editing = false;
                 controller_proposed = 0;
                 flushinp();
                 redraw = true;
-                // Do not dispatch a key intended for the now-cancelled challenge.
                 continue;
             }
             if (result == KEY_CODE_YES && key == KEY_RESIZE) {
@@ -1479,12 +1478,10 @@ int main(int argc, char **argv) {
                     redraw = true;
                 } else if (controller_gate.configured() && !controller_gate.cooling_down(auth_now)) {
                     if (password_enter(result, key)) {
-                        const auto decision = controller_gate.submit(tuning_available, auth_now);
+                        const auto decision = controller_gate.submit(auth_now);
                         // Drop queued input from the challenge, not controller shortcuts.
                         flushinp();
                         if (decision == controller_auth::Result::Success) {
-                            if (controller_gate.tuning() && !controller_tuning_available())
-                                controller_gate.leave_tuning();
                             controller_editing = false;
                         }
                         redraw = true;
@@ -1509,13 +1506,11 @@ int main(int argc, char **argv) {
                 const auto &items = controller_ui::rows();
                 if (result == OK && (key == L'd' || key == L'D')) {
                     controller_diagnostics=!controller_diagnostics;
-                    controller_gate.leave_tuning();
                     controller_editing=false; controller_proposed=0; redraw=true;
                 } else if (controller_diagnostics) {
                     if (result == OK && key == 27) { controller_diagnostics=false; redraw=true; }
                 } else if (result == OK && (key == L't' || key == L'T')) {
-                    if (controller_gate.tuning()) controller_gate.leave_tuning();
-                    else controller_gate.begin_tune(tuning_available);
+                    controller_gate.begin_tune(tuning_available);
                     controller_editing = false; controller_proposed = 0; redraw = true;
                 } else if ((result == KEY_CODE_YES && key == KEY_UP) ||
                            (result == OK && key == L'k')) {
@@ -1534,7 +1529,7 @@ int main(int argc, char **argv) {
                     }
                     controller_proposed = 0;
                     redraw = true;
-                } else if (result == OK && controller_gate.tuning() && tuning_available &&
+                } else if (result == OK && controller_gate.can_tune(tuning_available) &&
                         (key == L'+' || key == L'-')) {
                     const auto row = items[controller_selected];
                     if (!controller_editing) {
@@ -1554,7 +1549,7 @@ int main(int argc, char **argv) {
                                                             ctrl.nodes[static_cast<unsigned>(row.target)].parent_mask,
                                                             ctrl.nodes[static_cast<unsigned>(row.target)].cpu.period_ms);
                     redraw = true;
-                } else if (controller_gate.tuning() && tuning_available && controller_editing &&
+                } else if (controller_gate.can_tune(tuning_available) && controller_editing &&
                            password_enter(result, key)) {
                     const auto row = items[controller_selected];
                     controller::Command cmd;
@@ -1699,8 +1694,7 @@ int main(int argc, char **argv) {
                     else if (controller_gate.input().invalid()) message = "Invalid/too long input; clear and try again";
                     else if (controller_gate.failed()) message = "Access denied. Try again";
                     else message = "Enter your controller PIN / password";
-                    terminal.render_password(controller_gate.challenge() == controller_auth::Challenge::Open ?
-                        "CONTROLLER ACCESS" : "UNLOCK LIVE TUNING",
+                    terminal.render_password("CONTROLLER ACCESS",
                         controller_gate.input(), message, configured && !cooling);
                     last_rendered = now; redraw = false;
                 }
@@ -1717,7 +1711,7 @@ int main(int argc, char **argv) {
                 if (redraw || now - last_rendered >= std::chrono::seconds(1) ||
                     ctrl.sequence != controller_rendered_sequence) {
                     terminal.render_controller(ctrl, online, fresh,
-                        controller_gate.tuning(), controller_selected,
+                        controller_gate.can_tune(online && fresh && ctrl.tuning_enabled), controller_selected,
                         controller_editing, controller_proposed,controller_diagnostics);
                     controller_rendered_sequence = ctrl.sequence;
                     last_rendered = now; redraw = false;

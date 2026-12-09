@@ -268,8 +268,17 @@ verify_root_startup_without_qm() {
             sensors.service) marker='SENSORS: Simulated camera' ;;
             controller.service) marker='CONTROLLER: local resource observation started' ;;
         esac
-        output=$(timeout 10 podman logs --tail=500 "systemd-${unit%.service}" 2>&1) || return 1
-        grep -Fq "$marker" <<<"$output" || { echo "CI: no local workload startup for $unit" >&2; return 1; }
+        # These containers were just recreated. Search their complete logs,
+        # not a rolling tail: reconnect warnings can exceed 500 lines in 10s.
+        output=$(timeout 15 podman logs --tail=-1 "systemd-${unit%.service}" 2>&1) || {
+            printf 'CI: could not read startup logs for %s:\n%s\n' "$unit" "$output" >&2
+            return 1
+        }
+        if ! grep -Fq "$marker" <<<"$output"; then
+            printf 'CI: no local workload startup for %s (expected %s)\n' "$unit" "$marker" >&2
+            printf '%s\n' "$output" | sed -n '1,35p' >&2
+            return 1
+        fi
         echo "CI: $unit started and remained running without QM ($after)"
     done
     # QM may be CPUWeight=idle; keep an explicit timeout for its boot.
@@ -390,6 +399,7 @@ check_allow qm_t vsomeip_var_run_t sock_file unlink
 check_allow ipc_t qm_container_ipc_t unix_stream_socket connectto
 check_allow qm_container_ipc_t ipc_t unix_stream_socket connectto
 check_allow qm_container_ipc_t vsomeip_var_run_t file lock
+check_allow qm_container_ipc_t vsomeip_var_run_t file unlink
 check_allow qm_container_ipc_t vsomeip_var_run_t sock_file create
 check_allow qm_container_ipc_t vsomeip_var_run_t sock_file unlink
 declare -A ROOT_CLIENT_IDENTITIES=()

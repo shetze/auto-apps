@@ -732,8 +732,10 @@ The guest checks, as root on the demo QEMU target:
 - controlled cold client startup on the **disposable CI guest**: stop QM,
   verify no router process or routing socket, stop/start Engine, Sensors and
   Controller, check their application logs and stable invocation IDs and
-  container PIDs for 10 seconds, then start QM. Require those same client
-  instances to survive QM startup and the subsequent protocol probe;
+  container PIDs for 10 seconds, then start QM. Search the complete log of
+  each newly started container: repeated reconnect warnings can displace the
+  startup marker from the last 500 lines. Require those same client instances
+  to survive QM startup and the subsequent protocol probe;
 - active Root and QM application/resource helper units and their private
   resource socket units (plus the host DLT socket); use `qmc exec` to reach
   the outer QM environment, retaining `podman exec` for inner containers;
@@ -745,6 +747,8 @@ The guest checks, as root on the demo QEMU target:
   snapshots for QM, Engine, Multimedia and Sensors; current health telemetry,
   no UNKNOWN/OFFLINE/TIMEOUT/PENDING for MemoryMax, CPUWeight and CPU affinity.
   Normal or intentionally degraded demo health is accepted, failed/stale is not.
+  Engine and Multimedia must both report effective CPU affinity `0x2` (CPU 1)
+  for the supplied two-vCPU contention baseline.
 
 The probe uses the unused Multimedia client identity (0x1002) in this headless
 CI run. The protocol probe does not issue SET commands or change SELinux or

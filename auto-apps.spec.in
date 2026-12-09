@@ -50,6 +50,10 @@ semodule_package -o auto-apps.pp -m auto-apps.mod
 %install
 %cmake_install
 
+# Default DEMO-only local UI PIN; preserve administrator replacements on upgrade.
+install -d -m 0700 %{buildroot}%{_sysconfdir}/auto-apps
+install -m 0600 config/controller-password.hash %{buildroot}%{_sysconfdir}/auto-apps/controller-password.hash
+
 # Install SELinux policy
 mkdir -p %{buildroot}%{_datadir}/selinux/packages/automotive
 install -m 0644 auto-apps.pp %{buildroot}%{_datadir}/selinux/packages/automotive/auto-apps.pp
@@ -114,6 +118,8 @@ if [ "$1" -eq 0 ]; then
 fi
 
 %files
+%dir %attr(0700,root,root) %{_sysconfdir}/auto-apps
+%config(noreplace) %attr(0600,root,root) %{_sysconfdir}/auto-apps/controller-password.hash
 %{_bindir}/engine-service
 %{_bindir}/multimedia-client
 %{_bindir}/multimedia-service

@@ -42,7 +42,18 @@ int main() {
                               << "=" << controller::status_name(status) << ":" << n.values[k];
                     node_ok = node_ok && status == controller::Status::Ok && n.values[k] != 0xffffffffu;
                 }
-                if (i==1 || i==2) node_ok = node_ok && n.cpu.window_valid && n.cpu.period_ms>0;
+                if (i==static_cast<unsigned>(controller::Target::Engine) ||
+                    i==static_cast<unsigned>(controller::Target::Multimedia)) {
+                    node_ok = node_ok && n.cpu.window_valid && n.cpu.period_ms>0;
+                    // Validate the effective kernel affinity via the partition-local
+                    // resource agents, not merely the static Quadlet directive.
+                    constexpr std::uint32_t demo_cpu_mask = 0x2u;
+                    const auto mask = n.values[controller::index(controller::Knob::Affinity)];
+                    if (mask != demo_cpu_mask) {
+                        std::cout << " expected-affinity=" << demo_cpu_mask;
+                        node_ok = false;
+                    }
+                }
                 std::cout << '\n';
                 ok = ok && node_ok;
             }

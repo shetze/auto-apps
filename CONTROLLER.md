@@ -138,9 +138,13 @@ and add only narrowly scoped policy rules if needed. Avoid `--privileged`,
 
 ### Configure the local PIN/password
 
-There is no factory PIN and no plaintext password in the image. Until a valid
-verifier is configured, `C` displays a setup hint and the Controller view stays
-locked. Radio, video and the existing interference monitor are unaffected.
+The RPM ships a **demo-only default PIN `1234`**, stored as a PBKDF2 verifier
+at `/etc/auto-apps/controller-password.hash` (0600, parent 0700). It is not
+pre-entered in the prompt. Replace it for any non-demo deployment; this local
+console lock is not SOME/IP authentication. RPM upgrades preserve modified
+verifiers via `%config(noreplace)`. A missing or invalid verifier still fails
+closed: there is no fallback to the factory PIN. Radio, video and the existing
+interference monitor are unaffected.
 
 For the AutoSD deployment, first enter QM from Root with `qmc exec -t bash`.
 Run the following in the QM environment, where the
@@ -194,18 +198,20 @@ multimedia-client
 The verifier is loaded when the client starts. After changing it, restart the
 client. Missing, malformed, symlinked, non-regular or group/other-accessible
 verifier files fail closed. Keep backups private: a verifier can be used to
-try passwords offline. There is deliberately no shared image password, no new
-SELinux permission, and no new server-side secret. Building the client now
+try passwords offline. The factory demo PIN is publicly known; there is no
+new server-side secret or SELinux permission. Building the client
 requires OpenSSL development headers (`openssl-devel` on AutoSD/Fedora).
 
 ### Interactive access and tuning
 
-- `C`: open the masked PIN/password prompt. Successful confirmation opens
-  the Controller in `[VIEW]` mode, with tuning locked. Escape cancels the
-  prompt without opening the view.
-- `T`: while in the resource view, enter the same credential again to unlock
-  `[EDIT]`. This requires a connected, fresh Controller with server tuning
-  enabled. Escape cancels the prompt and leaves the view locked.
+- `C`: on first access, open the masked PIN/password prompt. Successful
+  confirmation opens the Controller in `[VIEW]` mode and authenticates this
+  radio-client process. Escape cancels the prompt without opening the view.
+  Subsequent opens in the same process need no password.
+- `T`: while in the resource view, enable `[EDIT]` without a second password
+  check. This still requires a connected, fresh Controller with server tuning
+  enabled. The tuning grant lasts until the radio client exits (`Q`); pressing
+  `T` again is idempotent and does not lock the session.
 - In a prompt, use Enter to confirm, Backspace to delete, Ctrl+U to clear and
   Escape to cancel. All ordinary keys (including `C`, `T`, `Q`, `+` and `-`)
   are password input rather than application shortcuts. A failed attempt
@@ -213,15 +219,15 @@ requires OpenSSL development headers (`openssl-devel` on AutoSD/Fedora).
   the prompt. No repeated prompt is required for individual tuning operations.
 - In `[EDIT]`, Up/Down selects an option, `+/-` changes the proposal, Enter
   submits and Escape cancels the proposal (or closes the view if none is
-  pending). `T` locks tuning; `D` enters CPU diagnostics and also locks tuning.
-  Closing the Controller (`C` or Escape), leaving edit mode, losing fresh
-  Controller telemetry or disabling server tuning revokes the relevant local
-  grant and discards any unsubmitted edit. Re-entering requires a new password
-  check. `D` or Escape returns from diagnostics to `[VIEW]`.
+  pending). `D` enters/leaves CPU diagnostics and `C` closes the Controller;
+  both discard any unsubmitted edit but retain the session tuning grant.
+  Losing fresh telemetry or server tuning permission disables all SET actions
+  and discards any pending edit; the grant resumes when availability returns.
+  Only a new radio-client process requires authentication again.
 
 Confirmation is asynchronous; `APPLIED` appears only after a matching
-service/helper response. Locking does not undo already applied settings or
-cancel requests already submitted. Automatic QM mitigation continues to
+service/helper response. Closing the view or exiting the client does not undo
+already applied settings or cancel requests already submitted. Automatic QM mitigation continues to
 operate independently of the local UI. Live measurements have separate
 per-knob statuses (`UNKNOWN`, `OFFLINE`, `TIMEOUT`, `DENIED`, `UNSUPPORTED`).
 
@@ -334,10 +340,17 @@ video use the full peak. The supplied Multimedia mutex now defaults to FREE
 for a stable baseline, but HELD remains available for deliberate interference.
 RT scheduling remains opt-in and is not automatically enabled.
 
-For the two-vCPU test VM, keep Engine on CPU 1 (`0x2`), QM, Multimedia and
-Sensors on CPU 0 (`0x1`). These are runtime choices, not hardcoded deployment
-requirements. An additional A/B test may pin the Controller and Root agent
-to CPU 0 using the following guest-side commands:
+The default two-vCPU demo deliberately places **Engine and Multimedia on
+CPU 1 (`0x2`)** using `AllowedCPUs=1` in each application Quadlet's `[Service]`
+section. CPU 1 must be online and available to both partitions. The outer QM
+service, routing manager, Sensors and Controller are not pinned by this default.
+For the isolation comparison, leave Engine at `0x2` and change Multimedia to
+`0x1` in the Controller (QM must allow CPU 0). Both CPU budgets can be changed
+for different clusters; deployment tests validate the configured ranges and
+require the initial Multimedia controller baseline to match the initial RADIO
+CPU budget instead of fixing a specific budget. An additional A/B test may
+pin the Controller and Root agent to CPU 0 using the following guest-side
+commands:
 
 ```sh
 systemctl set-property --runtime controller.service AllowedCPUs=0

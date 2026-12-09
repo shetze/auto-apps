@@ -236,6 +236,8 @@ content:
         Exec=/usr/bin/engine-service
 
         [Service]
+        # Default demo contention: Engine and Multimedia share CPU 1 (mask 0x2).
+        AllowedCPUs=1
         Restart=always
         RestartSec=3
         Type=notify
@@ -592,6 +594,8 @@ qm:
           Exec=/usr/bin/multimedia-service
           
           [Service]
+          # Same CPU as Engine; outer QM remains free to use both vCPUs.
+          AllowedCPUs=1
           Restart=always
           
           [Install]

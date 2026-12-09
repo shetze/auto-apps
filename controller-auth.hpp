@@ -53,14 +53,16 @@ std::string password_file();
 bool store(const std::string &path, const Verifier &verifier);
 
 using Clock = std::chrono::steady_clock;
-enum class Challenge { None, Open, Tune };
+enum class Challenge { None, Open };
 enum class Result { Success, Rejected, RetryLater, NotConfigured, Unavailable };
 
 class Gate {
 public:
     explicit Gate(Verifier verifier) : verifier_(verifier) {}
     bool visible() const { return visible_; }
-    bool tuning() const { return tuning_; }
+    // Session grant survives view close; commands still require visible UI and live service.
+    bool tuning() const { return visible_ && tuning_; }
+    bool can_tune(bool available) const { return tuning() && available; }
     bool configured() const { return verifier_.configured(); }
     Challenge challenge() const { return challenge_; }
     bool prompting() const { return challenge_ != Challenge::None; }
@@ -72,14 +74,14 @@ public:
     void begin_open();
     void begin_tune(bool available);
     void cancel();
+    // Close only hides the view; destroying the gate ends the session.
     void close();
-    // Also cancels a pending Tune challenge; does not revoke view access.
-    void leave_tuning();
-    Result submit(bool tuning_available, Clock::time_point now);
+    Result submit(Clock::time_point now);
 private:
     Verifier verifier_;
     Secret input_;
     Challenge challenge_ = Challenge::None;
+    bool authenticated_ = false;
     bool visible_ = false;
     bool tuning_ = false;
     bool failed_ = false;

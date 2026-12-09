@@ -119,6 +119,21 @@ class MockTests(unittest.TestCase):
         self.assertNotIn('|| :', scriptlet('posttrans'))
         self.assertNotIn('|| :', scriptlet('preun'))
 
+    def test_demo_pin_packaging_preserves_local_overrides(self):
+        # Execute the real install lines against a disposable installroot.
+        lines = [line for line in SPEC.splitlines()
+                 if line.startswith('install -m 0600 config/controller-password.hash ')
+                 or line.startswith('install -d -m 0700 %{buildroot}%{_sysconfdir}/auto-apps')]
+        self.assertEqual(len(lines), 2)
+        body = '\n'.join(lines).replace('%{buildroot}', str(self.root / 'installroot')).replace('%{_sysconfdir}', '/etc')
+        result = subprocess.run(['bash', '-ec', body], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        target = self.root / 'installroot/etc/auto-apps/controller-password.hash'
+        self.assertEqual(target.read_bytes(), (ROOT / 'config/controller-password.hash').read_bytes())
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(target.parent.stat().st_mode & 0o777, 0o700)
+        self.assertIn('%config(noreplace) %attr(0600,root,root) %{_sysconfdir}/auto-apps/controller-password.hash', SPEC)
+
     def test_offline_install_does_not_reload(self):
         result, calls = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)

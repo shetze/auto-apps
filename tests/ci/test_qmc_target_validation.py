@@ -205,7 +205,17 @@ case "$1" in
         fi ;;
     logs)
         [[ ${CLIENT_CASE:-} != missing-workload ]] || exit 0
-        printf '%s\n' 'ENGINE: fixed CPU period=100' 'SENSORS: Simulated camera' 'CONTROLLER: local resource observation started' ;;
+        [[ ${CLIENT_CASE:-} != log-read-failure ]] || exit 1
+        # Model truncation by the old --tail=500 command exactly.
+        {
+            case "${@: -1}" in
+                systemd-engine) echo 'ENGINE: fixed CPU period=100' ;;
+                systemd-sensors) echo 'SENSORS: Simulated camera' ;;
+                systemd-controller) echo 'CONTROLLER: local resource observation started' ;;
+                *) exit 2 ;;
+            esac
+            for ((i=0;i<700;i++)); do echo 'local_client_endpoint: router absent, retrying'; done
+        } | if [[ $2 == --tail=500 ]]; then tail -500; else cat; fi ;;
     *) exit 2 ;;
 esac
 '''
@@ -276,7 +286,7 @@ class QmRouterTests(unittest.TestCase):
         self.assertEqual(result.stdout.count('started and remained running without QM'), 3)
 
     def test_root_cold_start_rejects_lifecycle_regressions(self):
-        for case in ('starts-qm', 'start-failure', 'restart', 'stopped', 'missing-workload'):
+        for case in ('starts-qm', 'start-failure', 'restart', 'stopped', 'missing-workload', 'log-read-failure'):
             with self.subTest(case=case):
                 self.after_sleep.unlink(missing_ok=True)
                 self.actions.write_text('')

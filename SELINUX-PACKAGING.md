@@ -14,8 +14,13 @@ The routing manager now runs as `qm_container_ipc_t`. The old project-specific
 `vsomeip_t` daemon rules are removed; the vendor vSomeIP policy RPM is still
 required. The module permits local stream connections between `ipc_t` and
 `qm_container_ipc_t` in both directions and vSomeIP-specific file/socket
-operations. The named `vsomeip.lck` transition covers creation in the shared
-IPC directory without allowing QM to write arbitrary `ipc_var_run_t` files.
+operations. The named `vsomeip.lck` transitions cover creation under both
+`ipc_var_run_t` and `qm_file_t` directories, assigning `vsomeip_var_run_t` only
+to that filename. The latter covers the suspected parent label of the lock
+file that produced an `unlink` AVC at QM shutdown. The observed file label was
+`qm_file_t`; the actual parent label still needs target verification. Existing
+vSomeIP-specific file permissions include `unlink`; no blanket `qm_file_t`
+regular-file deletion or generic `ipc_var_run_t` file access is granted.
 No new policy grants access to the private resource-agent sockets. The final
 policy store and live cross-partition traffic must be validated on the actual
 AutoSD target in enforcing mode; if a vendor version uses other labels or

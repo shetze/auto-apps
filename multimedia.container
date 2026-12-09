@@ -15,6 +15,7 @@ Volume=/run/dlt:/run/dlt
 Exec=/usr/bin/multimedia-service
 
 [Service]
+AllowedCPUs=1
 Restart=always
 RestartSec=3
 

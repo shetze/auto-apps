@@ -17,7 +17,8 @@ static void type(Secret &input, const char *password) {
     for (const char *p = password; *p; ++p) CHECK(input.append(*p));
 }
 
-int main() {
+int main(int argc, char **argv) {
+    CHECK(argc == 1 || argc == 2);
     Secret correct, wrong, too_short;
     type(correct, "C+tQ- 9261");
     type(wrong, "incorrect");
@@ -55,6 +56,14 @@ int main() {
     Secret vector_password; type(vector_password, "1234");
     CHECK(Verifier::parse("pbkdf2-sha256$600000$000102030405060708090a0b0c0d0e0f$9f39d9c71c22c4c459bc2cbacc6d74e2184185d671d91f0a34a6834413a0849d").verify(vector_password));
 
+    // Check the actual shipped demo verifier, not just an independent vector.
+    std::ifstream factory(argc == 2 ? argv[1] : "config/controller-password.hash");
+    std::string factory_encoded;
+    CHECK(static_cast<bool>(std::getline(factory, factory_encoded)));
+    const auto factory_verifier = Verifier::parse(factory_encoded);
+    CHECK(factory_verifier.configured() && factory_verifier.verify(vector_password));
+    CHECK(!factory_verifier.verify(correct));
+
     char dir[] = "/tmp/controller-auth-test-XXXXXX";
     CHECK(mkdtemp(dir));
     const std::string file = std::string(dir) + "/auth.hash";
@@ -82,7 +91,7 @@ int main() {
     Gate missing(Verifier{});
     missing.begin_open();
     type(missing.input(), "1234");
-    CHECK(missing.submit(true, now) == Result::NotConfigured);
+    CHECK(missing.submit(now) == Result::NotConfigured);
     CHECK(!missing.visible() && !missing.tuning() && missing.input().size() == 0);
     missing.cancel();
     CHECK(!missing.prompting());
@@ -90,46 +99,50 @@ int main() {
     Gate gate(parsed);
     CHECK(!gate.visible() && !gate.tuning() && !gate.prompting());
     gate.begin_tune(true); // cannot tune before view authentication
-    CHECK(!gate.prompting());
+    CHECK(!gate.tuning() && !gate.prompting());
     gate.begin_open();
     CHECK(gate.challenge() == Challenge::Open && !gate.visible());
     type(gate.input(), "incorrect");
-    CHECK(gate.submit(true, now) == Result::Rejected);
+    CHECK(gate.submit(now) == Result::Rejected);
     CHECK(!gate.visible() && gate.failed() && gate.input().size() == 0);
     CHECK(gate.retry_seconds(now) == 2);
     gate.cancel(); gate.begin_open();
     type(gate.input(), "C+tQ- 9261");
-    CHECK(gate.submit(true, now) == Result::RetryLater);
+    CHECK(gate.submit(now) == Result::RetryLater);
     now += std::chrono::seconds(2);
     type(gate.input(), "C+tQ- 9261");
-    CHECK(gate.submit(false, now) == Result::Success); // view works offline
+    CHECK(gate.submit(now) == Result::Success); // view works offline
     CHECK(gate.visible() && !gate.tuning() && !gate.prompting());
     gate.begin_tune(false);
-    CHECK(!gate.prompting());
+    CHECK(!gate.tuning() && !gate.prompting()); // no server authorization
+    gate.close();
+    CHECK(!gate.visible() && !gate.tuning());
+    gate.begin_open(); // already authenticated; no second password
+    CHECK(gate.visible() && !gate.tuning() && !gate.prompting());
     gate.begin_tune(true);
-    CHECK(gate.challenge() == Challenge::Tune && !gate.tuning());
-    type(gate.input(), "C+tQ- 9261");
-    gate.cancel();
-    CHECK(gate.visible() && !gate.tuning() && gate.input().size() == 0);
-    gate.begin_tune(true); type(gate.input(), "incorrect");
-    CHECK(gate.submit(true, now) == Result::Rejected);
-    CHECK(gate.visible() && !gate.tuning());
-    now += std::chrono::seconds(2);
-    type(gate.input(), "C+tQ- 9261");
-    CHECK(gate.submit(true, now) == Result::Success);
-    CHECK(gate.visible() && gate.tuning());
-    gate.leave_tuning();
-    CHECK(gate.visible() && !gate.tuning());
-    gate.begin_tune(true); type(gate.input(), "C+tQ- 9261");
-    CHECK(gate.submit(false, now) == Result::Unavailable);
-    CHECK(!gate.tuning() && !gate.prompting() && gate.input().size() == 0);
-    gate.begin_tune(true); type(gate.input(), "C+tQ- 9261");
-    CHECK(gate.submit(true, now) == Result::Success);
+    CHECK(gate.visible() && gate.tuning() && !gate.prompting());
+    gate.begin_tune(true); // T is idempotent after session tuning is enabled
+    CHECK(gate.tuning());
+    gate.begin_tune(false); // availability is checked independently by UI
+    CHECK(gate.tuning()); // session grant, not permission to send while offline
+    CHECK(!gate.can_tune(false) && gate.can_tune(true));
     gate.close();
     CHECK(!gate.visible() && !gate.tuning() && !gate.prompting());
+    gate.begin_tune(true); // hidden UI cannot send or enable anything
+    CHECK(!gate.tuning() && !gate.can_tune(true));
     gate.begin_open();
-    CHECK(gate.prompting() && !gate.visible()); // no session cache across close
-    gate.cancel();
-    CHECK(!gate.visible());
+    CHECK(gate.visible() && gate.tuning() && !gate.prompting());
+    // New radio-client process = new gate, never inherits authorization.
+    Gate new_session(parsed);
+    new_session.begin_open();
+    CHECK(new_session.prompting() && !new_session.visible() && !new_session.tuning());
+    new_session.cancel();
+    CHECK(!new_session.visible());
+    Gate factory_session(factory_verifier);
+    factory_session.begin_open();
+    type(factory_session.input(), "1234");
+    CHECK(factory_session.submit(now) == Result::Success);
+    factory_session.begin_tune(true);
+    CHECK(factory_session.tuning() && !factory_session.prompting());
     std::cout << "controller authentication tests passed\n";
 }
