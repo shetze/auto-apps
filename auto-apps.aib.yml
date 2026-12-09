@@ -225,8 +225,8 @@ content:
       text: |
         [Unit]
         Description=engine service container (asil-to-qm)
-        Requires=routingmanagerd.service
-        After=routingmanagerd.service
+        Requires=routingmanagerd.socket
+        After=routingmanagerd.socket
 
         [Container]
         Image=localhost/auto-apps
@@ -278,8 +278,8 @@ content:
         [Unit]
         Description=Auto Apps SOME/IP resource controller (root, ipc_t)
         Requires=auto-apps-controller-host-agent.service
-        Wants=routingmanagerd.service
-        After=routingmanagerd.service auto-apps-controller-host-agent.service
+        Wants=routingmanagerd.socket
+        After=routingmanagerd.socket auto-apps-controller-host-agent.service
 
         [Container]
         Image=localhost/auto-apps
@@ -305,8 +305,8 @@ content:
       text: |
         [Unit]
         Description=simulated rear camera and ultrasonic sensors (QM)
-        Requires=routingmanagerd.service
-        After=routingmanagerd.service
+        Requires=routingmanagerd.socket
+        After=routingmanagerd.socket
 
         [Container]
         Image=localhost/auto-apps
@@ -427,7 +427,7 @@ content:
     enabled_services:
       # Enable ssh daemon
       - sshd.service
-      - routingmanagerd.service
+      # - routingmanagerd.service
       - dlt.service
       - auto-apps-controller-host-agent.service
 
