@@ -2,38 +2,30 @@
 
 ## Scope
 
-The packaging rules below remain applicable. The single-QM-router migration
-updates `auto-apps.te` and the deployment while retaining the same policy
-installation and validation contract. Only the root OS
-installs `auto-apps-selinux`; the QM environment and application containers do
-not install an independent SELinux policy into the shared kernel.
+Only the Root OS installs `auto-apps-selinux`. The QM environment and
+application containers use the same kernel policy and do not install an
+independent SELinux policy into it.
 
 ## QM routing manager
 
-The routing manager now runs as `qm_container_ipc_t`. The old project-specific
-`vsomeip_t` daemon rules are removed; the vendor vSomeIP policy RPM is still
-required. The module permits local stream connections between `ipc_t` and
-`qm_container_ipc_t` in both directions and vSomeIP-specific file/socket
-operations. The named `vsomeip.lck` transitions cover creation under both
-`ipc_var_run_t` and `qm_file_t` directories, assigning `vsomeip_var_run_t` only
-to that filename. The latter covers the suspected parent label of the lock
-file that produced an `unlink` AVC at QM shutdown. The observed file label was
-`qm_file_t`; the actual parent label still needs target verification. Existing
-vSomeIP-specific file permissions include `unlink`; no blanket `qm_file_t`
-regular-file deletion or generic `ipc_var_run_t` file access is granted.
-No new policy grants access to the private resource-agent sockets. The final
-policy store and live cross-partition traffic must be validated on the actual
-AutoSD target in enforcing mode; if a vendor version uses other labels or
-paths, inspect the AVCs and correct only the relevant policy.
+The sole routing manager runs as `qm_container_ipc_t`. The vendor vSomeIP
+policy RPM is required. The module permits local stream connections between
+`ipc_t` and `qm_container_ipc_t` in both directions and vSomeIP-specific
+file/socket operations. Named `vsomeip.lck` transitions assign
+`vsomeip_var_run_t` to that filename when created by `qm_container_ipc_t`
+under `ipc_var_run_t` or `qm_file_t` directories. The vSomeIP-specific file
+permissions include `unlink`; the module grants no blanket `qm_file_t`
+regular-file deletion or generic `ipc_var_run_t` file access. Private
+resource-agent socket permissions and peer checks constrain helper access.
+Verify actual filesystem labels, the policy store and cross-partition traffic
+on the AutoSD target in enforcing mode. Investigate actual AVCs before
+changing policy.
 
-The CI diagnostic `stat` inside `qm_container_ipc_t` was denied `getattr` on
-the live `qm_file_t` routing socket even though Root and outer QM could see the
-same filesystem inode. The validator now compares the inode through the actual
-router's `/proc/<host-pid>/root` filesystem view as Root, retaining its
-separate listening-FD ownership check. No extra application-domain policy
-permission is added for the diagnostic. Access to that procfs view must be
-available to the Root CI validator; if not, report the failure rather than
-skip the check or relax application policy.
+The CI validator compares Root, outer QM and the router's filesystem socket
+inode. It accesses the router's filesystem through `/proc/<host-pid>/root`
+as Root and independently verifies listening kernel socket FD ownership in
+the router. The diagnostic requires no extra application-domain `stat`
+permissions; unavailable procfs access fails validation.
 
 ## Package lifecycle
 
@@ -42,14 +34,13 @@ skip the check or relax application policy.
   installed lifetime. The policy's `require` block depends on their types.
 - `%posttrans selinux` installs the compiled `.pp` into the explicit
   `automotive` store at priority **200** (`semodule -n -s automotive -X 200 -i`).
-  This is after the package-level install scriptlets, including the current
+  This is after the package-level install scriptlets, including the
   vSomeIP RPM's `%post`. `-n` avoids a kernel reload during the store commit.
 - Where `selinuxenabled` reports enabled, the scriptlet requests a separate
   reload with `semodule -s automotive -R` and restores the existing executable
   labels. In an offline installroot where SELinux is not enabled, the kernel
   reload is deferred until boot; the image builder is responsible for image
-  filesystem labeling. This follows the observed vSomeIP package's separation
-  of store changes and kernel reload. The offline builder must not expose a
+  filesystem labeling. The offline builder must not expose a
   writable host SELinux policy interface as though it were the target kernel.
 - The module must be present at priority 200 and enabled after installation.
   Failures are reported, with a nonzero scriptlet exit code, not discarded.
@@ -62,26 +53,25 @@ skip the check or relax application policy.
   is absent. A live kernel reload is attempted after removal. No custom
   file-context declarations exist in this TE-only module, so there is no
   module-specific labeling to undo on erase. Local modules are preserved.
-- Do not copy vSomeIP's `extra_varrun` deletion or `varrun-convert.sh` calls:
-  the auto-apps module adds no new file-context or varrun mappings.
+- The auto-apps module is TE-only and adds no file-context or varrun mappings.
 
 The explicit commands are intentional: RPM macro expansions can vary across
 policy packages and releases; a failed policy installation must not be hidden.
 
 ## Build and fresh-image acceptance
 
-Apply this delta on top of the project and the preceding Tekton/access deltas.
-Commit the changes before building, because `Makefile.rpm` archives Git HEAD
-and calculates the release from Git history. The SPEC and source archive are
-now regenerated for every `rpm` or `srpm` target (even when only HEAD changes).
-Publish both RPMs together and remove stale higher-version repository copies.
+Commit the sources before building: `Makefile.rpm` archives Git HEAD and
+calculates the release from Git history. The SPEC and source archive are
+regenerated for every `rpm` or `srpm` target. Use matching RPM versions in
+the application container and image manifest. Publish both RPMs together for
+non-CI builds; CI uses its isolated per-run repository.
 
 ```sh
 python3 tests/ci/test_selinux_packaging.py
 make -f Makefile.rpm rpm
 ```
 
-Build a fresh AutoSD image with the new RPM pair. On its root OS, without
+Build an AutoSD image with the matching RPM pair. On its root OS, without
 manually installing the module or changing enforcement, inspect:
 
 ```sh
@@ -100,46 +90,26 @@ verification diagnostics, both policy modules enabled, `200 auto-apps pp`
 (or `cil` if the store retains only CIL) and `Enforcing`. The Controller must
 report valid MemoryMax, CPUWeight and CPU affinity for Multimedia as well as
 QM, Engine and Sensors. The Tekton guest checks enforce these requirements,
-including exact stored CIL and the other allow permissions from the incident.
+including exact stored CIL and live allow permissions.
 
-## Existing installations: legacy priority 400
+## Policy overrides and troubleshooting
 
-A legacy package or a manual `semodule -i` may have installed a priority-400
-copy. The new RPM does not silently delete that copy, since it might contain
-an intentional local administrator override. It warns if a higher-priority
-copy is present. Fresh CI images reject duplicates of the auto-apps module.
+The package owns only the priority-200 copy of the module. It preserves
+administrator overrides and warns if a higher-priority copy exists. CI images
+require exactly one enabled auto-apps module at priority 200. If validation
+finds another priority, inspect the store and the module's ownership; remove
+only a verified unintended override with the matching `semodule -s automotive -X <priority> -r auto-apps` command after backing it up. Do not remove
+intentional local policy. For immutable deployments correct the image inputs
+and rebuild.
 
-After installing the new RPM, first inspect both priorities. On a writable
-**test system only**, if the priority-400 module is confirmed to be the obsolete
-package/manual debug copy, back it up and remove that exact priority:
+RPM header verification must run with a correct system clock, valid trust
+keys and normal signature/digest checks. An exit-zero query with diagnostics
+about skipped headers is a validation failure. CI synchronizes the guest
+clock before RPM queries. Diagnose clock, trust configuration, RPM inputs and
+image construction if verification fails; do not suppress signature/digest
+checks or rebuild the RPM database as an acceptance workaround.
 
-```sh
-mkdir -p /root/auto-apps-policy-backup
-(cd /root/auto-apps-policy-backup && \
- semodule -s automotive -X 400 --hll -E auto-apps)
-semodule -s automotive -X 400 -r auto-apps
-semodule -s automotive -lfull | grep -E 'auto-apps|vsomeip'
-```
-
-Do not remove the override before confirming the priority-200 module is
-installed. Do not remove a deliberately customized local module. If the image
-is immutable, rebuild it instead of attempting a live migration. If there are
-higher priorities other than 400, inspect those separately.
-
-## Independent RPM header failure
-
-The observed `bash-5.2.26-7.el10.aarch64` header failed RSA/SHA256 signature
-verification, even though its digests were OK and `/bin/sh` worked. This made
-RPM skip the provider of `/bin/sh`. Querying with `--nosignature` established
-that connection; it is **not** an acceptance workaround. This change does not
-repair the CentOS/RPM header signature or change trust keys, repositories,
-SELinux enforcement, or verification settings. The Tekton validation now
-fails on header/query diagnostics (including an exit-zero skipped header) and
-on dependency failures. If the header issue recurs, investigate the source RPM,
-key/trust configuration and image creation separately, without disabling
-verification or rebuilding the RPM database as a workaround.
-
-## Evidence and limitations
+## Verification and limitations
 
 The regression tests execute the SPEC's shell bodies with simulated SELinux
 commands and the real guest validation functions with simulated RPM and

@@ -35,10 +35,8 @@ writes. Only a manual resource SET invokes the bounded `systemctl set-property`
 subprocess. Periodic reads never spawn `systemctl`. For QM, all
 resource operations run under the **QM systemd manager**, not the Root manager.
 The QM SOME/IP proxy uses the packaged `/usr/share/auto-apps/vsomeip-ipc.json`
-with the proven UDS route, not the old, refused `10.88.0.1:31000` TCP endpoint.
-The global `/etc/vsomeip.json` files are not modified. The older optional
-`configure-qm-agent-vsomeip.py` utility remains available for diagnostics, but
-is **not** in the QM agent's normal startup path.
+with local UDS routing. The packaged diagnostic utility
+`configure-qm-agent-vsomeip.py` is not part of the QM agent's startup path.
 
 The Root controller does not require the QM service or routing socket to
 start. Its native Root resource helper remains a local dependency; periodic
@@ -48,16 +46,11 @@ dispatch depend on registration and endpoint availability. Deregistration
 invalidates remote health/values and clears queued commands; an in-flight
 operation may already have taken effect and must not be assumed rolled back.
 The normal vSomeIP re-registration path and fresh GETs restore telemetry.
-Because the sole routing host is now subject to QM limits, a QM failure may
+Because the sole routing host is subject to QM limits, a QM failure may
 interrupt the control/health UI and cross-partition service discovery even
 while all Root processes continue running. Local process availability does
 not imply end-to-end communication availability. The demo is not a safety
 architecture in which an ASIL function relies on QM for its safe operation.
-
-**Migration:** The older native `auto-apps-qm-agent.service` must be absent or
-disabled on an upgraded target, to prevent duplicate client ID `0x1005`.
-Only the new QM Quadlet offers that SOME/IP service. The old native Root
-`auto-apps-controller.service` likewise must not run beside `controller.service`.
 
 ## Controller resource socket activation
 
@@ -81,23 +74,19 @@ of falling back to a second bind or unlinking a foreign path.
 
 Both native helpers use `Type=notify`, signalling `READY=1` after the inherited
 listener is validated. The corresponding Quadlet is ordered after the helper;
-resource tuning retains the fixed 28-byte ATC1 command protocol; the new
-read-only ATR1 query is 12 bytes, with a 40-byte response. The
-native agents no longer need `ReadWritePaths` for listener creation. The QM
-socket unit owns the private `/run/auto-apps-qm-agent` directory: do not use
-`RuntimeDirectory=` in the helper at the same time. The QM proxy mounts the
-QM-local socket directory read-only; it no longer receives the obsolete
-Root-created `/run/auto-apps-qm-agent` or Root Controller socket mounts.
-Root/QM vsomeip and DLT continue using the shared `/run/ipc`, `/run/vsomeip`
-and `/run/dlt` mount paths. The outer bind mounts are now defined as JSON
-in `/etc/qmc.conf.d/50-volumes.conf`; application Quadlets still use
-`Volume=` internally. The host tmpfiles and vSomeIP/DLT socket units are
-required and ordered before `qm.service` by
-`/etc/systemd/system/qm.service.d/50-auto-apps-ipc.conf`. This avoids a race
-with qmc's earlier boot startup.
-**Security note:** the Root host socket still resides under `/run/ipc`, which is
-shared with QM for existing middleware needs. Its directory entry may therefore
-be visible from QM despite the removed *direct* Controller directory mount.
+resource tuning uses the fixed 28-byte ATC1 command protocol; the read-only
+ATR1 query is 12 bytes, with a 40-byte response. The QM socket unit owns the
+private `/run/auto-apps-qm-agent` directory. Only the QM proxy mounts the
+QM-local socket directory read-only. The Root controller mounts its own
+private resource-agent directory read-only. The shared vSomeIP and DLT
+paths `/run/ipc`, `/run/vsomeip` and `/run/dlt` are outer QM JSON bind mounts
+in `/etc/qmc.conf.d/50-volumes.conf`; application Quadlets use `Volume=`.
+The host tmpfiles and DLT socket unit are required and ordered before
+`qm.service` by `/etc/systemd/system/qm.service.d/50-auto-apps-ipc.conf`.
+The sole routing manager in QM creates the SOME/IP listener itself.
+**Security note:** the Root host socket resides under `/run/ipc`, which is
+shared with QM for middleware. Its directory entry may therefore
+be visible from QM even without a direct Controller directory mount.
 Mode `0700` on its directory, mode `0600` on the socket, peer credential
 checks and the automotive SELinux policy must enforce access control; a
 filesystem pathname alone does not provide partition isolation.
@@ -105,34 +94,9 @@ filesystem pathname alone does not provide partition isolation.
 A native QM systemd service **must not** use the Quadlet-specific
 `SecurityLabelType=` setting; that directive is only used on the
 `controller-qm-agent.container` (`qm_container_ipc_t`). Do not change SELinux
-to permissive or grant broad privileges as part of this fix. Socket inode
+to permissive or grant broad privileges for diagnosis. Socket inode
 labels and `SO_PEERCRED` UID=0 checks remain security boundaries requiring
 on-target validation.
-
-### Migration from the legacy socket arrangement
-
-The previous manifest mistakenly enabled **two Root socket units**, with
-`controller.socket` pointing to the Root `host.sock` and
-`auto-apps-controller-host-agent.socket` pointing to the *QM* `qm.sock`.
-Both specified `ListenStream`, whereas the clients require SOCK_SEQPACKET.
-This could cause a "refusing to replace foreign path" startup error in the
-native agent. In the new image, **only the correctly paired Root socket** is
-delivered and enabled. The QM socket unit exists **inside QM**, not Root.
-
-For **in-place upgrades**, first stop/disable the obsolete Root
-`controller.socket` if it is still installed, and verify that no other
-process is listening on `host.sock` before starting the new unit. Do not
-blindly `rm` socket nodes during a live upgrade. A clean boot of the rebuilt
-AIB image resets `/run` and avoids legacy socket nodes; the new socket units
-will create the appropriate paths. Also ensure the old native
-`auto-apps-qm-agent.service` and old `auto-apps-controller.service` are not
-running alongside the current containerized SOME/IP services.
-
-**SELinux warning:** Socket activation resolves path ownership and listener
-startup conflicts, but it does not by itself grant container processes
-permission to connect to the socket inode. Investigate actual AVC records
-and add only narrowly scoped policy rules if needed. Avoid `--privileged`,
-`chmod 777` and host D-Bus mounts.
 
 ## Monitor and manual tuning
 
@@ -142,8 +106,8 @@ The RPM ships a **demo-only default PIN `1234`**, stored as a PBKDF2 verifier
 at `/etc/auto-apps/controller-password.hash` (0600, parent 0700). It is not
 pre-entered in the prompt. Replace it for any non-demo deployment; this local
 console lock is not SOME/IP authentication. RPM upgrades preserve modified
-verifiers via `%config(noreplace)`. A missing or invalid verifier still fails
-closed: there is no fallback to the factory PIN. Radio, video and the existing
+verifiers via `%config(noreplace)`. A missing or invalid verifier fails
+closed: there is no fallback to the factory PIN. Radio, video and the
 interference monitor are unaffected.
 
 For the AutoSD deployment, first enter QM from Root with `qmc exec -t bash`.
@@ -198,8 +162,8 @@ multimedia-client
 The verifier is loaded when the client starts. After changing it, restart the
 client. Missing, malformed, symlinked, non-regular or group/other-accessible
 verifier files fail closed. Keep backups private: a verifier can be used to
-try passwords offline. The factory demo PIN is publicly known; there is no
-new server-side secret or SELinux permission. Building the client
+try passwords offline. The factory demo PIN is publicly known; this mechanism provides no
+server-side credential check or SELinux authorization. Building the client
 requires OpenSSL development headers (`openssl-devel` on AutoSD/Fedora).
 
 ### Interactive access and tuning
@@ -209,7 +173,7 @@ requires OpenSSL development headers (`openssl-devel` on AutoSD/Fedora).
   radio-client process. Escape cancels the prompt without opening the view.
   Subsequent opens in the same process need no password.
 - `T`: while in the resource view, enable `[EDIT]` without a second password
-  check. This still requires a connected, fresh Controller with server tuning
+  check. This requires a connected, fresh Controller with server tuning
   enabled. The tuning grant lasts until the radio client exits (`Q`); pressing
   `T` again is idempotent and does not lock the session.
 - In a prompt, use Enter to confirm, Backspace to delete, Ctrl+U to clear and
@@ -241,11 +205,11 @@ memory/affinity bounds are independent from synthetic demo workload budgets.
 
 ### Outer QM runtime and resource hierarchy
 
-The qmc/crun-based QM service replaces the outer Podman container. Its
+The outer QM container uses the qmc/crun-based systemd service. Its
 upstream unit uses `Slice=-.slice`, `Delegate=yes` and
 `DelegateSubgroup=supervisor`: QM is normally a peer of `system.slice` and
 `user.slice`, with a delegated payload cgroup beneath `qm.service`. Inner
-application services (including `multimedia.service`) remain managed by the
+application services (including `multimedia.service`) are managed by the
 QM-local systemd/Podman stack. The actual hierarchy is observable via
 `systemctl show -p Slice -p ControlGroup qm.service engine.service` and
 `systemd-cgls` on Root. Do not compare the QM and Engine CPUWeight numbers as
@@ -254,32 +218,26 @@ root level, and the Engine competes with other services within that slice.
 CPUWeight is a relative scheduling weight, not a CPU reservation or a CPU
 utilization percentage. `idle` is a separate scheduling mode.
 
-The Root helper continues to target `qm.service` through systemd and discovers
-its actual `ControlGroup` dynamically (including its parent effective CPU
-mask). The QM helper continues to target its local `multimedia.service`.
-No change to the protocol, whitelisted units, tuning bounds or automatic
-mitigation policy is needed for this migration.
+The Root helper targets `qm.service` through systemd and discovers its actual
+`ControlGroup` dynamically (including its parent effective CPU mask). The QM
+helper targets its local `multimedia.service`.
 
 The manifest sets `MemoryMax=40%` and `CPUWeight=idle` in
 `/etc/systemd/system/qm.service.d/60-auto-apps-resources.conf`. The controller
 reads/tunes the service limit, not a separate qmc JSON `memory-max` limit.
-The old manifest-level `qm.memory_limit` setting is replaced by this single
-project-owned service drop-in; a qmc-compatible AIB must not emit legacy outer
-Quadlets or a hidden independent payload cap. The default limit covers the
-launcher and its entire QM subtree. Runtime changes still use
-`systemctl set-property --runtime` with the existing checks. A stricter
-ancestor/payload limit would constrain that tuning and must be investigated.
+A qmc-compatible AIB must not emit outer Quadlets or an independent finite
+payload cap. The default limit covers the launcher and its entire QM subtree.
+Runtime changes use `systemctl set-property --runtime` with the helper's value
+checks. A stricter ancestor/payload limit would constrain that tuning and must
+be investigated.
 The CI target validator checks the unit and kernel memory limit and rejects an
 additional finite OCI payload memory cap.
 
-The Controller snapshot protocol is **ATC4** (previously ATC3). In addition
-to automatic policy state it includes the parent effective CPU mask and
-windowed CPU diagnostics for Engine and Multimedia. The decoder accepts
-legacy ATC3 snapshots, but old clients cannot decode ATC4. The existing
-fixed 28-byte `ATC1` command protocol and SOME/IP IDs are unchanged.
-The read-only `ATR1` request/response bundles the three resource values,
-individual statuses and the parent mask. Both helpers and the QM proxy
-must be updated with the Controller.
+The Controller snapshot protocol is **ATC4**, including automatic policy
+state, the parent effective CPU mask and windowed CPU diagnostics for Engine
+and Multimedia. Tuning commands use the fixed 28-byte `ATC1` protocol. The
+read-only `ATR1` request/response bundles the three resource values, individual
+statuses and the parent mask. Deploy matching Controller, proxy and helpers.
 
 CPU-budget changes use 5 ms increments. Engine/Multimedia requests greater
 than the configured period are rejected by the target service. Affinity
@@ -305,9 +263,9 @@ separate CPU and RAM states, the configured period/deadline, completed jobs,
 worker CPU utilization, work-only off-CPU time, cumulative and windowed work
 and cycle misses, skipped releases, lateness of releases/Engine phase changes,
 and the measured miss rate. Engine/Multimedia health uses `demo_health` v2;
-Sensors retains v1 and does not provide these synthetic-job diagnostics.
+Sensors uses v1 and does not provide these synthetic-job diagnostics.
 
-Work interference retains the previous threshold (`target CPU ms * 1.10 +
+Work interference uses the threshold (`target CPU ms * 1.10 +
 10 ms`). Cycle deadlines instead measure completion relative to the anchored
 release; missed slots are counted and not replayed. A synthetic CPU warning
 remains visible for two seconds after a miss; setting the budget to zero
@@ -336,7 +294,7 @@ periods/deadlines can be changed through `ENGINE_DEMO_PERIOD_MS`,
 Periods are 5–2000 ms; deadlines are 1 ms through the period. CPU budget
 zero disables synthetic CPU work; nonzero peak budget must fit the period.
 Drive/Reverse/Parking and radio-only use half the peak; Fast and moving
-video use the full peak. The supplied Multimedia mutex now defaults to FREE
+video use the full peak. The supplied Multimedia mutex defaults to FREE
 for a stable baseline, but HELD remains available for deliberate interference.
 RT scheduling remains opt-in and is not automatically enabled.
 
@@ -386,7 +344,7 @@ forces a new GET, and backs off instead of repeating writes blindly.
 
 The policy captures the baseline from the first confirmed GET. Optionally
 `AUTO_APPS_MM_CPU_BASELINE_MS=25` defines the desired initial target, even
-if a previous Controller already reduced the running Multimedia process.
+if the running Multimedia budget is below the desired target at Controller startup.
 The supplied AIB manifest uses this value, matching
 `RADIO_DEMO_CPU_MS=25`. A successful **manual** Multimedia CPU change becomes
 the new baseline and cancels the current recovery interval.
@@ -406,10 +364,10 @@ CPU utilization will meet any target under all workloads.
 
 ## Build and deployment
 
-The native helper now links `libsystemd` (build dependencies: `systemd-devel`
-and `pkgconfig`). Unpack the change overlay at the project root, commit if building via
-`Makefile.rpm` (`git archive HEAD`), and rebuild the RPM, application container
-image, and AIB image from `auto-apps.aib.yml`.
+The native helper links `libsystemd` (build dependencies: `systemd-devel`
+and `pkgconfig`). Build the RPM from committed sources (`Makefile.rpm` uses
+`git archive HEAD`), then build the application container and AIB image from
+`auto-apps.aib.yml`.
 
 Root checks (on the AutoSD Root host):
 
@@ -438,10 +396,8 @@ journalctl -b -u auto-apps-qm-resource-agent.socket -u auto-apps-qm-resource-age
 systemctl show multimedia.service -p CPUWeight -p MemoryMax -p ControlGroup -p ActiveState
 ```
 
-An inherited listener failure is now logged as
-`HOST-AGENT: systemd socket activation: <reason>`; the old
-`refusing to replace foreign path` and `HOST-AGENT: bind` paths are no longer
-used. First confirm that **both socket and service units** are active before
+An inherited listener failure is logged as
+`HOST-AGENT: systemd socket activation: <reason>`. First confirm that **both socket and service units** are active before
 interpreting any QM `OFFLINE` value. Look for `RESOURCE-AGENT: scope=QM` and
 `VSOMEIP identity: Controller QM Agent client=0x1005`. A live socket unit and
 successful helper start still do not guarantee SELinux permits the

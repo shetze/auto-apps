@@ -360,6 +360,23 @@ print(data)
 PY_META
 }
 
+# Require the exact package identity in the requested filesystem. In particular,
+# the outer QM rootfs has its own RPM database, separate from nested Podman.
+verify_package_version() {
+    local expected=$1 package=$2; shift 2
+    local actual context
+    context=${*:-Root}
+    if ! actual=$("$@" /usr/bin/rpm -q --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' "$package" 2>&1); then
+        printf 'CI: RPM query failed for %s (%s): %s\n' "$package" "$context" "$actual" >&2
+        return 1
+    fi
+    if [[ $actual != "$expected" ]]; then
+        printf 'CI: RPM identity mismatch for %s (%s): expected %s, got %s\n' "$package" "$context" "$expected" "$actual" >&2
+        return 1
+    fi
+    echo "CI: verified RPM $actual ($context)"
+}
+
 check_hash() {
     local path=$1; shift
     local expected actual
@@ -392,11 +409,10 @@ sestatus
 sestatus | grep -E 'Loaded policy name:[[:space:]]+automotive$'
 verify_rpm_database
 # All RPM copies must be the exact build, not a numerically higher old package.
-qf='%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n'
 app=$(read_meta packages auto-apps)
 policy=$(read_meta packages auto-apps-selinux)
-[[ $(rpm -q --qf "$qf" auto-apps) == "$app" ]]
-[[ $(rpm -q --qf "$qf" auto-apps-selinux) == "$policy" ]]
+verify_package_version "$app" auto-apps
+verify_package_version "$policy" auto-apps-selinux
 # Check the copies in the running containers as well as native helpers.
 for name in engine-service multimedia-service multimedia-client sensors-service controller-service controller-qm-agent controller-host-agent; do
     check_hash "/usr/bin/$name"
@@ -448,19 +464,19 @@ for unit in multimedia.service routingmanagerd.service controller-qm-agent.servi
 done
 wait_active verify_qm_router_listener
 verify_shared_qm_socket /run/dlt/dlt.socket
-[[ $(qmc exec podman exec systemd-routingmanagerd rpm -q --qf "$qf" auto-apps) == "$app" ]]
+verify_package_version "$app" auto-apps qmc exec podman exec systemd-routingmanagerd
 check_hash /usr/share/auto-apps/vsomeip-ipc.json qmc exec podman exec systemd-routingmanagerd
-[[ $(qmc exec rpm -q --qf "$qf" auto-apps) == "$app" ]]
+verify_package_version "$app" auto-apps qmc exec
 check_hash /usr/bin/controller-host-agent qmc exec
 for binding in 'engine engine-service' 'sensors sensors-service' 'controller controller-service'; do
     read -r name binary <<<"$binding"
-    [[ $(podman exec "systemd-$name" rpm -q --qf "$qf" auto-apps) == "$app" ]]
+    verify_package_version "$app" auto-apps podman exec "systemd-$name"
     check_hash "/usr/bin/$binary" podman exec "systemd-$name"
     check_hash /usr/share/auto-apps/vsomeip-ipc.json podman exec "systemd-$name"
 done
 for binding in 'multimedia multimedia-service' 'controller-qm-agent controller-qm-agent'; do
     read -r name binary <<<"$binding"
-    [[ $(qmc exec podman exec "systemd-$name" rpm -q --qf "$qf" auto-apps) == "$app" ]]
+    verify_package_version "$app" auto-apps qmc exec podman exec "systemd-$name"
     check_hash "/usr/bin/$binary" qmc exec podman exec "systemd-$name"
     check_hash /usr/share/auto-apps/vsomeip-ipc.json qmc exec podman exec "systemd-$name"
 done

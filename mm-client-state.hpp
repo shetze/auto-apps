@@ -469,6 +469,14 @@ struct ClientState {
             ++generation;
     }
 
+    // The basic radio and expanded monitor share the same parking control.
+    // Video-only playback has no parking shortcut. The caller handles modal
+    // password/controller input before dispatching ordinary shortcuts.
+    bool can_toggle_parking(bool monitor_visible, bool video_visible, bool pending) const {
+        return (monitor_visible || !video_visible) && !pending &&
+               engine.availability == Availability::Available && parking_hold_seen;
+    }
+
     void refresh_engine_mode(std::chrono::steady_clock::time_point now) {
         if (mode_field_seen && !mode_stale &&
             now - mode_received_at > std::chrono::seconds(4)) {

@@ -130,7 +130,9 @@ int main() {
     assert(!demo_modes::media_load(true, false, EngineMode::Fast));
 
     mm_ui::ClientState client;
+    assert(!client.can_toggle_parking(false, false, false));
     client.engine_availability(true);
+    assert(!client.can_toggle_parking(false, false, false)); // no hold field yet
     client.reverse_event(true);
     assert(client.direction == mm_ui::Direction::Reverse);
     const auto now = std::chrono::steady_clock::now();
@@ -150,17 +152,24 @@ int main() {
     assert(!client.mode_stale);
     client.parking_hold_event(true);
     assert(client.parking_hold_seen && client.parking_hold_enabled);
+    assert(client.can_toggle_parking(false, false, false)); // basic radio
+    assert(client.can_toggle_parking(true, false, false));  // monitor
+    assert(client.can_toggle_parking(true, true, false));   // monitor overlay
+    assert(!client.can_toggle_parking(false, true, false)); // video only
+    assert(!client.can_toggle_parking(false, false, true)); // request in flight
     client.mode_event(EngineMode::Parking, now + 7s);
     assert(client.direction == mm_ui::Direction::Parking);
     assert(!client.fast_or_last_known_fast());
     client.parking_hold_event(false);
     assert(!client.parking_hold_enabled);
+    assert(client.can_toggle_parking(false, false, false)); // enable hold again
     assert(!client.fast_or_last_known_fast());
     client.mode_event(EngineMode::Reverse, now + 7s);
     assert(client.direction == mm_ui::Direction::Reverse);
     client.engine_availability(false);
     assert(client.direction == mm_ui::Direction::Unknown);
     assert(!client.parking_hold_seen);
+    assert(!client.can_toggle_parking(false, false, false));
 
     std::cout << "60-second parking cycle, hold/release, CPU load, UI and volume passed\n";
 }

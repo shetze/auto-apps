@@ -2,30 +2,15 @@
 
 ## Integration
 
-Extract the delta into the root of the auto-apps Git repository. The archive adds
-`.tekton/`, `scripts/`, `tests/ci/` and this document. It does not replace the
-existing AIB manifest, production Containerfile, CMake files, RPM SPEC or
-SELinux policy. Review and commit the files before triggering the first build:
-
-```sh
-tar -xzf /path/to/auto-apps-tekton.tar.gz
-git add .tekton scripts tests/ci TEKTON.md
-git commit -m 'ci: add ARM64 Tekton build and AutoSD runtime validation'
-git push
-```
-
-The pipeline follows the supplied Tekton example's OpenShift Pipelines as Code,
-Automotive Dev Operator (CAIB), Jumpstarter and QEMU architecture. Pushes to
-`main` and pull requests targeting `main` trigger it. The default development
-build image is **quay.io/shetze/codespaces:new** for checkout and the already
-working native RPM build. The OCI build resolves the operator-provided `openshift-pipelines/buildah`
-Task using the Tekton cluster resolver. The platform controls its Buildah
-image and execution settings.
-The CAIB workspace uses the platform default toolchain image, not Codespaces.
-The example's separate RHADP builder,
-pipeline and exporter tool images remain responsible for CAIB/Jumpstarter
-orchestration. The application's runtime container is based on the same
-CentOS Stream 10 ARM64 base as the existing project Containerfile.
+The repository contains the Tekton PipelineRun in `.tekton/`, task definitions,
+setup and CI scripts in `scripts/`, and tests in `tests/ci/`. Pushes to `main`
+and pull requests targeting `main` trigger OpenShift Pipelines as Code (PaC).
+Provision the buildspace, webhook and release permissions as described below.
+The default ARM64 checkout/RPM build image is `quay.io/shetze/codespaces:new`.
+The OCI build resolves the operator-provided `openshift-pipelines/buildah`
+Task using the Tekton cluster resolver. CAIB uses the platform default
+workspace toolchain; RHADP builder, pipeline and exporter images orchestrate
+CAIB/Jumpstarter. The application container is based on CentOS Stream 10 ARM64.
 
 ## Pipeline stages
 
@@ -37,11 +22,8 @@ The project-local `auto-apps-clone` task uses Git in the configured build image
 and checks out the exact event SHA, full ancestry and all advertised tags into
 an empty per-run PVC. It assumes a public GitHub HTTPS repository (as used by
 auto-apps); private repositories require separate checkout authentication.
-It does not initialize submodules, consistent with the original pipeline.
-An Artifact Hub 404 for `git-clone:0.9` occurs before a PipelineRun exists;
-updating this repository's pipeline and pushing to `main` fixes that resolver
-dependency without changing cluster configuration or RBAC.
-Run `python3 tests/ci/test_clone_task.py` for offline regression tests.
+Submodules are not initialized.
+Run `python3 tests/ci/test_clone_task.py` for offline checkout tests.
 
 | Task | Purpose |
 | --- | --- |
@@ -64,8 +46,8 @@ name is derived from the namespace and PipelineRun name.
 
 The CI manifest excludes the unrelated starter package `auto-app` from the
 production example manifest. The test only installs the relevant auto-apps
-packages; existing vsomeip, dlt, QM, other required repos and service settings
-are preserved. The app container name remains `localhost/auto-apps` inside
+packages, using the configured vSomeIP, DLT, QM and other repository/service
+settings. The app container name remains `localhost/auto-apps` inside
 both partitions. Dependencies are still resolved from the configured upstream
 repositories: this is artifact isolation, not a fully reproducible hermetic
 system build. The `codespaces:new` and orchestration tool tags are mutable.
@@ -74,7 +56,7 @@ with a Pipelines operator upgrade; record the resolved Task and image digest
 for controlled deployments.
 
 For the release-enabled pipeline, run the separate release provisioning script
-before pushing the update (see [Release promotion](#release-promotion)).
+before triggering a release-enabled run (see [Release promotion](#release-promotion)).
 
 ## Provision, delegate access and trigger
 
@@ -222,11 +204,9 @@ repository-specific PAT and configure PaC trusted-author/approval controls.
 Do not grant this role to an untrusted external contributor or the general
 `platform-users` group. A separate observer role without secret access would
 be needed for such users; not provided here. No blanket group grant is made.
-Existing grants from older setup scripts (including any manually added
-`platform-users` edit or admin role) remain effective until explicitly removed
-by the administrator. RBAC is additive; the script does not revoke unrelated
-permissions or promise the user's total effective access is limited to this
-role. Inspect existing bindings and user/group memberships on migration.
+RBAC is additive; the script does not revoke unrelated permissions or promise
+that the user's total effective access is limited to this role. Audit existing
+bindings and user/group memberships separately.
 
 ### 4. RBAC contract: bootstrap administrator and pipeline ServiceAccount
 
@@ -242,14 +222,11 @@ The bootstrap requires `cluster-admin` **or** equivalent delegated privileges:
 
 These are administrative bootstrap permissions, **not** rights granted to the
 human operator. Normal authentication/API discovery is also required. The
-bootstrap relies on admission policies allowing these objects. The optional
-`scripts/devspace.sh <username>` is a different administrative workflow from
-the example; it grants namespace `admin` for a Dev Spaces namespace and is
-not required for the buildspace. It is not covered by the delegated user role.
+bootstrap relies on admission policies allowing these objects.
 
 The `pipeline` ServiceAccount is a separate identity. The bootstrap binds the
 existing platform ClusterRoles `pipelines-access-role` and
-`jumpstarter-access-role` locally, as in the supplied example, and adds a local
+`jumpstarter-access-role` locally and adds a local
 Role for `create/get/delete` of dynamic per-run client Secrets. These Secrets
 cannot be limited by RBAC name prefixes. The ServiceAccount is therefore
 trusted with the namespace's secrets and should run only approved CI code.
@@ -276,9 +253,8 @@ including Jumpstarter client lifecycle and lease policy, CAIB workspace and
 image-build access, internal registry access, SCC/admission and storage. The
 bootstrap deliberately does not install a ClusterRoleBinding or grant blanket
 rights to other shared namespaces. The direct Kubernetes access checks are not
-a complete test of provider authentication or authorization; the first real
-PipelineRun remains necessary. The actual external-role rules and provider
-versions were not available in the delivery environment.
+a complete test of provider authentication or authorization; a real
+PipelineRun is required to establish platform integration.
 
 ### 4a. Jumpstarter runtime provisioning (explicit administrator opt-in)
 
@@ -325,8 +301,7 @@ any Client in `auto-jumpstarter`. This may expose other clients' or platform
 credentials; the existing CLI workflow is only appropriate for explicitly
 trusted CI identities in an isolated demo environment. Review PaC admission
 and trusted-author/PR policies before applying the grant. For untrusted or
-multi-tenant workloads, use a dedicated Jumpstarter namespace (requires an
-explicit pipeline/endpoint migration) or a trusted service that mediates
+multi-tenant workloads, use a dedicated Jumpstarter namespace (requires matching pipeline and endpoint configuration) or a trusted service that mediates
 client provisioning and returns only the run's credentials. Do not apply
 this grant in such an environment without that isolation. The script prints
 commands to revoke only its own Role and RoleBinding. Existing external
@@ -338,54 +313,26 @@ that script verifies only the human operator. All three administrative
 including ServiceAccount/group impersonation. A namespace-read denial for
 an ordinary user is expected and is not grounds for elevating that user.
 
-### 5. Migration from the original setup
-
-Extract the access-update archive into the same project root, commit it, and
-have an administrator run `grant-buildspace-access.sh` once for each intended
-operator. The old webhook and Secret are retained if present. Inspect previous
-RoleBindings (including legacy `platform-users` grants) before revoking them.
-This change replaces the former single-script privileged setup; neither an
-ordinary user nor an administrator must enter a PAT to run the grant script.
-
 ## Platform-standard Buildah container builds (no Shipwright)
 
-### Migration of an existing buildspace
+### Provision and verify Buildah access
 
-Extract the standard-Buildah update into the existing repository. Remove the
-obsolete project-local Task and script explicitly; extracting an archive
-cannot delete existing files. The regression tests require these deletions.
-Use the same OpenShift administrator context and repository/`BUILDSPACE_NAMESPACE`
-as for the original installation before pushing the new PipelineRun definition:
+`grant-buildspace-access.sh` provisions the Buildah identity through
+`grant-container-build-access.sh`. An administrator can also run the grant
+script independently or use its read-only preflight:
 
 ```sh
-tar -xzf /path/to/auto-apps-tekton-standard-buildah-update.tar.gz
-git rm --ignore-unmatch .tekton/tasks/auto-apps-build-container.yaml scripts/ci/build-container.sh
-unset BUILDAH_SCC
 oc whoami
 scripts/grant-container-build-access.sh
 scripts/grant-container-build-access.sh --check
 python3 tests/ci/test_buildah_pipeline.py
-python3 tests/ci/test_clone_task.py
-# Review, commit and push the update; the existing PaC webhook starts the run.
 ```
 
-This returns the Buildah ServiceAccount's existing namespaced SCC grant to
-`pipelines-scc`. It does not create, modify or delete any cluster SCC. Any SCC
-created during user namespace experiments or legacy `auto-apps-registry-ca`
-ConfigMap is no longer needed by this pipeline. They are intentionally not
-deleted automatically: inspect other consumers before removing them. Any
-extra grants added outside the setup script are not revoked automatically.
-Cancel any stalled old PipelineRun before starting another run. Existing
-PipelineRuns retain their original definitions.
+The grant uses the operator-provided `pipelines-scc`. It does not create,
+modify or delete cluster SCCs. The delegated user's check verifies human
+rights; the administrator's `--check` verifies runtime service accounts.
 
-This is the administrative step for the standard Buildah migration. Separately provision release promotion as described below. Do not
-rerun `buildspace.sh`, change the GitHub PAT, install Shipwright, or alter the
-CAIB workspace image allowlist. Fresh installations run the same migration
-from `grant-buildspace-access.sh`. The ordinary operator's role is unchanged;
-`check-buildspace-access.sh` checks human rights, whereas the administrator's
-`--check` verifies the two runtime identities without mutating resources.
-
-The migration checks the existing namespace label and PaC Repository URL.
+The script checks the namespace label and PaC Repository URL.
 It reads the AIB namespace from `builder-devspaces-config` (default
 `automotive-dev-operator-system`). It assumes the actual AIB build pods use
 `ado-build`, as in current Automotive Dev Operator upstream. Verify the
@@ -410,7 +357,7 @@ resources; create/apply the namespaced ServiceAccount, ImageStream, Role and
 RoleBindings;
 use/bind the respective permissions, and impersonate both service accounts
 with their normal authenticated groups for authorization checks. The user
-never needs these administrative rights. All newly written objects are in
+never needs these administrative rights. All objects written by this grant are in
 the project buildspace.
 
 ### Identities, security and registry
@@ -419,7 +366,7 @@ the project buildspace.
 | --- | --- |
 | `auto-apps-container-builder` ServiceAccount | Used only by the `build-container` PipelineTask via `spec.taskRunSpecs[].serviceAccountName` (Tekton v1). |
 | `auto-apps-container-build-scc` Role and RoleBinding | Grant `use` of the existing `pipelines-scc` only to the dedicated SA in the buildspace. |
-| `auto-apps-container-image-builder` RoleBinding | `system:image-builder` to the new SA in the buildspace. |
+| `auto-apps-container-image-builder` RoleBinding | `system:image-builder` to the dedicated SA in the buildspace. |
 | `auto-apps-container-image-puller` RoleBinding | `system:image-puller` in the buildspace to the named AIB SA in the builder namespace. |
 | `auto-apps` ImageStream | All run-specific application image tags in the buildspace. |
 
@@ -432,17 +379,14 @@ SCC or one incompatible with the standard Task's UID/capability requirements,
 including an SCC requiring a pod user namespace. No custom SCC is required.
 
 The `build-container` PipelineTask uses the Tekton cluster resolver with
-`kind=task`, `name=buildah`, `namespace=openshift-pipelines`. Its input contract
-was checked against the installed Task: `IMAGE`, `DOCKERFILE`, `CONTEXT`,
+`kind=task`, `name=buildah`, `namespace=openshift-pipelines`. Its required interface is: `IMAGE`, `DOCKERFILE`, `CONTEXT`,
 `BUILD_EXTRA_ARGS`, `TLS_VERIFY` and `SKIP_PUSH`; results `IMAGE_URL` and
 `IMAGE_DIGEST`; required workspace `source`. It uses the platform default
-storage driver (`vfs` in the inspected Task). The Buildah step requests
+storage driver (`vfs` in the standard setup). The Buildah step requests
 `SETFCAP` but not `privileged: true`. No CRI-O user namespace annotations,
 `hostUsers` override, custom SCC annotation or project-local Buildah script
-are used. This intentionally uses the supported standard-Task security
-model, not the stronger native pod user namespace isolation attempted
-previously. Do not change the cluster SCC or grant privileged rights if the
-next run fails. The preflight checks the Task interface and known resolver
+are used. This uses the standard Task security model. Do not change the cluster SCC or grant privileged rights if a
+run fails. The preflight checks the Task interface and known resolver
 configuration before changing Buildah grants. It never enables a disabled
 resolver or changes cluster namespace policy automatically.
 
@@ -458,7 +402,7 @@ successful RBAC preflight cannot prove that the correct credentials and CA
 reach the Buildah process. If push fails, inspect the actual TaskRun and pod,
 then fix the platform credential/CA integration (or bind an appropriately
 scoped Docker config Secret using the optional workspace). Do not disable TLS
-verification. No project-local registry CA ConfigMap is mounted anymore.
+verification. No project-local registry CA ConfigMap is mounted.
 
 ### Artifact identity and AIB handoff
 
@@ -476,11 +420,10 @@ SA auth and passes `BUILDAH_REGISTRY_AUTH_FILE`); granting the pull Role alone
 does not prove the installed AIB version can pull a private image by digest.
 No application image credentials are inserted into the generated manifest.
 
-The remaining CAIB steps are unchanged in purpose: create a default workspace,
-sync both RPMs, create the local repository, and submit `caib image build-dev`
-to build the qcow2. Shipwright API and `caib container build` are no longer
-used. The new stage has a 40 minute timeout; overall PipelineRun timeout is
-5h (tasks 4h45m, finally 15m, including the 10 minute promotion task). The existing cleanup retains application tags
+CAIB creates a default workspace, syncs both RPMs, creates the local
+repository and submits `caib image build-dev` to build the qcow2. The
+`build-container` stage has a 40 minute timeout; overall PipelineRun timeout is
+5h (tasks 4h45m, finally 15m, including the 10 minute promotion task). Cleanup retains application tags
 and does not delete unrelated registry artifacts.
 
 ### First-run diagnostics
@@ -497,8 +440,7 @@ oc -n openshift-pipelines get task buildah -o yaml
 oc -n openshift-pipelines get cm resolvers-feature-flags cluster-resolver-config -o yaml
 ```
 
-The Pipelines operator manages the Buildah image. The inspected Task pins its
-RHEL 9 Buildah image by digest. The image must support ARM64 and the node
+The Pipelines operator manages the Buildah image. Inspect the resolved Task for its Buildah image and digest. The image must support ARM64 and the node
 must be able to pull it from `registry.redhat.io`. If the step cannot be
 scheduled or its image cannot be pulled, inspect the pod events and its
 ServiceAccount imagePullSecrets. For internal registry push errors, check the
@@ -514,12 +456,6 @@ ResolutionRequests and the operator-managed resolver configuration. The
 resolver namespace may vary by installation. Neither the builder SA nor the
 human operator needs write access to the shared Task.
 
-A previous `ContainerBuild` CR stuck without status is not automatically
-removed by this migration. It belongs to the old CAIB path and may have an
-associated registry auth Secret. Inspect and remove only that exact obsolete
-resource as administrator if it is no longer needed, according to the
-installed operator's cleanup behavior.
-
 ## Release promotion
 
 ### Provisioning (administrator, once per buildspace)
@@ -527,7 +463,7 @@ installed operator's cleanup behavior.
 The release namespace is **`auto-apps-release`**, containing ImageStream
 `auto-apps`. This is a separate project in the existing OpenShift integrated
 registry, not a second registry. It is explicitly bound to the originating
-buildspace and Git repository. The administrator must opt in to this migration;
+buildspace and Git repository. The administrator provisions release access explicitly;
 it is not performed by the ordinary buildspace setup or webhook script.
 
 ```sh
@@ -629,32 +565,24 @@ your production manifest, replace the `localhost/auto-apps` entry with:
 
 Prefer `digest: sha256:...` instead of `tag: stable` for a controlled build.
 Keep the other container images and the internal `localhost/auto-apps` name.
-The AIB builder pulls with its own configured registry credentials. This
-migration does not modify `auto-apps.aib.yml` or the CI manifest generator.
+The AIB builder pulls with its own configured registry credentials. Configure the manifest explicitly for release consumption.
 
-**RPMs are not published by this change.** A production OS build must also
+**The release task publishes only the application OCI image, not RPMs.** A production OS build must also
 obtain the matching application and SELinux RPM versions from a persistent RPM
 repository (or another deliberately retained export). Read the version from the
 release tag annotations and pin the exact NVRs in root and QM. The current CI
 workspace is deleted in cleanup; do not assume the release image tag also
 publishes the two RPMs. The CI controller probe remains inside the released
-container because the validated image is published unchanged. The retention of
-other OS dependencies/lockfiles is outside this change.
+container because the validated image is published unchanged. Retention of other OS dependencies/lockfiles requires separate provisioning.
 
 ### Jumpstarter validation and cleanup
 
-`JMP_CLIENT_CONFIG` is still set for compatibility, but lease acquisition,
-both `jmp shell` calls and lease deletion now pass `--client-config` explicitly.
-This avoids relying on the CLI version's environment variable support or a
-default client in the isolated temporary HOME. The isolated HOME remains
-intentional: do not forward unrelated Tekton registry credentials to the
-exporter. CAIB workspace creation and the QEMU test itself are unchanged.
-
-Run `python3 tests/ci/test_release_promotion.py` (requires `jq` and PyYAML) and
-`python3 tests/ci/test_buildspace_access.py` to check the workflow and grant
-contracts offline. Mocked ImageStream status does not establish that the real
-registry can serve a destination digest or that the exporter can acquire its
-lease; confirm both in the next actual pipeline run.
+The Jumpstarter tasks set `JMP_CLIENT_CONFIG` and explicitly pass
+`--client-config` to lease acquisition, both `jmp shell` calls and lease
+deletion. The temporary HOME isolates the client configuration and credentials
+from unrelated Tekton registry credentials. Validate the Jumpstarter and
+registry contracts with a real pipeline run; local mock tests exercise release
+promotion and access-management logic without contacting these services.
 
 ## Validation contract
 
@@ -662,20 +590,19 @@ The build checks the project's CMake/CTest suite, the CI manifest
 transformation tests, SELinux packaging regression tests
 (`tests/ci/test_selinux_packaging.py`) and direct Buildah task wiring and
 artifact-handling tests (`tests/ci/test_buildah_pipeline.py`), plus the
-mocked qmc migration/target checks (`tests/ci/test_qmc_target_validation.py`)
+mocked qmc target checks (`tests/ci/test_qmc_target_validation.py`)
 and the serial preflight/provenance checks (`tests/ci/test_boot_test.py`,
 standard library only, with simulated serial commands and clock).
 The image requires a qmc-capable QM package and a matching AIB/CAIB builder.
-An older builder that generates legacy outer `qm.container.d/*.conf` files
-will fail the QM startup migration guard; fix the image-builder integration,
-not the application Quadlets.
+The outer QM configuration uses qmc JSON and `qm.service` drop-ins; outer
+Quadlet files are rejected by the startup guard. The QM rootfs includes `rpm`
+for native package verification.
 The CI manifest copies the RPM-stage `.ci-artifacts/metadata.json` and the
 checked-out `scripts/ci/validate-target.sh` (staged as
 `.ci-artifacts/validate-target.sh`) through relative `source_path` references.
-Neither file is embedded as inline YAML `text`: AIB would expand its manifest
-variables inside inline text, including Bash's `$name` to `auto-apps`.
-The original metadata is not reserialized. CAIB must support uploading local
-manifest file references from the generated manifest's directory.
+`source_path` preserves the exact file bytes and prevents AIB inline-text
+variable substitution. The RPM metadata is not reserialized. CAIB must support
+uploading local manifest file references from the generated manifest directory.
 
 After serial login, `boot_test.py` performs mandatory preflight checks before
 executing the guest validator:
@@ -693,12 +620,10 @@ executing the guest validator:
 - only then execute the verified guest script. Separate random result markers
   distinguish actual command status from the echo of serial input.
 
-The clock fix is deliberately scoped to the disposable test guest. It assumes
-the pipeline node clock is correct, requires neither RTC nor guest NTP, and
-never writes a hardware clock. It does not repair the QEMU exporter's boot-time
-clock configuration. An earlier guest clock caused RPM to reject signatures
-created after that clock's date despite correct header digests; clock correction
-restores normal verification without suppressing any RPM diagnostics.
+Clock synchronization is scoped to the disposable test guest. It assumes
+an accurate pipeline-node clock and requires neither RTC nor guest NTP; it
+never writes a hardware clock. Correct time is required for RPM signature
+verification, including signature creation timestamps.
 These file hashes are an integrity/provenance check against pipeline artifacts,
 not an attestation of an untrusted guest or its `sha256sum` executable.
 
@@ -710,24 +635,27 @@ The guest checks, as root on the demo QEMU target:
   a readable Bash RPM and vSomeIP policy RPM, a provider of `/bin/sh`, an
   executable shell, and dependency checks of Bash, auto-apps,
   auto-apps-selinux and vsomeip3-selinux;
-- identical expected RPM NVRs on root, in QM and the running application
-  containers, and SHA256 equality for executable and IPC configuration copies;
+- identical expected RPM NVRs in Root, the native QM rootfs and the running
+  application containers. Each filesystem must provide `/usr/bin/rpm`; the
+  manifest explicitly installs `rpm` in QM. Package queries reject command
+  failures, unexpected diagnostics and mismatched identities; SHA256 checks
+  verify executable and IPC configuration copies;
 - matching source-RPM identity and the SHA256 hash of the policy payload;
   exactly one enabled auto-apps module at priority 200 in the automotive store,
   an enabled vSomeIP module, and CIL equality between the stored auto-apps
   module and the shipped `.pp` (converted on the target using the same HLL
   converter); live allow permissions for the QM-local resource proxy and
-  the new QM routing host (including cross-partition stream connectto,
+  the QM routing host (including cross-partition stream connectto,
   vSomeIP lock file and socket lifecycle);
-- a qmc-based outer QM launcher (no legacy outer Quadlet configuration,
+- a qmc-based outer QM launcher (no outer Quadlet configuration,
   including vendor/AIB-generated files); actual launched OCI bind mounts for
   `/run/ipc`, `/run/vsomeip` and `/run/dlt`, plus shared vSomeIP/DLT socket
   device/inode identity across Root and QM and the router's filesystem view
   (Root `stat -L /proc/<router-host-pid>/root/run/vsomeip/vsomeip-0`); the router
   also has to hold the listening kernel socket FD inside its own Podman
-  container. Inspect the router's filesystem from Root: `stat` executed in
-  `qm_container_ipc_t` was denied `getattr` on the `qm_file_t` socket. Do not
-  broaden application SELinux permissions solely for the diagnostic;
+  container. Inspect the router filesystem from Root so the
+  diagnostic does not depend on application-domain `stat` permissions. Do
+  not broaden application SELinux permissions solely for the diagnostic;
 - initial `qm.service` MemoryMax around 40% of host RAM (one percentage point
   tolerance), the corresponding kernel `memory.max`, CPUWeight=idle, and no
   independent finite qmc payload memory cap; log the actual cgroup and slice;
@@ -737,8 +665,7 @@ The guest checks, as root on the demo QEMU target:
   verify no router process or routing socket, stop/start Engine, Sensors and
   Controller, check their application logs and stable invocation IDs and
   container PIDs for 10 seconds, then start QM. Search the complete log of
-  each newly started container: repeated reconnect warnings can displace the
-  startup marker from the last 500 lines. Require Engine to start and remain
+  each started container, including the workload startup marker. Require Engine to start and remain
   held in Parking during the outage. Require those same client instances
   to survive QM startup and the subsequent protocol probe;
 - active Root and QM application/resource helper units and their private
@@ -772,16 +699,15 @@ Failures produce guest service logs (including `qm.service` and QM-local logs
 via `qmc exec`), SELinux AVCs and socket/telemetry context.
 This is a boot/resource/communication smoke test, not a complete functional
 safety or performance test. Video, interactive tuning, reverse camera, and
-stress tests are not part of this initial gate.
+stress tests are not part of this gate.
 
 The RPM/header and policy-store checks run before waiting for services, so a
 missing module or unreadable Bash header is reported directly. A skipped RPM
 header is a failure even if RPM exits zero. These checks use normal RPM
 verification settings and never pass `--nosignature`, `--nodigest` or
-`--nodeps`. This is not a new cryptographic package-signing infrastructure:
+`--nodeps`. These checks are not a package-signing infrastructure:
 locally built RPMs are not necessarily signed, and these checks do not prove
-that every package has a trusted signature. For the packaging migration and
-manual diagnosis see [SELINUX-PACKAGING.md](SELINUX-PACKAGING.md).
+that every package has a trusted signature. For packaging and manual diagnosis see [SELINUX-PACKAGING.md](SELINUX-PACKAGING.md).
 
 ## Cluster prerequisites / first-run checks
 
@@ -814,23 +740,17 @@ manual diagnosis see [SELINUX-PACKAGING.md](SELINUX-PACKAGING.md).
   (`AUTO_APPS_CI_ROOT_PASSWORD`) and adjust the adapter if the console differs.
 - The cluster's example `pipelines-access-role` and `jumpstarter-access-role`
   must already exist; see the RBAC contract above. The example's `--insecure-tls --unsafe` Jumpstarter client
-  setup is retained for the lab deployment; revisit these flags and all mutable
+  setup is intended for the lab deployment; revisit these flags and all mutable
   image tags before production use. PR code can execute with the buildspace
   service-account permissions: enforce trusted-author/approval rules in PaC.
 
-## Local verification performed on the supplied snapshot
+## Local verification
 
-- Parsed the Tekton YAML files and checked local task parameter/workspace
-  references; Bash syntax checked setup scripts and embedded Tekton scripts.
-- Python source compiled for syntax; 4 new manifest generator tests passed;
-  12 existing Python deployment/configuration tests passed.
-- The standard Buildah regression tests check the resolver, Task parameter and
-  workspace wiring, removal of custom isolation overrides and immutable
-  digest manifest rendering. RBAC tests exercise mock `oc` commands.
-- No live OpenShift/Buildah/CAIB/Jumpstarter execution, ARM64 RPM build, C++ probe build
-  or QEMU boot was possible in the delivery environment. The first actual
-  PipelineRun is therefore the integration test for the external tooling and
-  target runtime. Do not treat the local checks as evidence of a passing run.
+Run the CMake/CTest suite and the Python CI tests to check the application,
+manifest, Task wiring, artifact identity, clock and resource contracts.
+The mock-CLI tests do not establish external provider authorization, policy
+compilation, guest boot or live SOME/IP behavior. Verify those contracts with
+a native ARM64 build and the target validation pipeline.
 
 ## Access-management regression checks
 

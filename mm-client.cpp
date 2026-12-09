@@ -477,7 +477,8 @@ public:
         draw_volume(3, cols, s);
         draw_status(4, cols, s);
         draw_text(5, 1, content_width,
-                  "+/- Volume  SPACE Station  ESC Power  M Monitor  V Video  C Controller  Q Quit", PairMuted);
+                  parking_label(s, parking_pending) +
+                  "  +/- Vol SPC Station ESC Power M Mon V Video C Ctrl Q Quit", PairMuted);
         if (monitor)
             draw_monitor(s, sensor_view, parking_pending, rows, cols);
         refresh();
@@ -1561,11 +1562,10 @@ int main(int argc, char **argv) {
                     if (controller::valid(cmd) && controller_tuning_available()) send_controller_tune(cmd);
                     controller_editing = false; redraw = true;
                 }
-            } else if (result == OK && (key == L'p' || key == L'P') && monitor_visible) {
+            } else if (result == OK && (key == L'p' || key == L'P')) {
                 // The authoritative setting is an Engine FIELD; never update
                 // the display optimistically before the Engine acknowledges it.
-                if (!parking_pending && before_input.parking_hold_seen &&
-                    before_input.engine.availability == Availability::Available) {
+                if (before_input.can_toggle_parking(monitor_visible, video_visible, parking_pending)) {
                     parking_target = !before_input.parking_hold_enabled;
                     parking_pending = true;
                     parking_request_at = input_now;

@@ -28,7 +28,16 @@ elif [[ "$*" == 'inspect --oci --field /linux/resources' ]]; then
     printf '%s\n' "$QM_RESOURCES"
 elif [[ $1 == exec ]]; then
     shift
-    if [[ ${QM_SOCKET_CASE:-} == wrong-inode && $1 == stat ]]; then
+    if [[ $1 == /usr/bin/rpm ]]; then
+        [[ $2 == -q && $3 == --qf && $5 == auto-apps ]] || exit 2
+        case ${QM_RPM_CASE:-ok} in
+            missing) echo 'executable file `/usr/bin/rpm` not found: No such file or directory' >&2; exit 127 ;;
+            wrong) echo auto-apps-0.4-41.el10.aarch64 ;;
+            warning) echo 'rpmdbNextIterator: skipping header' >&2; echo auto-apps-0.4-42.el10.aarch64 ;;
+            ok) echo auto-apps-0.4-42.el10.aarch64 ;;
+            *) exit 2 ;;
+        esac
+    elif [[ ${QM_SOCKET_CASE:-} == wrong-inode && $1 == stat ]]; then
         echo '123:456'
     elif [[ ${QM_SOCKET_CASE:-} == missing ]]; then
         exit 1
@@ -153,12 +162,25 @@ class QmcTargetTests(unittest.TestCase):
         path.unlink()
         self.assertNotEqual(self.run_check('verify_shared_qm_socket', path).returncode, 0)
 
+    def test_native_qm_rpm_identity_required(self):
+        args = ('verify_package_version', 'auto-apps-0.4-42.el10.aarch64', 'auto-apps', 'qmc', 'exec')
+        result = self.run_check(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('verified RPM auto-apps-0.4-42.el10.aarch64 (qmc exec)', result.stdout)
+        for case in ('missing', 'wrong', 'warning'):
+            with self.subTest(case=case):
+                result = self.run_check(*args, QM_RPM_CASE=case)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('(qmc exec)', result.stderr)
+                self.assertIn('RPM', result.stderr)
+
     def test_target_uses_qmc_only_for_outer_qm(self):
         source = VALIDATOR.read_text()
         self.assertNotRegex(source, r'podman\s+(?:exec|inspect)\s+(?:-\S+\s+)*qm(?:\s|$)')
         self.assertIn('qmc exec systemctl is-active --quiet', source)
-        self.assertIn('qmc exec podman exec "systemd-$name" rpm', source)
-        self.assertIn('podman exec "systemd-$name" rpm', source)
+        self.assertIn('verify_package_version "$app" auto-apps qmc exec podman exec "systemd-$name"', source)
+        self.assertIn('verify_package_version "$app" auto-apps podman exec "systemd-$name"', source)
+        self.assertIn('verify_package_version "$app" auto-apps qmc exec\n', source)
         self.assertIn('qmc exec journalctl', source)
         self.assertIn('check_hash /usr/bin/controller-host-agent qmc exec', source)
         self.assertIn('python3 tests/ci/test_qmc_target_validation.py',

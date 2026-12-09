@@ -1,17 +1,16 @@
 # Video library
 
 The multimedia-client lists the regular media files in this directory and the
-subdirectories that contain frames. Use `MM_VIDEO_DIR` (or the legacy `RADIO_VIDEO_DIR`) to point to another
-library; only the specified directory and its immediate subdirectories are
+subdirectories that contain frames. Use `MM_VIDEO_DIR` (or `RADIO_VIDEO_DIR`) to point to another library; only the specified directory and its immediate subdirectories are
 scanned (symlinks are ignored).
 
 Supported input files are:
 
 - `.caca`: native libcaca canvas, including embedded multiple frames.
-- `.ansi` and `.ans`: ANSI-coloured artwork; modern UTF-8 files can contain
+- `.ansi` and `.ans`: ANSI-coloured artwork; UTF-8 files can contain
   multiple frames separated by form-feed followed by newline (`\\f\\n`).
-  CP437 `.ans` files are also accepted as legacy ANSI artwork.
-- `.txt`: UTF-8 text; `.asc`: legacy plain-text artwork.
+  CP437 `.ans` files are also accepted.
+- `.txt`: UTF-8 text; `.asc`: plain-text artwork.
 - A subdirectory containing `0000.ansi`, `0001.ansi`, ... (or any supported
   extension) is played in lexicographical filename order. Use zero-padding.
 

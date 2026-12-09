@@ -26,6 +26,12 @@ class ManifestTests(unittest.TestCase):
         self.assertIn(self.meta['packages']['auto-apps-selinux'],out['content']['rpms'])
         self.assertEqual(out['image']['selinux_mode'],'enforcing')
         self.assertIn('auto-apps',self.source['content']['rpms'])
+    def test_native_qm_rpm_query_tool_is_installed(self):
+        # qmc exec rpm queries the outer QM rootfs, not the Podman image.
+        self.assertIn('rpm', self.source['qm']['content']['rpms'])
+        out = mod.render(copy.deepcopy(self.source), self.meta, 'registry.example/ci/app:run-123')
+        self.assertEqual(out['qm']['content']['rpms'].count('rpm'), 1)
+
     def test_qmc_configuration_survives_rendering(self):
         out = mod.render(copy.deepcopy(self.source), self.meta, 'registry.example/ci/app:run-123')
         for path in ('/etc/qmc.conf.d/50-volumes.conf',
