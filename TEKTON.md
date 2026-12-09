@@ -722,8 +722,12 @@ The guest checks, as root on the demo QEMU target:
 - a qmc-based outer QM launcher (no legacy outer Quadlet configuration,
   including vendor/AIB-generated files); actual launched OCI bind mounts for
   `/run/ipc`, `/run/vsomeip` and `/run/dlt`, plus shared vSomeIP/DLT socket
-  device/inode identity across Root and QM; the router also has to hold the
-  listening kernel socket FD inside its own Podman container;
+  device/inode identity across Root and QM and the router's filesystem view
+  (Root `stat -L /proc/<router-host-pid>/root/run/vsomeip/vsomeip-0`); the router
+  also has to hold the listening kernel socket FD inside its own Podman
+  container. Inspect the router's filesystem from Root: `stat` executed in
+  `qm_container_ipc_t` was denied `getattr` on the `qm_file_t` socket. Do not
+  broaden application SELinux permissions solely for the diagnostic;
 - initial `qm.service` MemoryMax around 40% of host RAM (one percentage point
   tolerance), the corresponding kernel `memory.max`, CPUWeight=idle, and no
   independent finite qmc payload memory cap; log the actual cgroup and slice;
@@ -734,7 +738,8 @@ The guest checks, as root on the demo QEMU target:
   Controller, check their application logs and stable invocation IDs and
   container PIDs for 10 seconds, then start QM. Search the complete log of
   each newly started container: repeated reconnect warnings can displace the
-  startup marker from the last 500 lines. Require those same client instances
+  startup marker from the last 500 lines. Require Engine to start and remain
+  held in Parking during the outage. Require those same client instances
   to survive QM startup and the subsequent protocol probe;
 - active Root and QM application/resource helper units and their private
   resource socket units (plus the host DLT socket); use `qmc exec` to reach
@@ -748,7 +753,9 @@ The guest checks, as root on the demo QEMU target:
   no UNKNOWN/OFFLINE/TIMEOUT/PENDING for MemoryMax, CPUWeight and CPU affinity.
   Normal or intentionally degraded demo health is accepted, failed/stale is not.
   Engine and Multimedia must both report effective CPU affinity `0x2` (CPU 1)
-  for the supplied two-vCPU contention baseline.
+  for the supplied two-vCPU contention baseline. The read-only probe must
+  also receive the Engine mode `Parking=3` and parking hold `ON=1` after QM
+  starts. It does not release the hold.
 
 The probe uses the unused Multimedia client identity (0x1002) in this headless
 CI run. The protocol probe does not issue SET commands or change SELinux or

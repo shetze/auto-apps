@@ -209,7 +209,14 @@ case "$1" in
         # Model truncation by the old --tail=500 command exactly.
         {
             case "${@: -1}" in
-                systemd-engine) echo 'ENGINE: fixed CPU period=100' ;;
+                systemd-engine)
+                    echo 'ENGINE: fixed CPU period=100'
+                    if [[ ${CLIENT_CASE:-} != not-parked ]]; then
+                        echo 'ENGINE: Parking (holding)...'
+                    fi
+                    if [[ ${CLIENT_CASE:-} == not-parked || ${CLIENT_CASE:-} == leaves-parking ]]; then
+                        echo 'ENGINE: Reverse...'
+                    fi ;;
                 systemd-sensors) echo 'SENSORS: Simulated camera' ;;
                 systemd-controller) echo 'CONTROLLER: local resource observation started' ;;
                 *) exit 2 ;;
@@ -232,7 +239,10 @@ if [[ $1 == podman ]]; then
             printf '%s\n' "0000: 00000002 00000000 ${LISTENER_FLAGS:-00010000} 0001 01 12345 /run/vsomeip/vsomeip-0" ;;
         'ls -l /proc/1/fd') echo "3 -> socket:[${ROUTER_FD:-12345}]" ;;
         stat*)
-            if [[ ${ROUTER_CASE:-} == wrong-inode ]]; then echo '1:2'; else exec "$@"; fi ;;
+            # Reproduce the target SELinux AVC. The host must inspect procfs
+            # instead of executing stat in the application's SELinux domain.
+            echo 'stat: cannot statx: Permission denied' >&2
+            exit 1 ;;
         *) exit 2 ;;
     esac
 else
@@ -255,12 +265,23 @@ class QmRouterTests(unittest.TestCase):
         self.after_sleep = self.root / 'after-sleep'
         self.socket = self.root / 'vsomeip-0'
         self.validator = self.root / 'validate.sh'
-        self.validator.write_text(VALIDATOR.read_text().replace('/run/vsomeip/vsomeip-0', str(self.socket)))
+        self.router_socket = self.root / 'proc/123/root' / str(self.socket).lstrip('/')
+        self.router_socket.parent.mkdir(parents=True)
+        self.validator.write_text(VALIDATOR.read_text()
+                                  .replace('/run/vsomeip/vsomeip-0', str(self.socket))
+                                  .replace('/proc/$pids/root', str(self.root / 'proc') + '/$pids/root'))
         commands = {
             'systemctl': ROUTER_SYSTEMCTL,
             'podman': ROUTER_PODMAN,
             'qmc': ROUTER_QMC.replace('/run/vsomeip/vsomeip-0', str(self.socket)),
             'sleep': '#!/bin/sh\ntouch "$AFTER_SLEEP"\n',
+            'stat': '''#!/bin/bash
+if [[ ${ROUTER_CASE:-} == host-stat-denied && ${@: -1} == */proc/123/root/* ]]; then
+    echo 'stat: Permission denied' >&2
+    exit 1
+fi
+exec /usr/bin/stat "$@"
+''',
             'pgrep': '#!/bin/sh\n[ "$1" = -f ] || exit 2\n[ "$2" = \"^([^[:space:]]*/)?routingmanagerd([[:space:]]|$)\" ] || exit 2\nif [ -n "${ROUTER_PIDS:-}" ]; then printf "%s\\n" "$ROUTER_PIDS"; else exit 1; fi\n',
         }
         for name, body in commands.items():
@@ -284,9 +305,11 @@ class QmRouterTests(unittest.TestCase):
             'stop qm.service', 'stop engine.service sensors.service controller.service',
             'start engine.service sensors.service controller.service', 'start qm.service'])
         self.assertEqual(result.stdout.count('started and remained running without QM'), 3)
+        self.assertIn('Engine started held in Parking without QM', result.stdout)
 
     def test_root_cold_start_rejects_lifecycle_regressions(self):
-        for case in ('starts-qm', 'start-failure', 'restart', 'stopped', 'missing-workload', 'log-read-failure'):
+        for case in ('starts-qm', 'start-failure', 'restart', 'stopped', 'missing-workload', 'log-read-failure',
+                     'not-parked', 'leaves-parking'):
             with self.subTest(case=case):
                 self.after_sleep.unlink(missing_ok=True)
                 self.actions.write_text('')
@@ -316,14 +339,30 @@ class QmRouterTests(unittest.TestCase):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
             listener.bind(str(self.socket))
             listener.listen()
+            os.link(self.socket, self.router_socket)
             result = self.run_check('verify_qm_router_listener', ROUTER_PIDS='123')
             self.assertEqual(result.returncode, 0, result.stderr)
             for opts in ({'ROUTER_PIDS': '123\n124'}, {'ROUTER_ARGV0': 'other'},
                          {'LISTENER_FLAGS': '00000000'}, {'ROUTER_FD': '678'},
-                         {'ROUTER_CASE': 'wrong-inode'}):
+                         {'ROUTER_CASE': 'host-stat-denied'}):
                 with self.subTest(opts=opts):
                     result = self.run_check('verify_qm_router_listener', **dict({'ROUTER_PIDS': '123'}, **opts))
                     self.assertNotEqual(result.returncode, 0)
+            self.router_socket.unlink()
+            result = self.run_check('verify_qm_router_listener', ROUTER_PIDS='123')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('missing or inaccessible socket', result.stderr)
+            self.router_socket.touch()
+            result = self.run_check('verify_qm_router_listener', ROUTER_PIDS='123')
+            self.assertNotEqual(result.returncode, 0)
+            self.router_socket.unlink()
+            # A different real socket is not sufficient even when the
+            # listening FD check and Root/outer-QM inode comparison pass.
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as other:
+                other.bind(str(self.router_socket))
+                result = self.run_check('verify_qm_router_listener', ROUTER_PIDS='123')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('nested router socket differs', result.stderr)
 
 if __name__ == '__main__':
     unittest.main()

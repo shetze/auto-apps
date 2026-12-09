@@ -26,6 +26,15 @@ policy store and live cross-partition traffic must be validated on the actual
 AutoSD target in enforcing mode; if a vendor version uses other labels or
 paths, inspect the AVCs and correct only the relevant policy.
 
+The CI diagnostic `stat` inside `qm_container_ipc_t` was denied `getattr` on
+the live `qm_file_t` routing socket even though Root and outer QM could see the
+same filesystem inode. The validator now compares the inode through the actual
+router's `/proc/<host-pid>/root` filesystem view as Root, retaining its
+separate listening-FD ownership check. No extra application-domain policy
+permission is added for the diagnostic. Access to that procfs view must be
+available to the Root CI validator; if not, report the failure rather than
+skip the check or relax application policy.
+
 ## Package lifecycle
 
 - `auto-apps-selinux` must have the same version/release as `auto-apps` and

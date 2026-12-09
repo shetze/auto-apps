@@ -149,7 +149,11 @@ demonstration controller, **not** a safety controller.
 
 ### engine-service
 
-The simulated engine follows a **60-second cycle** starting in Reverse:
+The simulated engine starts in **Parking with the Parking hold ON** and
+remains there indefinitely, even before SOME/IP is available or before a radio
+client connects. Press `M` to open the interference monitor and `P` to release
+the hold. The engine then follows the existing **60-second cycle** starting in
+Reverse:
 
 | Phase | Duration | Elapsed time |
 | --- | ---: | ---: |
@@ -164,8 +168,9 @@ switch was enabled. With `P Parking: [ON]`, the engine **holds indefinitely at
 the next Parking phase**, including when the client disconnects; switching it
 `OFF` while parked starts a fresh **Reverse 10s → Forward 20s** sequence
 immediately. Turning it off before Parking simply lets the current cycle run.
-The engine owns the hold state, not the UI. Phase deadlines use a monotonic
-clock and are anchored to the start of the cycle rather than to completion of
+The engine owns the hold state, not the UI. Restarting Engine restores the
+initial held Parking state; routing reconnects and client exit do not reset it.
+Phase deadlines use a monotonic clock and are anchored to the start of the cycle rather than to completion of
 CPU/RAM demo work, avoiding accumulated timing drift. Very long scheduler or
 memory stalls may still delay the publication of a transition.
 
@@ -388,18 +393,20 @@ format, simulation, state transitions, freshness handling and larger frames.
 
 Build and test with `cmake -S . -B build && cmake --build build &&
 ctest --test-dir build --output-on-failure`. `demo-modes-test` exercises the
-five phases and exact 60-second schedule, anchored deadline catch-up,
-Parking hold/release including the immediate Reverse transition, legacy
-reverse compatibility, Fast video blocking and CPU/volume rules.
+initial held Parking (no automatic departure), five phases and exact
+60-second schedule, anchored deadline catch-up, Parking hold/release including
+the immediate Reverse transition, legacy reverse compatibility, Fast video
+blocking and CPU/volume rules.
 `sensors-health-test` exercises the real-worker telemetry sampler, missed
 frame deadlines, sequence monotonicity and `demo_health` wire format.
 `demo-health-test` covers Sensors availability, telemetry aging and recovery.
 
 On the target system, run all services with the updated binary and SOME/IP
-configurations; expand the monitor with `M` and press `P`. The label should
-change from `[OFF]` through `[WAIT]` to `[ON]` when acknowledged. When the
-cycle reaches Parking it should remain there; pressing `P` again should
-resume Reverse immediately, followed by 20 seconds Forward. Watch the
+configurations; expand the monitor with `M`. The mode should be `PARK` and
+`P Parking: [ON]` should remain visible until the operator acts. Press `P`:
+the label changes through `[WAIT]` to `[OFF]` and the cycle begins immediately
+with Reverse, followed by 20 seconds Forward. Press `P` again to request a
+hold at the next Parking phase; it should remain there until released. Watch the
 `ENGINE: CPU demo metrics` and Sensors health fields for CPU/performance
 samples. The specified 60-second period is the requested simulation schedule,
 not a real vehicle-control or functional-safety implementation.

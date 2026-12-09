@@ -1,6 +1,7 @@
 // Read-only SOME/IP client for CI. Use the same application identity and
-// ATC4 field as multimedia-client, but never issue tuning commands.
+// ATC4 and Engine mode/hold fields as multimedia-client. Never issue SET.
 #include "services.hpp"
+#include "demo-modes.hpp"
 #include "vsomeip-identity.hpp"
 #include <chrono>
 #include <condition_variable>
@@ -15,6 +16,7 @@ int main() {
     std::mutex mutex;
     std::condition_variable cv;
     bool passed = false;
+    bool engine_parked = false, parking_hold = false;
     unsigned consecutive = 0;
     std::uint32_t previous = 0;
     bool seen = false;
@@ -61,21 +63,49 @@ int main() {
             // Require multiple different valid snapshots; demo degradation is
             // intentional, and not a failure of telemetry or resource access.
             consecutive = ok ? consecutive + 1 : 0;
-            if (consecutive >= 2) { passed = true; cv.notify_all(); }
+            if (consecutive >= 2) cv.notify_all();
         });
     app->request_event(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
         CONTROLLER_STATUS_EVENT_ID, std::set<vsomeip::eventgroup_t>{CONTROLLER_EVENTGROUP_ID},
         vsomeip::event_type_e::ET_FIELD);
     app->subscribe(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID, CONTROLLER_EVENTGROUP_ID);
     app->request_service(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID);
+    // Check the actual initial Engine fields after QM comes back, not just
+    // the local startup log. The probe must never release the parking hold.
+    app->register_message_handler(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
+        ENGINE_MODE_EVENT_ID, [&](const std::shared_ptr<vsomeip::message> &msg) {
+            const auto payload = msg->get_payload();
+            std::lock_guard<std::mutex> lock(mutex);
+            engine_parked = payload && payload->get_length() == 4 &&
+                payload_get_arg(payload) == static_cast<std::uint32_t>(demo_modes::EngineMode::Parking);
+            cv.notify_all();
+        });
+    app->register_message_handler(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
+        ENGINE_PARKING_HOLD_EVENT_ID, [&](const std::shared_ptr<vsomeip::message> &msg) {
+            const auto payload = msg->get_payload();
+            std::lock_guard<std::mutex> lock(mutex);
+            parking_hold = payload && payload->get_length() == 4 && payload_get_arg(payload) == 1;
+            cv.notify_all();
+        });
+    const std::set<vsomeip::eventgroup_t> engine_mode_group{ENGINE_MODE_EVENTGROUP_ID};
+    app->request_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
+        ENGINE_MODE_EVENT_ID, engine_mode_group, vsomeip::event_type_e::ET_FIELD);
+    app->request_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
+        ENGINE_PARKING_HOLD_EVENT_ID, engine_mode_group, vsomeip::event_type_e::ET_FIELD);
+    app->subscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MODE_EVENTGROUP_ID);
+    app->request_service(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID);
     std::thread worker([&] { app->start(); });
     {
         std::unique_lock<std::mutex> lock(mutex);
-        cv.wait_for(lock, std::chrono::seconds(150), [&] { return passed; });
+        passed = cv.wait_for(lock, std::chrono::seconds(150), [&] {
+            return consecutive >= 2 && engine_parked && parking_hold;
+        });
+        std::cout << "CI: Engine Parking=" << engine_parked << " hold=" << parking_hold
+                  << " valid controller snapshots=" << consecutive << '\n' << std::flush;
     }
     app->stop();
     worker.join();
-    if (!passed) { std::cerr << "CI: no valid resource snapshots before deadline\n"; return 1; }
+    if (!passed) { std::cerr << "CI: resource snapshots or Engine Parking/hold not verified before deadline\n"; return 1; }
     std::cout << "CI: controller resource/health smoke test passed\n";
     return 0;
 }

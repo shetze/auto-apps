@@ -34,8 +34,8 @@ public:
     engine_service() :
             app(vsomeip::runtime::get()->create_application("Engine")),
             main_running(true),
-            mode_(demo_modes::EngineMode::Reverse),
-            cycle_(std::chrono::steady_clock::now()),
+            mode_(demo_modes::EngineMode::Parking),
+            cycle_(),
             cpu_config_(demo_cpu::Config::read("ENGINE_DEMO_PERIOD_MS","ENGINE_DEMO_DEADLINE_MS")),
             tuning_({cpu_config_.budget("ENGINE_DEMO_CPU_MS"),
                      demo_tuning::to_mib(engine_demo::demo_ram_size_bytes()),
@@ -349,7 +349,9 @@ public:
         std::uint32_t phase_late=demo_health::kUnknown;
         std::unique_lock<std::mutex> lock(main_mutex);
         if (!main_running) return;
-        offer(); cycle_.reset(demo_cpu::Clock::now()); mode_=cycle_.mode();
+        // The cycle is already held in Parking at construction. Do not reset
+        // it here or on routing reconnect: an operator release is authoritative.
+        offer(); mode_=cycle_.mode();
         publish_mode_state(true); publish_parking_hold_state();
         std::cout << "ENGINE: fixed CPU period=" << cpu_config_.period_ms
                   << "ms cycle_deadline=" << cpu_config_.deadline_ms << "ms peak_budget="
@@ -420,7 +422,7 @@ private:
     demo_modes::ParkingCycle cycle_;
     bool mode_announced_ = false;
     bool reverse_announced_ = false;
-    demo_modes::EngineMode announced_mode_ = demo_modes::EngineMode::Reverse;
+    demo_modes::EngineMode announced_mode_ = demo_modes::EngineMode::Parking;
 
     const demo_cpu::Config cpu_config_;
     demo_tuning::Runtime tuning_;

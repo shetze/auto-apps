@@ -33,8 +33,21 @@ int main() {
     assert(demo_modes::kCycleDuration == 60s);
 
     const auto clock_origin = std::chrono::steady_clock::time_point{} + 100s;
-    demo_modes::ParkingCycle cycle(clock_origin);
-    assert(cycle.mode() == EngineMode::Reverse);
+    demo_modes::ParkingCycle cycle;
+    assert(cycle.mode() == EngineMode::Parking && cycle.parked());
+    assert(cycle.parking_hold_requested());
+    assert(cycle.deadline() == demo_modes::ParkingCycle::Time::max());
+    const auto parked_generation = cycle.generation();
+    assert(!cycle.advance(clock_origin + 1000s));
+    assert(!cycle.set_parking_hold(true, clock_origin)); // idempotent ON
+    assert(cycle.mode() == EngineMode::Parking && cycle.parked());
+    assert(cycle.generation() == parked_generation);
+    // Operator release starts a fresh cycle immediately, not at a stale
+    // deadline inherited from boot. Test the original 60-second sequence.
+    assert(cycle.set_parking_hold(false, clock_origin));
+    assert(cycle.mode() == EngineMode::Reverse && !cycle.parked());
+    assert(!cycle.parking_hold_requested());
+    assert(cycle.deadline() == clock_origin + 10s);
     assert(!cycle.advance(clock_origin + 9s));
     assert(cycle.advance(clock_origin + 10s) && cycle.mode() == EngineMode::Drive);
     assert(cycle.advance(clock_origin + 30s) && cycle.mode() == EngineMode::Fast);
@@ -44,7 +57,8 @@ int main() {
     assert(cycle.advance(clock_origin + 120s) && cycle.mode() == EngineMode::Reverse);
     assert(cycle.deadline() == clock_origin + 130s); // no timing drift
 
-    demo_modes::ParkingCycle held(clock_origin);
+    demo_modes::ParkingCycle held;
+    assert(held.set_parking_hold(false, clock_origin));
     assert(held.set_parking_hold(true, clock_origin + 2s));
     assert(!held.set_parking_hold(true, clock_origin + 3s)); // idempotent
     assert(held.advance(clock_origin + 55s));
@@ -58,12 +72,17 @@ int main() {
     assert(held.set_parking_hold(true, clock_origin + 1011s));
     assert(held.set_parking_hold(false, clock_origin + 1012s));
     assert(held.advance(clock_origin + 1065s) && held.mode() == EngineMode::Reverse);
-    demo_modes::ParkingCycle during_parking(clock_origin);
+    demo_modes::ParkingCycle during_parking;
+    assert(during_parking.set_parking_hold(false, clock_origin));
     assert(during_parking.advance(clock_origin + 56s));
     assert(during_parking.set_parking_hold(true, clock_origin + 56s));
     assert(during_parking.parked());
     assert(during_parking.set_parking_hold(false, clock_origin + 58s));
     assert(during_parking.mode() == EngineMode::Reverse);
+    during_parking.reset(); // new engine session must start held again
+    assert(during_parking.mode() == EngineMode::Parking);
+    assert(during_parking.parked() && during_parking.parking_hold_requested());
+    assert(!during_parking.advance(clock_origin + 10000s));
 
     assert(demo_modes::cpu_budget(400, true) == 400ms);
     assert(demo_modes::cpu_budget(400, false) == 200ms);

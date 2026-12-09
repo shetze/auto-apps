@@ -279,6 +279,14 @@ verify_root_startup_without_qm() {
             printf '%s\n' "$output" | sed -n '1,35p' >&2
             return 1
         fi
+        if [[ $unit == engine.service ]]; then
+            if ! grep -Fq 'ENGINE: Parking (holding)...' <<<"$output" ||
+               grep -Eq 'ENGINE: (Drive|Reverse|Fast)\.\.\.' <<<"$output"; then
+                echo 'CI: Engine did not remain held in Parking at cold startup' >&2
+                return 1
+            fi
+            echo 'CI: Engine started held in Parking without QM'
+        fi
         echo "CI: $unit started and remained running without QM ($after)"
     done
     # QM may be CPUWeight=idle; keep an explicit timeout for its boot.
@@ -295,7 +303,7 @@ verify_root_startup_without_qm() {
 
 verify_qm_router_listener() {
     verify_root_router_masked || return 1
-    local pids argv0 listeners fds inode host_inode router_inode count=0
+    local pids argv0 listeners fds inode host_inode router_inode router_path count=0
     pids=$(routingmanager_pids) || return 1
     [[ $pids =~ ^[1-9][0-9]*$ ]] || { echo "CI: expected one routingmanagerd process, got $pids" >&2; return 1; }
     argv0=$(timeout 15 qmc exec podman exec systemd-routingmanagerd cat /proc/1/cmdline | tr '\0' '\n' | awk 'NR==1 {print}') || return 1
@@ -312,8 +320,24 @@ verify_qm_router_listener() {
     [[ $count == 1 ]] || { echo 'CI: QM router does not own exactly one listening vsomeip-0 FD' >&2; return 1; }
     verify_shared_qm_socket /run/vsomeip/vsomeip-0 || return 1
     host_inode=$(stat -Lc '%d:%i' /run/vsomeip/vsomeip-0) || return 1
-    router_inode=$(timeout 15 qmc exec podman exec systemd-routingmanagerd stat -Lc '%d:%i' /run/vsomeip/vsomeip-0) || return 1
-    [[ $router_inode == "$host_inode" ]] || { echo 'CI: nested router socket differs from Root socket' >&2; return 1; }
+    # Inspect the actual router's filesystem view through the host procfs
+    # magic link. A stat executed in qm_container_ipc_t can be denied getattr
+    # on a qm_file_t socket even while routing works (observed AVC). Do not
+    # broaden application policy for a read-only CI diagnostic. This is the
+    # filesystem inode, distinct from the listening kernel socket FD above.
+    router_path="/proc/$pids/root/run/vsomeip/vsomeip-0"
+    [[ -S $router_path ]] || {
+        echo "CI: missing or inaccessible socket in router filesystem: $router_path" >&2
+        return 1
+    }
+    router_inode=$(timeout 15 stat -Lc '%d:%i' "$router_path") || {
+        echo "CI: cannot inspect router filesystem from Root: $router_path" >&2
+        return 1
+    }
+    [[ $router_inode == "$host_inode" ]] || {
+        echo "CI: nested router socket differs from Root socket ($router_inode != $host_inode)" >&2
+        return 1
+    }
     echo 'CI: sole QM routingmanagerd owns the shared listener'
 }
 

@@ -47,20 +47,22 @@ inline Phase phase(std::size_t index) {
     }
 }
 
-// Monotonic, anchored deadlines: neither CPU work nor RAM allocation extends
-// a phase. A hold requested before Parking takes effect *at* Parking; disabling
-// it while parked starts a fresh Reverse 10s -> Drive 20s -> ... cycle.
+// Start held in Parking until the operator explicitly releases the hold.
+// Thereafter monotonic, anchored deadlines prevent CPU/RAM work from
+// extending a phase. A new hold takes effect *at* Parking; releasing it
+// while parked starts a fresh Reverse 10s -> Drive 20s -> ... cycle.
 class ParkingCycle {
 public:
     using Clock = std::chrono::steady_clock;
     using Time = Clock::time_point;
 
-    explicit ParkingCycle(Time started) { reset(started); }
+    ParkingCycle() { reset(); }
 
-    void reset(Time started) {
-        phase_index_ = 0;
-        deadline_ = started + phase(0).duration;
-        held_ = false;
+    void reset() {
+        phase_index_ = kPhaseCount - 1;
+        hold_requested_ = true;
+        held_ = true;
+        deadline_ = Time::max();
         ++generation_;
     }
 
