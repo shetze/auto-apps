@@ -49,13 +49,13 @@ Run `python3 tests/ci/test_clone_task.py` for offline regression tests.
 | build-rpm | Verify exact Git SHA, clean tracked sources and ARM64; build and run CTest; build RPM and SELinux subpackage in a fresh checkout; compile CI-only read-only SOME/IP probe; record matching RPM NVRs, source RPM and binary SHA256 digests. |
 | build-container | Build the application OCI image directly with Buildah from `.ci-artifacts/app-context`, push a per-run tag to the internal OpenShift registry, return the actual pushed digest. |
 | setup-jmp | Create a run-specific Jumpstarter client and a scoped Kubernetes Secret. |
-| build-images | Create a run-specific CAIB workspace and RPM repository; consume the Buildah image digest; generate a CI-only AIB manifest using pinned RPM versions in root and QM and the immutable app image; build ARM64 QEMU qcow2. |
-| flash-validate | Acquire a QEMU lease with the explicit client config; flash the exact disk image; boot; verify guest runtime with an explicit serial result marker; return the validated revision. |
+| build-images | Create a run-specific CAIB workspace and RPM repository; consume the Buildah image digest; generate a CI-only AIB manifest using pinned RPM versions in root and QM and the immutable app image; stage byte-exact validation files via relative `source_path`; build ARM64 QEMU qcow2. |
+| flash-validate | Acquire a QEMU lease with the explicit client config; flash the exact disk image; boot; synchronize and verify the guest clock; verify the installed validator and build metadata against the workspace; verify guest runtime with an explicit serial result marker; return the validated revision. |
 | publish-release | Only on a validated push to main: promote the exact application image digest into the separate release namespace, update the versioned release tag and rolling aliases. |
 | cleanup (finally) | Release the run's lease, delete its workspace and client, and remove its client Secret. Preserve credentials if remote cleanup fails. |
 
 The shared Tekton PVC contains `.ci-artifacts/` (RPM copies, metadata, generated
-AIB manifest and flash/validation logs). No branch RPMs are published into the
+AIB manifest, byte-exact `validate-target.sh` copy and flash/validation logs). No branch RPMs are published into the
 shared RPM repository. The build returns `disk-image` and `app-image` task
 results. The standard Buildah Task publishes `IMAGE_URL` and `IMAGE_DIGEST` results.
 The pipeline constructs the immutable application reference from the latter. Successful main builds also produce `release-image` and `release-tag` task results. OCI artifacts and ImageBuild records are retained for
@@ -662,11 +662,47 @@ The build checks the project's CMake/CTest suite, the CI manifest
 transformation tests, SELinux packaging regression tests
 (`tests/ci/test_selinux_packaging.py`) and direct Buildah task wiring and
 artifact-handling tests (`tests/ci/test_buildah_pipeline.py`), plus the
-mocked qmc migration/target checks (`tests/ci/test_qmc_target_validation.py`).
+mocked qmc migration/target checks (`tests/ci/test_qmc_target_validation.py`)
+and the serial preflight/provenance checks (`tests/ci/test_boot_test.py`,
+standard library only, with simulated serial commands and clock).
 The image requires a qmc-capable QM package and a matching AIB/CAIB builder.
 An older builder that generates legacy outer `qm.container.d/*.conf` files
 will fail the QM startup migration guard; fix the image-builder integration,
-not the application Quadlets. The guest checks, as root on the demo QEMU target:
+not the application Quadlets.
+The CI manifest copies the RPM-stage `.ci-artifacts/metadata.json` and the
+checked-out `scripts/ci/validate-target.sh` (staged as
+`.ci-artifacts/validate-target.sh`) through relative `source_path` references.
+Neither file is embedded as inline YAML `text`: AIB would expand its manifest
+variables inside inline text, including Bash's `$name` to `auto-apps`.
+The original metadata is not reserialized. CAIB must support uploading local
+manifest file references from the generated manifest's directory.
+
+After serial login, `boot_test.py` performs mandatory preflight checks before
+executing the guest validator:
+
+- read the guest's UTC epoch and log its offset from the pipeline pod clock;
+  if the absolute offset exceeds five seconds, set the guest system clock
+  to a fresh pipeline epoch via `date -u -s @<epoch>`;
+- re-read the guest clock, require an absolute offset of at most five seconds,
+  and fail if either read, clock adjustment or read-back verification fails;
+- compare both installed files (`/usr/libexec/auto-apps-ci-validate.sh` and
+  `/etc/auto-apps-ci-build.json`) with SHA256 expectations calculated from the
+  original workspace script and RPM metadata (including its expected revision),
+  never from hashes supplied by the built image. Missing files, unexpected
+  bytes, serial timeout or nonzero remote status stop validation;
+- only then execute the verified guest script. Separate random result markers
+  distinguish actual command status from the echo of serial input.
+
+The clock fix is deliberately scoped to the disposable test guest. It assumes
+the pipeline node clock is correct, requires neither RTC nor guest NTP, and
+never writes a hardware clock. It does not repair the QEMU exporter's boot-time
+clock configuration. An earlier guest clock caused RPM to reject signatures
+created after that clock's date despite correct header digests; clock correction
+restores normal verification without suppressing any RPM diagnostics.
+These file hashes are an integrity/provenance check against pipeline artifacts,
+not an attestation of an untrusted guest or its `sha256sum` executable.
+
+The guest checks, as root on the demo QEMU target:
 
 - expected commit metadata, ARM64 architecture, automotive SELinux policy,
   enforcing mode before and after the validation;
@@ -715,8 +751,11 @@ CI run. The protocol probe does not issue SET commands or change SELinux or
 resource settings. The preceding controlled cold-start test intentionally
 stops/starts QM and the three Root client units and must only be run on a
 fresh disposable CI guest. The serial guest test timeout is 660 seconds and
-the outer validation shell timeout is 1020 seconds, still within the default
-30-minute lease together with the flash budget. Do not run the ncurses client
+the outer validation shell timeout is 1100 seconds (including up to 60 seconds
+of serial preflight command deadlines). The default lease is 30 minutes in
+both the Task and Pipeline; the nominal 650-second flash and 1100-second serial
+budgets plus their 15-second kill grace periods fit this lease, excluding
+orchestration overhead. Do not run the ncurses client
 simultaneously with the probe.
 Failures produce guest service logs (including `qm.service` and QM-local logs
 via `qmc exec`), SELinux AVCs and socket/telemetry context.
@@ -749,7 +788,9 @@ manual diagnosis see [SELINUX-PACKAGING.md](SELINUX-PACKAGING.md).
   missing mandatory tools.
 - The CAIB CLI available in the example's `ghcr.io/rhadp/builder:latest` must
   support `workspace create --arch --client`, `workspace sync/exec`, and
-  `image build-dev --workspace --client --format qcow2 --internal-registry`.
+  `image build-dev --workspace --client --format qcow2 --internal-registry`,
+  including automatic upload of relative `add_files[].source_path` references
+  for the CI manifest's two local files.
   The CAIB workspace must expose `/workspace/src` and `/workspace/export` to
   the build, and the AIB and exporter services must have access to their
   internal registry artifacts. Verify these contracts on the installed version.

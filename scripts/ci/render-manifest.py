@@ -7,7 +7,7 @@ import sys
 import yaml
 
 
-def render(manifest, metadata, image, target_script):
+def render(manifest, metadata, image):
     # CAIB returns a registry reference (possibly with digest). AIB accepts
     # separate source/tag/digest fields. Keep localhost/auto-apps unchanged.
     if '@' in image:
@@ -43,14 +43,38 @@ def render(manifest, metadata, image, target_script):
             raise ValueError('Expected exactly one embedded auto-apps image per partition')
         matches[0].clear()
         matches[0].update(ref, name='localhost/auto-apps')
-    manifest['content']['add_files'].extend([
-        {'path': '/etc/auto-apps-ci-build.json', 'text': json.dumps(metadata, sort_keys=True) + '\n'},
-        {'path': '/usr/libexec/auto-apps-ci-validate.sh', 'text': target_script},
-    ])
+    # AIB expands manifest variables in inline text (e.g. $name in Bash).
+    # Copy opaque files by reference instead; CAIB uploads relative references
+    # from the generated manifest's directory into the build workspace.
+    files = manifest['content']['add_files']
+    additions = [
+        {'path': '/etc/auto-apps-ci-build.json', 'source_path': './metadata.json'},
+        {'path': '/usr/libexec/auto-apps-ci-validate.sh', 'source_path': './validate-target.sh'},
+    ]
+    for entry in additions:
+        if any(f['path'] == entry['path'] for f in files):
+            raise ValueError(f'Duplicate CI file destination: {entry["path"]}')
+    files.extend(additions)
     return manifest
+
+
+def write_bundle(source, metadata, image, output, script):
+    """Write the generated manifest and its two byte-exact local references."""
+    metadata_bytes = metadata.read_bytes()
+    script_bytes = script.read_bytes()
+    if not metadata_bytes or not script_bytes:
+        raise ValueError('Empty CI metadata or validation script')
+    result = render(yaml.safe_load(source.read_text()), json.loads(metadata_bytes), image)
+    # The RPM-stage metadata normally already resides beside the generated
+    # manifest. Do not reserialize it: the validation stage hashes these bytes.
+    output.parent.mkdir(parents=True, exist_ok=True)
+    for destination, content in ((output.parent / 'metadata.json', metadata_bytes),
+                                 (output.parent / 'validate-target.sh', script_bytes)):
+        if not destination.exists() or destination.read_bytes() != content:
+            destination.write_bytes(content)
+    output.write_text(yaml.safe_dump(result, sort_keys=False, width=1000))
 
 
 if __name__ == '__main__':
     source, metadata, image, output, script = sys.argv[1:]
-    result = render(yaml.safe_load(Path(source).read_text()), json.loads(Path(metadata).read_text()), image, Path(script).read_text())
-    Path(output).write_text(yaml.safe_dump(result, sort_keys=False, width=1000))
+    write_bundle(Path(source), Path(metadata), image, Path(output), Path(script))

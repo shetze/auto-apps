@@ -63,6 +63,11 @@ spec:
       caib workspace exec "$CLIENT_NAME" -- bash -c 'set -euo pipefail; mkdir -p /workspace/export; test -z "$(find /workspace/export -maxdepth 1 -name "*.rpm" -print -quit)"; cp /workspace/src/rpms/*.rpm /workspace/export/; createrepo_c /workspace/export; test -s /workspace/export/repodata/repomd.xml'
       python3 scripts/ci/render-manifest.py "$MANIFEST" "$artifacts/metadata.json" "$app_image" \
           "$artifacts/auto-apps-ci.aib.yml" scripts/ci/validate-target.sh
+      # The generated manifest references these exact files, not inline text.
+      # Keep the original RPM metadata in the shared PVC for flash-validate.
+      cmp -s scripts/ci/validate-target.sh "$artifacts/validate-target.sh" || {
+          echo 'CI: staged validation script differs from source' >&2; exit 1;
+      }
       echo "Submitting ARM64 AutoSD image build: $CLIENT_NAME-os"
       caib image build-dev "$artifacts/auto-apps-ci.aib.yml" --name "$CLIENT_NAME-os" \
           --internal-registry --workspace "$CLIENT_NAME" --client "$JMP_CLIENT_CONFIG" \

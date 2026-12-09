@@ -17,7 +17,7 @@ spec:
     default: '1800'
   - name: lease-duration
     type: string
-    default: 00:25:00
+    default: 00:30:00
   - name: console-driver
     type: string
     default: console
@@ -50,6 +50,9 @@ spec:
       [[ "$REVISION" =~ ^[0-9a-f]{40,64}$ ]]
       [[ "$CONSOLE_DRIVER" =~ ^[a-zA-Z0-9_-]+$ ]]
       [[ "$DISK_IMAGE" =~ ^[a-zA-Z0-9._:/@+-]+$ ]]
+      # Verify prerequisites before acquiring a lease or flashing a device.
+      test -s scripts/ci/validate-target.sh
+      test -s .ci-artifacts/metadata.json
       args=()
       for label in "$@"; do args+=(-l "$label"); done
       echo "Acquiring Jumpstarter lease using client $CLIENT_NAME"
@@ -73,9 +76,9 @@ spec:
       tr -d '\r' < .ci-artifacts/flash.log | grep -x 'AUTO_APPS_CI_FLASHED'
       # Verify actual guest exit status, not merely a successful jmp shell.
       # Bound the complete serial operation independently of per-expect deadlines.
-      timeout --kill-after=15 1020 jmp shell --client-config "$JMP_CLIENT_CONFIG" --lease "$lease" <<EOF | tee .ci-artifacts/validation.log
+      timeout --kill-after=15 1100 jmp shell --client-config "$JMP_CLIENT_CONFIG" --lease "$lease" <<EOF | tee .ci-artifacts/validation.log
       set -e
-      python3 tests/ci/boot_test.py --revision $REVISION --console-driver $CONSOLE_DRIVER
+      python3 tests/ci/boot_test.py --revision $REVISION --console-driver $CONSOLE_DRIVER --validation-script scripts/ci/validate-target.sh --metadata .ci-artifacts/metadata.json
       exit
       EOF
       tr -d '\r' < .ci-artifacts/validation.log | grep -x 'AUTO_APPS_CI_VALIDATION_PASSED'

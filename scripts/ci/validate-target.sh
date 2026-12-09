@@ -308,6 +308,37 @@ verify_qm_router_listener() {
     echo 'CI: sole QM routingmanagerd owns the shared listener'
 }
 
+# The metadata is a strict, revision-bound contract, not a best-effort lookup.
+read_meta() {
+    python3 - "$metadata" "$@" <<'PY_META'
+import json, sys
+path = sys.argv[1]
+keys = sys.argv[2:]
+try:
+    with open(path) as f:
+        data = json.load(f)
+    for key in keys:
+        data = data[key]
+    if not isinstance(data, str) or not data:
+        raise ValueError('expected a nonempty string')
+except (OSError, ValueError, KeyError, TypeError) as exc:
+    sys.exit(f"CI: invalid build metadata {path}, key {' / '.join(keys)}: {exc}")
+print(data)
+PY_META
+}
+
+check_hash() {
+    local path=$1; shift
+    local expected actual
+    expected=$(read_meta files "$path") || return 1
+    [[ $expected =~ ^[0-9a-f]{64}$ ]] || {
+        echo "CI: invalid expected SHA256 for $path" >&2; return 1;
+    }
+    actual=$("$@" sha256sum "$path") || return 1
+    [[ ${actual%% *} == "$expected" ]] || { echo "CI: SHA256 mismatch: $path ($*)" >&2; return 1; }
+    echo "CI: verified $path ($*)"
+}
+
 # When sourced by tests, define functions only.
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
     return 0
@@ -317,17 +348,11 @@ expected_revision=${1:?expected Git SHA required}
 metadata=/etc/auto-apps-ci-build.json
 [[ $EUID == 0 ]]
 trap 'rc=$?; if (( rc )); then echo "CI: target diagnostics (exit $rc)"; getenforce || :; semodule -s automotive -lfull | grep -E "auto-apps|vsomeip" || :; systemctl --no-pager --failed || :; journalctl -b --no-pager -n 50 -u qm.service -u engine.service -u sensors.service -u controller.service -u auto-apps-controller-host-agent.service -u routingmanagerd.service -u routingmanagerd.socket || :; timeout 15 qmc exec journalctl -b --no-pager -n 50 -u routingmanagerd.service -u controller-qm-agent.service -u auto-apps-qm-resource-agent.service -u multimedia.service || :; ausearch -m AVC,USER_AVC -ts boot -i | tail -80 || :; fi; exit "$rc"' EXIT
-read_meta() {
-    python3 - "$metadata" "$@" <<'PY'
-import json, sys
-with open(sys.argv[1]) as f:
-    data = json.load(f)
-for key in sys.argv[2:]:
-    data = data[key]
-print(data)
-PY
+actual_revision=$(read_meta revision)
+[[ $actual_revision == "$expected_revision" ]] || {
+    echo "CI: build metadata revision mismatch: expected $expected_revision, got $actual_revision" >&2
+    exit 1
 }
-[[ $(read_meta revision) == "$expected_revision" ]]
 [[ $(uname -m) == aarch64 ]]
 [[ $(getenforce) == Enforcing ]]
 sestatus
@@ -339,14 +364,6 @@ app=$(read_meta packages auto-apps)
 policy=$(read_meta packages auto-apps-selinux)
 [[ $(rpm -q --qf "$qf" auto-apps) == "$app" ]]
 [[ $(rpm -q --qf "$qf" auto-apps-selinux) == "$policy" ]]
-check_hash() {
-    local path=$1; shift
-    local expected actual
-    expected=$(read_meta files "$path")
-    actual=$("$@" sha256sum "$path")
-    [[ ${actual%% *} == "$expected" ]] || { echo "CI: SHA256 mismatch: $path ($*)" >&2; return 1; }
-    echo "CI: verified $path ($*)"
-}
 # Check the copies in the running containers as well as native helpers.
 for name in engine-service multimedia-service multimedia-client sensors-service controller-service controller-qm-agent controller-host-agent; do
     check_hash "/usr/bin/$name"

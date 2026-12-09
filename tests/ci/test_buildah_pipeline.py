@@ -112,7 +112,7 @@ class PipelineContract(unittest.TestCase):
         spec.loader.exec_module(mod)
         source = load('auto-apps.aib.yml')
         metadata = {'revision': 'b' * 40, 'packages': {'auto-apps': 'auto-apps-0.4-13.el10.aarch64', 'auto-apps-selinux': 'auto-apps-selinux-0.4-13.el10.noarch'}}
-        result = mod.render(source, metadata, REPO + '@' + DIGEST, 'echo test\n')
+        result = mod.render(source, metadata, REPO + '@' + DIGEST)
         for content in [result['content'], result['qm']['content']]:
             image, = [i for i in content['container_images'] if i['name'] == 'localhost/auto-apps']
             self.assertEqual(image, {'source': REPO, 'digest': DIGEST, 'name': 'localhost/auto-apps'})

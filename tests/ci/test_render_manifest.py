@@ -2,6 +2,8 @@
 """Local tests for the CI-only manifest transformation."""
 import copy
 import importlib.util
+import json
+import tempfile
 from pathlib import Path
 import unittest
 import yaml
@@ -15,7 +17,7 @@ class ManifestTests(unittest.TestCase):
         self.source = yaml.safe_load((ROOT / 'auto-apps.aib.yml').read_text())
         self.meta = {'revision': 'a'*40, 'packages': {'auto-apps':'auto-apps-0.4-13.el10.aarch64','auto-apps-selinux':'auto-apps-selinux-0.4-13.el10.noarch'}}
     def test_isolated_artifacts(self):
-        out = mod.render(copy.deepcopy(self.source), self.meta, 'registry.example/ci/app:run-123', 'echo test\n')
+        out = mod.render(copy.deepcopy(self.source), self.meta, 'registry.example/ci/app:run-123')
         for content in [out['content'], out['qm']['content']]:
             self.assertEqual(content['rpms'].count(self.meta['packages']['auto-apps']),1)
             self.assertNotIn('auto-apps', content['rpms'])
@@ -25,7 +27,7 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(out['image']['selinux_mode'],'enforcing')
         self.assertIn('auto-apps',self.source['content']['rpms'])
     def test_qmc_configuration_survives_rendering(self):
-        out = mod.render(copy.deepcopy(self.source), self.meta, 'registry.example/ci/app:run-123', 'echo test\n')
+        out = mod.render(copy.deepcopy(self.source), self.meta, 'registry.example/ci/app:run-123')
         for path in ('/etc/qmc.conf.d/50-volumes.conf',
                      '/etc/systemd/system/qm.service.d/50-auto-apps-ipc.conf',
                      '/etc/systemd/system/qm.service.d/60-auto-apps-resources.conf'):
@@ -39,15 +41,60 @@ class ManifestTests(unittest.TestCase):
         self.assertNotIn('masked_services', out['qm']['content']['systemd'])
         self.assertEqual(out['qm']['content']['add_files'], self.source['qm']['content']['add_files'])
 
+    def test_ci_files_are_opaque_relative_references(self):
+        # Reproduce the exact AIB variable collision, plus other shell syntax
+        # and CRLF bytes that must never be transformed by the renderer.
+        script_bytes = b'#!/bin/bash\r\nfor name in engine; do echo "$name ${name} $$"; done\r\n'
+        metadata_bytes = json.dumps(self.meta, indent=4).encode() + b'\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            script = base / 'original.sh'
+            metadata = base / 'original.json'
+            output = base / 'artifacts' / 'auto-apps-ci.aib.yml'
+            script.write_bytes(script_bytes)
+            metadata.write_bytes(metadata_bytes)
+            mod.write_bundle(ROOT / 'auto-apps.aib.yml', metadata,
+                             'registry.example/ci/app:run-123', output, script)
+            files = yaml.safe_load(output.read_text())['content']['add_files']
+            for path, ref, expected in (
+                ('/etc/auto-apps-ci-build.json', './metadata.json', metadata_bytes),
+                ('/usr/libexec/auto-apps-ci-validate.sh', './validate-target.sh', script_bytes),
+            ):
+                self.assertEqual([f for f in files if f['path'] == path],
+                                 [{'path': path, 'source_path': ref}])
+                self.assertEqual((output.parent / ref).read_bytes(), expected)
+            self.assertNotIn('for name in engine', output.read_text())
+            self.assertEqual(script.read_bytes(), script_bytes)
+            self.assertEqual(metadata.read_bytes(), metadata_bytes)
+
+    def test_real_pipeline_bundle_preserves_original_metadata_and_script(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            artifacts = Path(tmp)
+            metadata = artifacts / 'metadata.json'
+            original = json.dumps(self.meta, indent=2).encode() + b'\n'
+            metadata.write_bytes(original)
+            script = ROOT / 'scripts/ci/validate-target.sh'
+            mod.write_bundle(ROOT / 'auto-apps.aib.yml', metadata,
+                             'registry.example/ci/app:run-123',
+                             artifacts / 'auto-apps-ci.aib.yml', script)
+            self.assertEqual(metadata.read_bytes(), original)
+            self.assertEqual((artifacts / 'validate-target.sh').read_bytes(), script.read_bytes())
+
+    def test_duplicate_ci_file_destination_rejected(self):
+        self.source['content']['add_files'].append(
+            {'path': '/usr/libexec/auto-apps-ci-validate.sh', 'text': 'stale'})
+        with self.assertRaisesRegex(ValueError, 'Duplicate CI file destination'):
+            mod.render(self.source, self.meta, 'registry.example/ci/app:run-123')
+
     def test_latest_rejected(self):
         with self.assertRaises(ValueError):
-            mod.render(copy.deepcopy(self.source),self.meta,'registry.example/app:latest','')
+            mod.render(copy.deepcopy(self.source),self.meta,'registry.example/app:latest')
     def test_permissive_rejected(self):
         self.source['image']['selinux_mode']='permissive'
         with self.assertRaises(ValueError):
-            mod.render(self.source,self.meta,'registry.example/app:run-123','')
+            mod.render(self.source,self.meta,'registry.example/app:run-123')
     def test_digest(self):
-        out=mod.render(copy.deepcopy(self.source),self.meta,'registry.example/app:tag@sha256:'+'1'*64,'')
+        out=mod.render(copy.deepcopy(self.source),self.meta,'registry.example/app:tag@sha256:'+'1'*64)
         image=next(i for i in out['content']['container_images'] if i['name']=='localhost/auto-apps')
         self.assertEqual(image['digest'],'sha256:'+'1'*64)
 

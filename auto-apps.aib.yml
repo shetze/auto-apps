@@ -223,7 +223,7 @@ content:
         Network=none
         Environment=SOCKET_PATH=/run/vsomeip/vsomeip-0
         Environment=VSOMEIP_CONFIGURATION=/usr/share/auto-apps/vsomeip-ipc.json
-        Environment=ENGINE_DEMO_CPU_MS=50
+        Environment=ENGINE_DEMO_CPU_MS=200
         Environment=ENGINE_DEMO_PERIOD_MS=100
         Environment=ENGINE_DEMO_DEADLINE_MS=100
         Environment=ENGINE_DEMO_HOLD_MUTEX=0
@@ -578,7 +578,7 @@ qm:
           Image=localhost/auto-apps
           Environment=SOCKET_PATH=/run/vsomeip/vsomeip-0
           Environment=VSOMEIP_CONFIGURATION=/usr/share/auto-apps/vsomeip-ipc.json
-          Environment=RADIO_DEMO_CPU_MS=25
+          Environment=RADIO_DEMO_CPU_MS=500
           Environment=RADIO_DEMO_PERIOD_MS=100
           Environment=RADIO_DEMO_DEADLINE_MS=100
           Environment=RADIO_DEMO_HOLD_MUTEX=0
