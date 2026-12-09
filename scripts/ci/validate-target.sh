@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Runs on the freshly flashed AutoSD guest as root. No SET operations, service
-# restarts, policy changes or changes to cgroups are performed by this test.
+# Runs ONLY on the freshly flashed disposable AutoSD CI guest as root.
+# Exercises a controlled QM outage/cold client startup before the read-only
+# SOME/IP probe. No SET operations, policy changes or cgroup writes.
 set -euo pipefail
 # Read-only RPM and policy checks are defined before main so the regression
 # suite can exercise them with mock commands, without a running guest.
@@ -168,7 +169,143 @@ verify_shared_qm_socket() {
     host_inode=$(stat -Lc '%d:%i' "$path") || return 1
     qm_inode=$(timeout 15 qmc exec stat -Lc '%d:%i' "$path") || return 1
     [[ $host_inode == "$qm_inode" ]] || { echo "CI: QM socket is not the host socket: $path ($host_inode != $qm_inode)" >&2; return 1; }
-    echo "CI: shared host/QM socket verified: $path ($host_inode)"
+    echo "CI: shared Root/QM socket verified: $path ($host_inode)"
+}
+
+# Root masks are essential: disabling a service does not prevent activation.
+verify_root_router_masked() {
+    local unit state
+    for unit in routingmanagerd.service routingmanagerd.socket; do
+        state=$(systemctl is-enabled "$unit" 2>/dev/null || :)
+        if [[ $state != masked ]]; then
+            echo "CI: Root $unit is not persistently masked ($state)" >&2
+            return 1
+        fi
+        state=$(systemctl show "$unit" -p ActiveState --value) || return 1
+        if [[ $state != inactive ]]; then
+            echo "CI: Root $unit is not inactive ($state)" >&2
+            return 1
+        fi
+    done
+}
+
+verify_root_client_dependencies() {
+    local unit deps
+    for unit in engine.service sensors.service controller.service; do
+        deps=$(systemctl show "$unit" --value -p Requires -p Requisite -p Wants \
+                    -p After -p BindsTo -p PartOf -p Upholds) || return 1
+        if grep -Eq '(^|[[:space:]])(qm\.service|routingmanagerd\.(service|socket))([[:space:]]|$)' <<<"$deps"; then
+            echo "CI: forbidden Root startup/lifecycle dependency: $unit: $deps" >&2
+            return 1
+        fi
+    done
+}
+
+# Capture the actual application container PID AND systemd invocation, rather
+# than accepting a service that is only briefly active during a restart loop.
+root_client_identity() {
+    local unit=$1 invocation container
+    systemctl is-active --quiet "$unit" || return 1
+    invocation=$(systemctl show "$unit" -p InvocationID --value) || return 1
+    [[ $invocation =~ ^[0-9a-f]{32}$ && $invocation != 00000000000000000000000000000000 ]] || return 1
+    container=$(timeout 10 podman inspect --format '{{.State.Running}} {{.State.Pid}}' \
+                    "systemd-${unit%.service}") || return 1
+    [[ $container =~ ^true\ [1-9][0-9]*$ ]] || return 1
+    printf '%s %s\n' "$invocation" "$container"
+}
+
+# vSomeIP changes its main thread's comm (e.g. 0101_io00). Match argv[0]
+# instead, anchored to avoid matching unrelated diagnostic commands.
+routingmanager_pids() {
+    pgrep -f '^([^[:space:]]*/)?routingmanagerd([[:space:]]|$)'
+}
+
+verify_qm_stopped() {
+    local state rc
+    state=$(systemctl show qm.service -p ActiveState --value) || return 1
+    [[ $state == inactive ]] || { echo "CI: QM unexpectedly $state" >&2; return 1; }
+    # The host PID namespace sees descendant processes as well. This check is
+    # deliberately global within the dedicated freshly flashed CI guest.
+    if routingmanager_pids; then
+        echo 'CI: routingmanagerd process while QM is stopped' >&2
+        return 1
+    else
+        rc=$?
+        [[ $rc == 1 ]] || return 1
+    fi
+    [[ ! -e /run/vsomeip/vsomeip-0 && ! -L /run/vsomeip/vsomeip-0 ]] || {
+        echo 'CI: stale routing socket after QM stop; not deleting it' >&2
+        return 1
+    }
+}
+
+# Explicitly prove cold startup with no QM process and no vsomeip-0 path.
+# Retain the clients across the subsequent QM start: the end-to-end probe
+# below must succeed without restarting those Root applications.
+verify_root_startup_without_qm() {
+    local unit before after output marker
+    local -a units=(engine.service sensors.service controller.service)
+    declare -A identities=()
+    verify_root_router_masked || return 1
+    verify_root_client_dependencies || return 1
+    timeout 45 systemctl stop qm.service || return 1
+    verify_qm_stopped || return 1
+    timeout 45 systemctl stop "${units[@]}" || return 1
+    timeout 45 systemctl start "${units[@]}" || return 1
+    verify_qm_stopped || return 1
+    for unit in "${units[@]}"; do
+        before=$(root_client_identity "$unit") || { echo "CI: $unit not running without QM" >&2; return 1; }
+        identities[$unit]=$before
+    done
+    # Check sustained process startup, not just conmon's readiness signal.
+    sleep 10
+    verify_qm_stopped || return 1
+    for unit in "${units[@]}"; do
+        after=$(root_client_identity "$unit") || return 1
+        [[ $after == "${identities[$unit]}" ]] || { echo "CI: $unit restarted without QM" >&2; return 1; }
+        case "$unit" in
+            engine.service) marker='ENGINE: fixed CPU period=' ;;
+            sensors.service) marker='SENSORS: Simulated camera' ;;
+            controller.service) marker='CONTROLLER: local resource observation started' ;;
+        esac
+        output=$(timeout 10 podman logs --tail=500 "systemd-${unit%.service}" 2>&1) || return 1
+        grep -Fq "$marker" <<<"$output" || { echo "CI: no local workload startup for $unit" >&2; return 1; }
+        echo "CI: $unit started and remained running without QM ($after)"
+    done
+    # QM may be CPUWeight=idle; keep an explicit timeout for its boot.
+    timeout 90 systemctl start qm.service || return 1
+    for unit in "${units[@]}"; do
+        after=$(root_client_identity "$unit") || return 1
+        [[ $after == "${identities[$unit]}" ]] || { echo "CI: $unit restarted during QM startup" >&2; return 1; }
+        printf '%s\t%s\n' "$unit" "$after"
+    done
+    # Publish identities to main without parsing diagnostic output.
+    ROOT_CLIENT_IDENTITIES=()
+    for unit in "${units[@]}"; do ROOT_CLIENT_IDENTITIES[$unit]=${identities[$unit]}; done
+}
+
+verify_qm_router_listener() {
+    verify_root_router_masked || return 1
+    local pids argv0 listeners fds inode host_inode router_inode count=0
+    pids=$(routingmanager_pids) || return 1
+    [[ $pids =~ ^[1-9][0-9]*$ ]] || { echo "CI: expected one routingmanagerd process, got $pids" >&2; return 1; }
+    argv0=$(timeout 15 qmc exec podman exec systemd-routingmanagerd cat /proc/1/cmdline | tr '\0' '\n' | awk 'NR==1 {print}') || return 1
+    [[ ${argv0##*/} == routingmanagerd ]] || { echo "CI: unexpected QM router process: $argv0" >&2; return 1; }
+    # The router has its own network namespace. Inspect /proc/net/unix there
+    # rather than using Root ss, and match the listening kernel socket inode
+    # to an FD of the actual router process. This inode is not the stat inode.
+    listeners=$(timeout 15 qmc exec podman exec systemd-routingmanagerd cat /proc/net/unix) || return 1
+    fds=$(timeout 15 qmc exec podman exec systemd-routingmanagerd ls -l /proc/1/fd) || return 1
+    while IFS= read -r inode; do
+        [[ -n $inode ]] || continue
+        if grep -Fq "socket:[$inode]" <<<"$fds"; then count=$((count+1)); fi
+    done < <(awk '$4 == "00010000" && $5 == "0001" && $8 == "/run/vsomeip/vsomeip-0" {print $7}' <<<"$listeners")
+    [[ $count == 1 ]] || { echo 'CI: QM router does not own exactly one listening vsomeip-0 FD' >&2; return 1; }
+    verify_shared_qm_socket /run/vsomeip/vsomeip-0 || return 1
+    host_inode=$(stat -Lc '%d:%i' /run/vsomeip/vsomeip-0) || return 1
+    router_inode=$(timeout 15 qmc exec podman exec systemd-routingmanagerd stat -Lc '%d:%i' /run/vsomeip/vsomeip-0) || return 1
+    [[ $router_inode == "$host_inode" ]] || { echo 'CI: nested router socket differs from Root socket' >&2; return 1; }
+    echo 'CI: sole QM routingmanagerd owns the shared listener'
 }
 
 # When sourced by tests, define functions only.
@@ -179,7 +316,7 @@ fi
 expected_revision=${1:?expected Git SHA required}
 metadata=/etc/auto-apps-ci-build.json
 [[ $EUID == 0 ]]
-trap 'rc=$?; if (( rc )); then echo "CI: target diagnostics (exit $rc)"; getenforce || :; semodule -s automotive -lfull | grep -E "auto-apps|vsomeip" || :; systemctl --no-pager --failed || :; journalctl -b --no-pager -n 50 -u qm.service -u controller.service -u auto-apps-controller-host-agent.service -u routingmanagerd.service || :; timeout 15 qmc exec journalctl -b --no-pager -n 50 -u controller-qm-agent.service -u auto-apps-qm-resource-agent.service -u multimedia.service || :; ausearch -m AVC,USER_AVC -ts boot -i | tail -80 || :; fi; exit "$rc"' EXIT
+trap 'rc=$?; if (( rc )); then echo "CI: target diagnostics (exit $rc)"; getenforce || :; semodule -s automotive -lfull | grep -E "auto-apps|vsomeip" || :; systemctl --no-pager --failed || :; journalctl -b --no-pager -n 50 -u qm.service -u engine.service -u sensors.service -u controller.service -u auto-apps-controller-host-agent.service -u routingmanagerd.service -u routingmanagerd.socket || :; timeout 15 qmc exec journalctl -b --no-pager -n 50 -u routingmanagerd.service -u controller-qm-agent.service -u auto-apps-qm-resource-agent.service -u multimedia.service || :; ausearch -m AVC,USER_AVC -ts boot -i | tail -80 || :; fi; exit "$rc"' EXIT
 read_meta() {
     python3 - "$metadata" "$@" <<'PY'
 import json, sys
@@ -233,8 +370,14 @@ check_allow qm_container_ipc_t qm_t unix_stream_socket connectto
 check_allow qm_container_ipc_t vsomeip_var_run_t sock_file write
 check_allow qm_t vsomeip_var_run_t sock_file read
 check_allow qm_t vsomeip_var_run_t sock_file unlink
-check_allow vsomeip_t ipc_var_run_t dir remove_name
-ready_deadline=$((SECONDS + 180))
+check_allow ipc_t qm_container_ipc_t unix_stream_socket connectto
+check_allow qm_container_ipc_t ipc_t unix_stream_socket connectto
+check_allow qm_container_ipc_t vsomeip_var_run_t file lock
+check_allow qm_container_ipc_t vsomeip_var_run_t sock_file create
+check_allow qm_container_ipc_t vsomeip_var_run_t sock_file unlink
+declare -A ROOT_CLIENT_IDENTITIES=()
+verify_root_startup_without_qm
+ready_deadline=$((SECONDS + 120))
 wait_active() {
     local deadline=$ready_deadline
     until "$@"; do
@@ -244,16 +387,18 @@ wait_active() {
 }
 # systemctl is-active with multiple units succeeds when ANY is active; explicitly
 # require each unit independently below.
-for unit in qm.service routingmanagerd.socket dlt.socket routingmanagerd.service engine.service sensors.service controller.service auto-apps-controller-host-agent.service auto-apps-controller-host-agent.socket; do
+for unit in qm.service dlt.socket engine.service sensors.service controller.service auto-apps-controller-host-agent.service auto-apps-controller-host-agent.socket; do
     wait_active systemctl is-active --quiet "$unit"
 done
 verify_qm_mounts
 verify_qm_resources
-verify_shared_qm_socket /run/vsomeip/vsomeip-0
-verify_shared_qm_socket /run/dlt/dlt.socket
 for unit in multimedia.service routingmanagerd.service controller-qm-agent.service auto-apps-qm-resource-agent.service auto-apps-qm-resource-agent.socket; do
     wait_active timeout 15 qmc exec systemctl is-active --quiet "$unit"
 done
+wait_active verify_qm_router_listener
+verify_shared_qm_socket /run/dlt/dlt.socket
+[[ $(qmc exec podman exec systemd-routingmanagerd rpm -q --qf "$qf" auto-apps) == "$app" ]]
+check_hash /usr/share/auto-apps/vsomeip-ipc.json qmc exec podman exec systemd-routingmanagerd
 [[ $(qmc exec rpm -q --qf "$qf" auto-apps) == "$app" ]]
 check_hash /usr/bin/controller-host-agent qmc exec
 for binding in 'engine engine-service' 'sensors sensors-service' 'controller controller-service'; do
@@ -288,5 +433,14 @@ timeout 180 podman run --rm --pull=never --network none \
     -e SOCKET_PATH=/run/vsomeip/vsomeip-0 \
     -e VSOMEIP_CONFIGURATION=/usr/share/auto-apps/vsomeip-ipc.json \
     --entrypoint /usr/local/bin/auto-apps-ci-controller-probe localhost/auto-apps
+# The actual protocol exchange above must have been reached by the same
+# Root clients that started without a router, not by replacement processes.
+for unit in engine.service sensors.service controller.service; do
+    [[ $(root_client_identity "$unit") == "${ROOT_CLIENT_IDENTITIES[$unit]}" ]] || {
+        echo "CI: $unit did not survive QM startup and SOME/IP registration" >&2
+        exit 1
+    }
+done
+verify_qm_router_listener
 [[ $(getenforce) == Enforcing ]]
 echo 'CI: AutoSD target validation passed'

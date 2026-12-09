@@ -49,12 +49,41 @@ public:
     bool init() {
         if (!app_ || !vsomeip_identity::init(app_, CONTROLLER_SERVICE_ID)) return false;
         app_->register_state_handler([this](vsomeip::state_type_e s) {
-            if (s == vsomeip::state_type_e::ST_REGISTERED) {
+            const bool online = s == vsomeip::state_type_e::ST_REGISTERED;
+            if (online)
                 app_->offer_service(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID);
-                std::lock_guard<std::mutex> lock(mutex_);
-                registered_ = true;
-                cv_.notify_all();
+            std::lock_guard<std::mutex> lock(mutex_);
+            registered_ = online;
+            std::cerr << "CONTROLLER: SOME/IP "
+                      << (online ? "registered" : "deregistered") << '\n';
+            if (!online) {
+                // No deferred tuning writes across a lost routing session.
+                queued_.clear();
+                agent_online_ = false;
+                const auto now = Clock::now();
+                if (pending_auto_serial_) auto_policy_.result(false, 0, now, true);
+                if (manual_cpu_serial_) auto_policy_.manual_result(false, 0, now);
+                pending_auto_serial_ = manual_cpu_serial_ = 0;
+                auto_policy_.no_fresh_health();
+                if (state_.last.status == controller::Status::Pending)
+                    state_.last.status = controller::Status::Unavailable;
+                for (unsigned i=1; i<4; ++i) {
+                    auto &node = state_.nodes[i];
+                    node.available = 0;
+                    node.health = 4;
+                    node.age_ms = 0xffffffffu;
+                    node.cpu = controller::CpuDiagnostics{};
+                    last_health_[i] = Clock::time_point{};
+                    windows_[i].clear(); window_seen_[i] = false;
+                    for (unsigned k=(i == 2 ? 0u : 3u); k<7; ++k) {
+                        node.statuses[k] = controller::Status::Unavailable;
+                        node.values[k] = 0xffffffffu;
+                        pending_serial_[i][k] = 0;
+                    }
+                    if (i == 2) node.parent_mask = 0xffffffffu;
+                }
             }
+            cv_.notify_all();
         });
         app_->register_message_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
                 CONTROLLER_SET_METHOD_ID,
@@ -174,6 +203,7 @@ private:
         demo_health::Message data;
         if (!p || !demo_health::decode(p->get_data(), p->get_length(), data)) return;
         std::lock_guard<std::mutex> lock(mutex_);
+        if (!registered_) return;
         auto &node = state_.nodes[index];
         node.health = std::max(std::uint32_t(data.cpu), std::uint32_t(data.ram));
         last_health_[index] = Clock::now();
@@ -226,7 +256,9 @@ private:
         else {
             cmd.status = controller::Status::Pending;
             std::lock_guard<std::mutex> lock(mutex_);
-            if (state_.last.status == controller::Status::Pending || queued_.size() >= 16 ||
+            if (!registered_) {
+                cmd.status = controller::Status::Unavailable;
+            } else if (state_.last.status == controller::Status::Pending || queued_.size() >= 16 ||
                 (cmd.target == controller::Target::Multimedia &&
                  cmd.knob == controller::Knob::DemoCpu &&
                  (auto_policy_.pending() != controller_auto::Action::None ||
@@ -314,7 +346,8 @@ private:
             return;
         }
         // Late or unrelated SET responses must not overwrite a newer value.
-        if (cmd.serial == 0 || cmd.serial != state_.last.serial) return;
+        if (!registered_ || cmd.serial == 0 || cmd.serial != state_.last.serial ||
+            state_.last.status != controller::Status::Pending) return;
         if (cmd.target == controller::Target::Multimedia &&
             cmd.knob == controller::Knob::DemoCpu &&
             manual_cpu_serial_ == cmd.serial && manual_cpu_serial_ != 0) {
@@ -356,7 +389,7 @@ private:
         const auto key = controller::index(cmd.knob);
         if (cmd.target == controller::Target::Multimedia && key < 3) {
             bool agent;
-            { std::lock_guard<std::mutex> lock(mutex_); agent = agent_online_; }
+            { std::lock_guard<std::mutex> lock(mutex_); agent = registered_ && agent_online_; }
             if (agent) {
                 { std::lock_guard<std::mutex> lock(mutex_);
                   pending_serial_[2][key] = 0; }
@@ -380,7 +413,7 @@ private:
         } else {
             const auto index = static_cast<unsigned>(cmd.target);
             bool online;
-            { std::lock_guard<std::mutex> lock(mutex_); online = state_.nodes[index].available != 0; }
+            { std::lock_guard<std::mutex> lock(mutex_); online = registered_ && state_.nodes[index].available != 0; }
             if (online) { emit(cmd); return; }
             cmd.status = controller::Status::Unavailable;
         }
@@ -431,7 +464,7 @@ private:
         query.target = controller::Target::Multimedia;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            if (!agent_online_) return;
+            if (!registered_ || !agent_online_) return;
             if (state_.last.status == controller::Status::Pending &&
                 state_.last.target == query.target && controller::index(state_.last.knob) < 3) return;
             for (unsigned k=0;k<3;++k) if (pending_serial_[2][k]) return;
@@ -461,7 +494,7 @@ private:
         cmd.status = controller::Status::Unknown;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            const bool online = key < 3 ? agent_online_ : state_.nodes[idx].available != 0;
+            const bool online = registered_ && (key < 3 ? agent_online_ : state_.nodes[idx].available != 0);
             if (!online) {
                 state_.nodes[idx].values[key] = 0xffffffffu;
                 state_.nodes[idx].statuses[key] = controller::Status::Unavailable;
@@ -488,7 +521,8 @@ private:
         const auto interval = std::chrono::seconds(std::max(5u,
             demo_tuning::from_env("AUTO_APPS_RESOURCE_POLL_SECONDS",15,300)));
         std::unique_lock<std::mutex> lock(mutex_);
-        cv_.wait(lock, [&] { return registered_ || !running_; });
+        // Root resource observation uses the private local helper, not SOME/IP.
+        std::cerr << "CONTROLLER: local resource observation started\n";
         while (running_) {
             lock.unlock();
             poll_root_resources();
@@ -499,9 +533,8 @@ private:
     }
     void observe_demo_values() {
         std::unique_lock<std::mutex> lock(mutex_);
-        cv_.wait(lock,[&] { return registered_ || !running_; });
         while (running_) {
-            lock.unlock(); poll_remote_values(); lock.lock();
+            if (registered_) { lock.unlock(); poll_remote_values(); lock.lock(); }
             cv_.wait_for(lock,std::chrono::seconds(5),[&] { return !running_; });
         }
     }
@@ -516,8 +549,7 @@ private:
     }
     void loop() {
         std::unique_lock<std::mutex> lock(mutex_);
-        cv_.wait(lock, [&] { return registered_ || !running_; });
-        if (!running_) return;
+        // Maintain local state even before first registration.
         while (running_) {
             const auto now = Clock::now();
             if (last_health_[0] != Clock::time_point{})
@@ -577,13 +609,15 @@ private:
             state_.auto_last_from = auto_policy_.last_from();
             state_.auto_last_to = auto_policy_.last_to();
             state_.sequence++;
-            auto data = controller::encode(state_);
-            lock.unlock();
-            auto payload = vsomeip::runtime::get()->create_payload();
-            payload->set_data(data);
-            app_->notify(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
-                         CONTROLLER_STATUS_EVENT_ID, payload, true);
-            lock.lock();
+            if (registered_) {
+                auto data = controller::encode(state_);
+                lock.unlock();
+                auto payload = vsomeip::runtime::get()->create_payload();
+                payload->set_data(data);
+                app_->notify(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
+                             CONTROLLER_STATUS_EVENT_ID, payload, true);
+                lock.lock();
+            }
             cv_.wait_for(lock, std::chrono::seconds(1), [&] {
                 return !running_;
             });

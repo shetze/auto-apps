@@ -34,6 +34,9 @@ class ManifestTests(unittest.TestCase):
                 self.assertEqual(len(original), 1)
                 self.assertEqual([f for f in out['content']['add_files'] if f['path'] == path], original)
         self.assertNotIn('memory_limit', out['qm'])
+        self.assertEqual(set(out['content']['systemd']['masked_services']),
+                         {'routingmanagerd.service', 'routingmanagerd.socket'})
+        self.assertNotIn('masked_services', out['qm']['content']['systemd'])
         self.assertEqual(out['qm']['content']['add_files'], self.source['qm']['content']['add_files'])
 
     def test_latest_rejected(self):

@@ -25,6 +25,7 @@ content:
     - greenboot-default-health-checks
     - iproute
     - iputils
+    - procps-ng
     - less
     - openssh-clients
     - openssh-server
@@ -112,13 +113,13 @@ content:
             }
           ]
         }
-    # QM can start before basic.target. Ensure the shared host sockets exist
-    # before qmc creates its mount namespace; do not wait for application services.
+    # QM can start before basic.target. Prepare the shared directories and
+    # the host DLT socket. The sole vSomeIP router binds its socket in QM.
     - path: /etc/systemd/system/qm.service.d/50-auto-apps-ipc.conf
       text: |
         [Unit]
-        Requires=systemd-tmpfiles-setup.service routingmanagerd.socket dlt.socket
-        After=systemd-tmpfiles-setup.service routingmanagerd.socket dlt.socket
+        Requires=systemd-tmpfiles-setup.service dlt.socket
+        After=systemd-tmpfiles-setup.service dlt.socket
     # Apply the limit to the entire qm.service cgroup (including its payload),
     # not a second, independent qmc memory-max limit. The controller tunes this
     # same systemd property.
@@ -151,27 +152,13 @@ content:
     - path: /usr/lib/systemd/system/dlt.socket
       text: |
         [Unit]
-        Description=vsomeip routing manager activation socket
+        Description=DLT logging daemon activation socket
         After=systemd-tmpfiles-setup.service
 
         [Socket]
         ListenStream=%t/dlt/dlt.socket
         SocketUser=root
         SocketGroup=root
-        SELinuxContextFromNet=yes
-
-        [Install]
-        WantedBy=sockets.target
-    - path: /usr/lib/systemd/system/routingmanagerd.socket
-      text: |
-        [Unit]
-        Description=vsomeip routing manager activation socket
-        After=systemd-tmpfiles-setup.service
-
-        [Socket]
-        ListenStream=%t/vsomeip/vsomeip-0
-        SocketUser=routingmanagerd
-        SocketGroup=routingmanagerd
         SELinuxContextFromNet=yes
 
         [Install]
@@ -225,11 +212,14 @@ content:
       text: |
         [Unit]
         Description=engine service container (asil-to-qm)
-        Requires=routingmanagerd.socket
-        After=routingmanagerd.socket
+        # Only the host IPC directories are a startup prerequisite.
+        Requires=systemd-tmpfiles-setup.service
+        After=systemd-tmpfiles-setup.service
 
         [Container]
         Image=localhost/auto-apps
+        # Readiness is container startup, not SOME/IP registration.
+        Notify=false
         Network=none
         Environment=SOCKET_PATH=/run/vsomeip/vsomeip-0
         Environment=VSOMEIP_CONFIGURATION=/usr/share/auto-apps/vsomeip-ipc.json
@@ -247,6 +237,7 @@ content:
 
         [Service]
         Restart=always
+        RestartSec=3
         Type=notify
 
         [Install]
@@ -277,12 +268,13 @@ content:
       text: |
         [Unit]
         Description=Auto Apps SOME/IP resource controller (root, ipc_t)
-        Requires=auto-apps-controller-host-agent.service
-        Wants=routingmanagerd.socket
-        After=routingmanagerd.socket auto-apps-controller-host-agent.service
+        Requires=auto-apps-controller-host-agent.service systemd-tmpfiles-setup.service
+        After=systemd-tmpfiles-setup.service auto-apps-controller-host-agent.service
 
         [Container]
         Image=localhost/auto-apps
+        # Readiness is container startup, not SOME/IP registration.
+        Notify=false
         Network=none
         Environment=SOCKET_PATH=/run/vsomeip/vsomeip-0
         Environment=VSOMEIP_CONFIGURATION=/usr/share/auto-apps/vsomeip-ipc.json
@@ -296,7 +288,7 @@ content:
         Exec=/usr/bin/controller-service
 
         [Service]
-        Restart=on-failure
+        Restart=always
         RestartSec=3
 
         [Install]
@@ -304,12 +296,15 @@ content:
     - path: /etc/containers/systemd/sensors.container
       text: |
         [Unit]
-        Description=simulated rear camera and ultrasonic sensors (QM)
-        Requires=routingmanagerd.socket
-        After=routingmanagerd.socket
+        Description=simulated rear camera and ultrasonic sensors (Root)
+        # Only the host IPC directories are a startup prerequisite.
+        Requires=systemd-tmpfiles-setup.service
+        After=systemd-tmpfiles-setup.service
 
         [Container]
         Image=localhost/auto-apps
+        # Readiness is container startup, not SOME/IP registration.
+        Notify=false
         Environment=SOCKET_PATH=/run/vsomeip/vsomeip-0
         Environment=VSOMEIP_CONFIGURATION=/usr/share/auto-apps/vsomeip-ipc.json
         Volume=/run/vsomeip/:/run/vsomeip/
@@ -320,6 +315,7 @@ content:
 
         [Service]
         Restart=always
+        RestartSec=3
 
         [Install]
         WantedBy=multi-user.target
@@ -419,8 +415,6 @@ content:
           }
         }
   add_symlinks:
-    - link: /etc/systemd/system/sockets.target.wants/routingmanagerd.socket
-      target: /usr/lib/systemd/system/routingmanagerd.socket
     - link: /etc/systemd/system/sockets.target.wants/auto-apps-controller-host-agent.socket
       target: /usr/lib/systemd/system/auto-apps-controller-host-agent.socket
   systemd:
@@ -429,8 +423,11 @@ content:
       - sshd.service
       - dlt.service
       - auto-apps-controller-host-agent.service
-    disabled_services:
+    # Never activate a native routing manager or listener in Root, even
+    # if an installed RPM provides a preset or a socket activation unit.
+    masked_services:
       - routingmanagerd.service
+      - routingmanagerd.socket
 
 
 qm:
@@ -483,13 +480,15 @@ qm:
       - path: /etc/containers/systemd/routingmanagerd.container
         text: |
           [Unit]
-          Description=vsomeip routingmanager container (asil-to-qm)
+          Description=sole vSomeIP routing manager (QM)
           After=dlt.service
           
           [Container]
           Image=localhost/auto-apps
           Network=none
           Environment=SOCKET_PATH=/run/vsomeip/vsomeip-0
+          Environment=VSOMEIP_CONFIGURATION=/usr/share/auto-apps/vsomeip-ipc.json
+          Notify=false
           Volume=/run/vsomeip/:/run/vsomeip/
           Volume=/run/dlt/:/run/dlt/
           Volume=/run/ipc/:/run/ipc/
@@ -498,6 +497,7 @@ qm:
           
           [Service]
           Restart=always
+          RestartSec=3
           Type=notify
           
           [Install]

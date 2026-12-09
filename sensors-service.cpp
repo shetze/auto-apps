@@ -87,7 +87,10 @@ public:
             return false;
         app_->register_state_handler([this](vsomeip::state_type_e state) {
             std::lock_guard<std::mutex> lock(mutex_);
-            registered_ = state == vsomeip::state_type_e::ST_REGISTERED;
+            registered_.store(state == vsomeip::state_type_e::ST_REGISTERED);
+            if (!registered_.load()) activation_.engine_availability(false);
+            std::cout << "SENSORS: SOME/IP "
+                      << (registered_.load() ? "registered" : "deregistered") << std::endl;
             changed_ = true;
             cv_.notify_one();
         });
@@ -182,7 +185,7 @@ private:
     }
 
     void notify(vsomeip::event_t event, const sensors::Bytes &bytes) {
-        if (bytes.empty() || !running_.load())
+        if (bytes.empty() || !running_.load() || !registered_.load())
             return;
         auto payload = vsomeip::runtime::get()->create_payload();
         payload->set_data(bytes);
@@ -193,13 +196,13 @@ private:
         using Clock = std::chrono::steady_clock;
         using namespace std::chrono;
         std::unique_lock<std::mutex> lock(mutex_);
-        cv_.wait(lock, [this] { return registered_ || !running_.load(); });
+        // Local simulation and health work must start even without a router.
         if (!running_.load())
             return;
         lock.unlock();
         app_->offer_service(SENSORS_SERVICE_ID, SENSORS_INSTANCE_ID);
         std::cout << "SENSORS: Simulated camera " << config_.width << 'x' << config_.height
-                  << " @ " << config_.fps << " fps; 4 rear ultrasonic sensors\n";
+                  << " @ " << config_.fps << " fps; 4 rear ultrasonic sensors" << std::endl;
         lock.lock();
 
         std::uint32_t last_epoch = ~std::uint32_t{0};
@@ -312,7 +315,7 @@ private:
     std::condition_variable cv_;
     std::atomic<bool> running_{true};
     std::thread worker_;
-    bool registered_ = false;
+    std::atomic<bool> registered_{false};
     bool changed_ = false;
 };
 

@@ -73,7 +73,7 @@ spec:
       tr -d '\r' < .ci-artifacts/flash.log | grep -x 'AUTO_APPS_CI_FLASHED'
       # Verify actual guest exit status, not merely a successful jmp shell.
       # Bound the complete serial operation independently of per-expect deadlines.
-      timeout --kill-after=15 850 jmp shell --client-config "$JMP_CLIENT_CONFIG" --lease "$lease" <<EOF | tee .ci-artifacts/validation.log
+      timeout --kill-after=15 1020 jmp shell --client-config "$JMP_CLIENT_CONFIG" --lease "$lease" <<EOF | tee .ci-artifacts/validation.log
       set -e
       python3 tests/ci/boot_test.py --revision $REVISION --console-driver $CONSOLE_DRIVER
       exit

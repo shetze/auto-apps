@@ -680,18 +680,27 @@ not the application Quadlets. The guest checks, as root on the demo QEMU target:
   exactly one enabled auto-apps module at priority 200 in the automotive store,
   an enabled vSomeIP module, and CIL equality between the stored auto-apps
   module and the shipped `.pp` (converted on the target using the same HLL
-  converter); all five live allow permissions implicated in the Multimedia
-  OFFLINE regression;
+  converter); live allow permissions for the QM-local resource proxy and
+  the new QM routing host (including cross-partition stream connectto,
+  vSomeIP lock file and socket lifecycle);
 - a qmc-based outer QM launcher (no legacy outer Quadlet configuration,
   including vendor/AIB-generated files); actual launched OCI bind mounts for
   `/run/ipc`, `/run/vsomeip` and `/run/dlt`, plus shared vSomeIP/DLT socket
-  device/inode identity across Root and QM;
+  device/inode identity across Root and QM; the router also has to hold the
+  listening kernel socket FD inside its own Podman container;
 - initial `qm.service` MemoryMax around 40% of host RAM (one percentage point
   tolerance), the corresponding kernel `memory.max`, CPUWeight=idle, and no
   independent finite qmc payload memory cap; log the actual cgroup and slice;
-- active root and QM systemd units (including both native resource agents and
-  both socket units); use `qmc exec` to reach the outer QM environment, retaining
-  `podman exec` only for application containers;
+- a single QM `routingmanagerd` process, with both Root routing units masked
+  and inactive, and no Root client dependency on QM or those units;
+- controlled cold client startup on the **disposable CI guest**: stop QM,
+  verify no router process or routing socket, stop/start Engine, Sensors and
+  Controller, check their application logs and stable invocation IDs and
+  container PIDs for 10 seconds, then start QM. Require those same client
+  instances to survive QM startup and the subsequent protocol probe;
+- active Root and QM application/resource helper units and their private
+  resource socket units (plus the host DLT socket); use `qmc exec` to reach
+  the outer QM environment, retaining `podman exec` for inner containers;
 - both private resource sockets listening as Unix sequential-packet sockets
   with mode 0600; the QM-local socket is absent on Root. The shared `/run/ipc`
   mount is not proof of isolation of the Root socket pathname from QM; DAC
@@ -702,8 +711,13 @@ not the application Quadlets. The guest checks, as root on the demo QEMU target:
   Normal or intentionally degraded demo health is accepted, failed/stale is not.
 
 The probe uses the unused Multimedia client identity (0x1002) in this headless
-CI run. It does not issue SET commands, disable SELinux, restart services, or
-modify resource settings. Do not run the ncurses client simultaneously with it.
+CI run. The protocol probe does not issue SET commands or change SELinux or
+resource settings. The preceding controlled cold-start test intentionally
+stops/starts QM and the three Root client units and must only be run on a
+fresh disposable CI guest. The serial guest test timeout is 660 seconds and
+the outer validation shell timeout is 1020 seconds, still within the default
+30-minute lease together with the flash budget. Do not run the ncurses client
+simultaneously with the probe.
 Failures produce guest service logs (including `qm.service` and QM-local logs
 via `qmc exec`), SELinux AVCs and socket/telemetry context.
 This is a boot/resource/communication smoke test, not a complete functional

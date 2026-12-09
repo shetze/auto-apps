@@ -5,7 +5,9 @@
     "console": "true",
     "dlt": "false"
   },
+  "service-discovery": { "enable": "false" },
   "applications": [
+    { "name": "routingmanagerd", "id": "0x0101" },
     { "name": "Multimedia", "id": "0x1000" },
     { "name": "Engine", "id": "0x1001" },
     { "name": "Multimedia client", "id": "0x1002" },

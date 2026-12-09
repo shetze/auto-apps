@@ -2,11 +2,24 @@
 
 ## Scope
 
-The `auto-apps.te` type-enforcement rules, service/socket layout, application
-code and production AIB manifest are unchanged. The fixes apply to the RPM
-subpackage and the existing Tekton/CAIB guest validation. Only the root OS
+The packaging rules below remain applicable. The single-QM-router migration
+updates `auto-apps.te` and the deployment while retaining the same policy
+installation and validation contract. Only the root OS
 installs `auto-apps-selinux`; the QM environment and application containers do
 not install an independent SELinux policy into the shared kernel.
+
+## QM routing manager
+
+The routing manager now runs as `qm_container_ipc_t`. The old project-specific
+`vsomeip_t` daemon rules are removed; the vendor vSomeIP policy RPM is still
+required. The module permits local stream connections between `ipc_t` and
+`qm_container_ipc_t` in both directions and vSomeIP-specific file/socket
+operations. The named `vsomeip.lck` transition covers creation in the shared
+IPC directory without allowing QM to write arbitrary `ipc_var_run_t` files.
+No new policy grants access to the private resource-agent sockets. The final
+policy store and live cross-partition traffic must be validated on the actual
+AutoSD target in enforcing mode; if a vendor version uses other labels or
+paths, inspect the AVCs and correct only the relevant policy.
 
 ## Package lifecycle
 

@@ -12,6 +12,7 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = {
+    'routingmanagerd': 0x0101,
     'Multimedia': 0x1000,
     'Engine': 0x1001,
     'Multimedia client': 0x1002,
@@ -28,7 +29,7 @@ class VsomeipIpcTests(unittest.TestCase):
         self.assertEqual(cfg['routing'], 'routingmanagerd')
         self.assertNotIn('unicast', cfg)
         self.assertNotIn('services', cfg)
-        self.assertNotIn('service-discovery', cfg)
+        self.assertEqual(cfg['service-discovery'], {'enable': 'false'})
         self.assertEqual(len(cfg['applications']), len(EXPECTED))
         by_name = {entry['name']: int(entry['id'], 0)
                    for entry in cfg['applications']}
@@ -147,7 +148,7 @@ class VsomeipIpcTests(unittest.TestCase):
         self.assertEqual(qmc_paths, ['/etc/qmc.conf.d/50-volumes.conf'])
         self.assertNotIn('memory-max', json.loads(root_files[qmc_paths[0]]['text']))
         ordering = root_files['/etc/systemd/system/qm.service.d/50-auto-apps-ipc.conf']['text']
-        dependencies = {'systemd-tmpfiles-setup.service', 'routingmanagerd.socket', 'dlt.socket'}
+        dependencies = {'systemd-tmpfiles-setup.service', 'dlt.socket'}
         self.assertIn('[Unit]', ordering)
         for key in ('Requires', 'After'):
             matches = re.findall(r'^' + key + r'=(.*)$', ordering, re.M)
@@ -158,6 +159,63 @@ class VsomeipIpcTests(unittest.TestCase):
         self.assertIn('MemoryMax=40%', limits.splitlines())
         self.assertIn('CPUWeight=idle', limits.splitlines())
         self.assertNotIn('memory_limit', manifest['qm'])
+
+    @unittest.skipUnless(yaml, 'PyYAML required for manifest validation')
+    def test_single_qm_router_and_independent_root_clients(self):
+        manifest = yaml.safe_load((ROOT/'auto-apps.aib.yml').read_text())
+        root, qm = manifest['content'], manifest['qm']['content']
+        root_files = {f['path']: f['text'] for f in root['add_files'] if 'text' in f}
+        qm_files = {f['path']: f['text'] for f in qm['add_files'] if 'text' in f}
+        masked = {'routingmanagerd.service', 'routingmanagerd.socket'}
+        self.assertTrue(masked.issubset(root['systemd']['masked_services']))
+        self.assertTrue(masked.isdisjoint(root['systemd']['enabled_services']))
+        self.assertTrue(masked.isdisjoint(qm['systemd'].get('masked_services', [])))
+        for path in root_files:
+            self.assertNotRegex(path, r'/routingmanagerd\.(service|socket|container)(?:$|\.d/)')
+        for symlink in root.get('add_symlinks', []):
+            self.assertNotIn('routingmanagerd.', symlink['link'])
+            self.assertNotIn('routingmanagerd.', symlink['target'])
+        routers = [path for path, body in qm_files.items()
+                   if re.search(r'^Exec=/usr/bin/routingmanagerd(?:\s|$)', body, re.M)]
+        self.assertEqual(routers, ['/etc/containers/systemd/routingmanagerd.container'])
+        router = qm_files[routers[0]]
+        for required in ('Environment=VSOMEIP_CONFIGURATION='+PATH,
+                         'Environment=SOCKET_PATH=/run/vsomeip/vsomeip-0',
+                         'SecurityLabelType=qm_container_ipc_t', 'Network=none',
+                         'Volume=/run/vsomeip/:/run/vsomeip/',
+                         'Notify=false', 'WantedBy=multi-user.target', 'Restart=always'):
+            self.assertIn(required, router.splitlines())
+        for name in ('engine', 'sensors', 'controller'):
+            with self.subTest(root_client=name):
+                unit = root_files[f'/etc/containers/systemd/{name}.container']
+                for line in unit.splitlines():
+                    if line.startswith(('After=', 'Before=', 'Requires=', 'Wants=', 'Requisite=',
+                                        'BindsTo=', 'PartOf=', 'Upholds=', 'ExecStartPre=',
+                                        'ExecCondition=', 'ConditionPath', 'AssertPath')):
+                        self.assertNotRegex(line, r'qm\.service|routingmanagerd\.(socket|service)|vsomeip-0')
+                self.assertIn('Notify=false', unit.splitlines())
+                self.assertIn('Restart=always', unit.splitlines())
+                self.assertIn('RestartSec=3', unit.splitlines())
+                self.assertIn('systemd-tmpfiles-setup.service', unit)
+                self.assertNotRegex(unit, r'(?m)^Exec=/usr/bin/routingmanagerd')
+        controller = root_files['/etc/containers/systemd/controller.container']
+        self.assertIn('Requires=auto-apps-controller-host-agent.service systemd-tmpfiles-setup.service', controller)
+        for name in ('sensors.container', 'multimedia.container'):
+            standalone = (ROOT/name).read_text()
+            self.assertNotRegex(standalone, r'(?m)^(?:Requires|Wants|After|BindsTo|PartOf)=.*(?:routingmanagerd\.(socket|service)|qm\.service)')
+
+    def test_local_client_identity_guard(self):
+        identity = (ROOT/'vsomeip-identity.hpp').read_text()
+        self.assertIn('app->is_routing()', identity)
+        self.assertIn('refusing to start a second routing manager', identity)
+
+    def test_router_policy_does_not_expand_private_socket_access(self):
+        policy = (ROOT/'auto-apps.te').read_text()
+        for src, dst in (('ipc_t', 'qm_container_ipc_t'), ('qm_container_ipc_t', 'ipc_t')):
+            self.assertIn(f'allow {src} {dst}:unix_stream_socket connectto;', policy)
+        self.assertIn('type_transition qm_container_ipc_t ipc_var_run_t:file vsomeip_var_run_t "vsomeip.lck";', policy)
+        self.assertNotRegex(policy, r'allow qm_container_ipc_t ipc_var_run_t:file')
+        self.assertNotRegex(policy, r'allow vsomeip_t ')
 
     def test_rpm_and_install_consistent(self):
         cmake = (ROOT/'CMakeLists.txt').read_text()

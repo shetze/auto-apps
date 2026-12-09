@@ -1,10 +1,11 @@
 [Unit]
 Description=Simulated rear camera and ultrasonic sensor service
-Requires=routingmanagerd.socket
-After=routingmanagerd.socket
+Requires=systemd-tmpfiles-setup.service
+After=systemd-tmpfiles-setup.service
 
 [Container]
 Image=localhost/auto-apps
+Notify=false
 Network=host
 Environment=SOCKET_PATH=/run/vsomeip/vsomeip-0
 Environment=VSOMEIP_CONFIGURATION=/usr/share/auto-apps/vsomeip-ipc.json
@@ -15,6 +16,7 @@ Exec=/usr/bin/sensors-service
 
 [Service]
 Restart=always
+RestartSec=3
 
 [Install]
 WantedBy=multi-user.target

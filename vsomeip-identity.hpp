@@ -15,6 +15,13 @@ inline bool init(const std::shared_ptr<vsomeip::application> &app,
         std::cerr << "VSOMEIP identity: application init failed\n";
         return false;
     }
+    // All Auto Apps endpoints are clients of the one explicitly configured
+    // routingmanagerd. Never start an auto-elected routing host.
+    if (app->is_routing()) {
+        std::cerr << "VSOMEIP identity ERROR: unexpected routing host; "
+                     "refusing to start a second routing manager\n";
+        return false;
+    }
     const auto actual = app->get_client();
     std::cerr << "VSOMEIP identity: " << app->get_name() << " client=0x"
               << std::hex << std::setw(4) << std::setfill('0') << actual

@@ -63,7 +63,7 @@ def main():
     parser.add_argument('--revision', required=True)
     parser.add_argument('--console-driver', default='console')
     parser.add_argument('--boot-timeout', type=int, default=300)
-    parser.add_argument('--test-timeout', type=int, default=480)
+    parser.add_argument('--test-timeout', type=int, default=660)
     args = parser.parse_args()
     run(args.revision, args.console_driver, args.boot_timeout, args.test_timeout)
 

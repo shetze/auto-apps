@@ -12,6 +12,7 @@ outside a trusted, isolated demonstration setup.
 
 | Process/unit | Placement | Responsibility |
 | --- | --- | --- |
+| `routingmanagerd.service` (Quadlet) | QM `qm_container_ipc_t` container | Sole SOME/IP routing host; creates shared `vsomeip-0` |
 | `controller.service` (Quadlet) | Root `ipc_t` container | SOME/IP health, bounded tuning decisions, 1 Hz `ATC4` snapshots |
 | `auto-apps-controller-host-agent.socket` + `.service` | Root systemd socket + native helper | Read/adjust only `qm.service`, `engine.service`, `sensors.service` |
 | `controller-qm-agent.service` (Quadlet) | QM `qm_container_ipc_t` container | SOME/IP endpoint `0x1005` for multimedia cgroup requests |
@@ -38,6 +39,20 @@ with the proven UDS route, not the old, refused `10.88.0.1:31000` TCP endpoint.
 The global `/etc/vsomeip.json` files are not modified. The older optional
 `configure-qm-agent-vsomeip.py` utility remains available for diagnostics, but
 is **not** in the QM agent's normal startup path.
+
+The Root controller does not require the QM service or routing socket to
+start. Its native Root resource helper remains a local dependency; periodic
+Root resource observation and local state/timeout bookkeeping run before
+SOME/IP registration and during routing outages. Remote queries and command
+dispatch depend on registration and endpoint availability. Deregistration
+invalidates remote health/values and clears queued commands; an in-flight
+operation may already have taken effect and must not be assumed rolled back.
+The normal vSomeIP re-registration path and fresh GETs restore telemetry.
+Because the sole routing host is now subject to QM limits, a QM failure may
+interrupt the control/health UI and cross-partition service discovery even
+while all Root processes continue running. Local process availability does
+not imply end-to-end communication availability. The demo is not a safety
+architecture in which an ASIL function relies on QM for its safe operation.
 
 **Migration:** The older native `auto-apps-qm-agent.service` must be absent or
 disabled on an upgraded target, to prevent duplicate client ID `0x1005`.

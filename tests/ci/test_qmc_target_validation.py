@@ -165,5 +165,155 @@ class QmcTargetTests(unittest.TestCase):
                       (ROOT / 'scripts/ci/build-rpm.sh').read_text())
 
 
+# Simulate the disposable-guest outage sequence and router listener checks.
+# Test failures explicitly, not only the successful orchestration.
+ROUTER_SYSTEMCTL = r'''#!/bin/bash
+set -eu
+case "$1" in
+    is-enabled) printf '%s\n' "${MASK_STATE:-masked}"; exit 1 ;;
+    is-active) [[ $2 == --quiet ]] ;;
+    stop|start)
+        printf '%s\n' "$*" >> "$ACTIONS"
+        if [[ $2 == qm.service ]]; then
+            if [[ $1 == stop ]]; then echo inactive > "$QM_STATE"; else echo active > "$QM_STATE"; fi
+        elif [[ $1 == start && ${CLIENT_CASE:-} == starts-qm ]]; then
+            echo active > "$QM_STATE"
+        elif [[ $1 == start && ${CLIENT_CASE:-} == start-failure ]]; then
+            exit 1
+        fi ;;
+    show)
+        case "$*" in
+            *ActiveState*)
+                if [[ $2 == qm.service ]]; then cat "$QM_STATE"; else echo "${ROUTER_STATE:-inactive}"; fi ;;
+            *InvocationID*) echo 11111111111111111111111111111111 ;;
+            *Requires*) echo "${CLIENT_DEPS:-systemd-tmpfiles-setup.service}" ;;
+            *) exit 2 ;;
+        esac ;;
+    *) exit 2 ;;
+esac
+'''
+ROUTER_PODMAN = r'''#!/bin/bash
+set -eu
+case "$1" in
+    inspect)
+        if [[ ${CLIENT_CASE:-} == restart && -f $AFTER_SLEEP ]]; then
+            echo 'true 200'
+        elif [[ ${CLIENT_CASE:-} == stopped ]]; then
+            echo 'false 0'
+        else
+            echo 'true 100'
+        fi ;;
+    logs)
+        [[ ${CLIENT_CASE:-} != missing-workload ]] || exit 0
+        printf '%s\n' 'ENGINE: fixed CPU period=100' 'SENSORS: Simulated camera' 'CONTROLLER: local resource observation started' ;;
+    *) exit 2 ;;
+esac
+'''
+ROUTER_QMC = r'''#!/bin/bash
+set -eu
+[[ $1 == exec ]]
+shift
+if [[ $1 == podman ]]; then
+    [[ $2 == exec && $3 == systemd-routingmanagerd ]]
+    shift 3
+    case "$*" in
+        'cat /proc/1/cmdline') printf '%s\0' "${ROUTER_ARGV0:-/usr/bin/routingmanagerd}" ;;
+        'cat /proc/net/unix')
+            printf '%s\n' "0000: 00000002 00000000 ${LISTENER_FLAGS:-00010000} 0001 01 12345 /run/vsomeip/vsomeip-0" ;;
+        'ls -l /proc/1/fd') echo "3 -> socket:[${ROUTER_FD:-12345}]" ;;
+        stat*)
+            if [[ ${ROUTER_CASE:-} == wrong-inode ]]; then echo '1:2'; else exec "$@"; fi ;;
+        *) exit 2 ;;
+    esac
+else
+    exec "$@"
+fi
+'''
+
+
+class QmRouterTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.bin = self.root / 'bin'
+        self.bin.mkdir()
+        self.actions = self.root / 'actions'
+        self.actions.touch()
+        self.qm_state = self.root / 'qm-state'
+        self.qm_state.write_text('active\n')
+        self.after_sleep = self.root / 'after-sleep'
+        self.socket = self.root / 'vsomeip-0'
+        self.validator = self.root / 'validate.sh'
+        self.validator.write_text(VALIDATOR.read_text().replace('/run/vsomeip/vsomeip-0', str(self.socket)))
+        commands = {
+            'systemctl': ROUTER_SYSTEMCTL,
+            'podman': ROUTER_PODMAN,
+            'qmc': ROUTER_QMC.replace('/run/vsomeip/vsomeip-0', str(self.socket)),
+            'sleep': '#!/bin/sh\ntouch "$AFTER_SLEEP"\n',
+            'pgrep': '#!/bin/sh\n[ "$1" = -f ] || exit 2\n[ "$2" = \"^([^[:space:]]*/)?routingmanagerd([[:space:]]|$)\" ] || exit 2\nif [ -n "${ROUTER_PIDS:-}" ]; then printf "%s\\n" "$ROUTER_PIDS"; else exit 1; fi\n',
+        }
+        for name, body in commands.items():
+            path = self.bin / name
+            path.write_text(body)
+            path.chmod(0o755)
+        self.env = dict(os.environ, PATH=f'{self.bin}:{os.environ["PATH"]}',
+                        ACTIONS=str(self.actions), QM_STATE=str(self.qm_state),
+                        AFTER_SLEEP=str(self.after_sleep))
+
+    def run_check(self, function, **overrides):
+        return subprocess.run(['bash', '-c', 'source "$1"; declare -A ROOT_CLIENT_IDENTITIES=(); "$2"',
+                               'test', str(self.validator), function],
+                              env=dict(self.env, **overrides), capture_output=True,
+                              text=True, timeout=10)
+
+    def test_root_cold_start_before_qm(self):
+        result = self.run_check('verify_root_startup_without_qm')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.actions.read_text().splitlines(), [
+            'stop qm.service', 'stop engine.service sensors.service controller.service',
+            'start engine.service sensors.service controller.service', 'start qm.service'])
+        self.assertEqual(result.stdout.count('started and remained running without QM'), 3)
+
+    def test_root_cold_start_rejects_lifecycle_regressions(self):
+        for case in ('starts-qm', 'start-failure', 'restart', 'stopped', 'missing-workload'):
+            with self.subTest(case=case):
+                self.after_sleep.unlink(missing_ok=True)
+                self.actions.write_text('')
+                result = self.run_check('verify_root_startup_without_qm', CLIENT_CASE=case)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn('start qm.service', self.actions.read_text())
+
+    def test_root_masks_and_dependencies_required(self):
+        for opts in ({'MASK_STATE': 'disabled'}, {'ROUTER_STATE': 'active'},
+                     {'CLIENT_DEPS': 'qm.service'}, {'CLIENT_DEPS': 'routingmanagerd.socket'},
+                     {'CLIENT_DEPS': 'routingmanagerd.service'}):
+            with self.subTest(opts=opts):
+                result = self.run_check('verify_root_startup_without_qm', **opts)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.actions.read_text(), '')
+
+    def test_absence_of_router_required(self):
+        self.assertNotEqual(self.run_check('verify_root_startup_without_qm', ROUTER_PIDS='12').returncode, 0)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+            listener.bind(str(self.socket))
+            result = self.run_check('verify_root_startup_without_qm')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('stale routing socket', result.stderr)
+            self.assertTrue(self.socket.is_socket())  # do not delete foreign paths
+
+    def test_qm_listener_ownership_and_shared_inode(self):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+            listener.bind(str(self.socket))
+            listener.listen()
+            result = self.run_check('verify_qm_router_listener', ROUTER_PIDS='123')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for opts in ({'ROUTER_PIDS': '123\n124'}, {'ROUTER_ARGV0': 'other'},
+                         {'LISTENER_FLAGS': '00000000'}, {'ROUTER_FD': '678'},
+                         {'ROUTER_CASE': 'wrong-inode'}):
+                with self.subTest(opts=opts):
+                    result = self.run_check('verify_qm_router_listener', **dict({'ROUTER_PIDS': '123'}, **opts))
+                    self.assertNotEqual(result.returncode, 0)
+
 if __name__ == '__main__':
     unittest.main()

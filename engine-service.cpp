@@ -33,9 +33,7 @@ class engine_service {
 public:
     engine_service() :
             app(vsomeip::runtime::get()->create_application("Engine")),
-            is_registered(false),
             main_running(true),
-            is_offered(false),
             mode_(demo_modes::EngineMode::Reverse),
             cycle_(std::chrono::steady_clock::now()),
             cpu_config_(demo_cpu::Config::read("ENGINE_DEMO_PERIOD_MS","ENGINE_DEMO_DEADLINE_MS")),
@@ -126,7 +124,6 @@ public:
 
     void offer() {
         app->offer_service(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID);
-        is_offered = true;
     }
 
     void stop_offer() {
@@ -138,12 +135,13 @@ public:
         << (_state == vsomeip::state_type_e::ST_REGISTERED ?
                 "registered." : "deregistered.") << std::endl;
 
-        if (_state == vsomeip::state_type_e::ST_REGISTERED) {
-            if (!is_registered) {
-                is_registered = true;
-            }
-        } else {
-            is_registered = false;
+        const bool online = _state == vsomeip::state_type_e::ST_REGISTERED;
+        is_registered.store(online);
+        if (online) {
+            // vSomeIP reconnects asynchronously. Replay current fields from
+            // the control loop, without resetting the parking/CPU/RAM state.
+            refresh_fields.store(true);
+            main_condition.notify_all();
         }
     }
 
@@ -167,25 +165,27 @@ public:
     // Called with main_mutex held. Publishing each transition immediately
     // avoids waiting for the next 1 Hz health/mode heartbeat.
     void publish_mode_state(bool force) {
+        if (!is_registered.load()) return;
         const bool reverse = mode_ == demo_modes::EngineMode::Reverse;
         if (force || !mode_announced_ || reverse != reverse_announced_) {
             app->notify(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
-                        ENGINE_REVERSE_EVENT_ID, get_reverse_payload());
+                        ENGINE_REVERSE_EVENT_ID, get_reverse_payload(), force);
             reverse_announced_ = reverse;
         }
         if (force || !mode_announced_ || mode_ != announced_mode_) {
             app->notify(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
                         ENGINE_MODE_EVENT_ID,
-                        payload_with_arg(static_cast<std::uint32_t>(mode_)));
+                        payload_with_arg(static_cast<std::uint32_t>(mode_)), force);
             announced_mode_ = mode_;
         }
         mode_announced_ = true;
     }
 
     void publish_parking_hold_state() {
+        if (!is_registered.load()) return;
         app->notify(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
                     ENGINE_PARKING_HOLD_EVENT_ID,
-                    payload_with_arg(cycle_.parking_hold_requested() ? 1u : 0u));
+                    payload_with_arg(cycle_.parking_hold_requested() ? 1u : 0u), true);
     }
 
     void on_set_parking_hold(const std::shared_ptr<vsomeip::message> &request) {
@@ -356,6 +356,10 @@ public:
                   << tuning_.read().cpu_ms << "ms" << std::endl;
         while (main_running) {
             const auto now=demo_cpu::Clock::now();
+            if (refresh_fields.exchange(false)) {
+                publish_mode_state(true);
+                publish_parking_hold_state();
+            }
             const auto due=cycle_.deadline();
             bool changed=cycle_.advance(now);
             if (changed) {
@@ -392,8 +396,8 @@ public:
                 ++health.sequence;
                 auto payload=vsomeip::runtime::get()->create_payload();
                 payload->set_data(demo_health::encode(health));
-                app->notify(ENGINE_SERVICE_ID,ENGINE_INSTANCE_ID,ENGINE_HEALTH_EVENT_ID,payload);
-                if (heartbeat) app->notify(ENGINE_SERVICE_ID,ENGINE_INSTANCE_ID,ENGINE_MODE_EVENT_ID,
+                if (is_registered.load()) app->notify(ENGINE_SERVICE_ID,ENGINE_INSTANCE_ID,ENGINE_HEALTH_EVENT_ID,payload);
+                if (heartbeat && is_registered.load()) app->notify(ENGINE_SERVICE_ID,ENGINE_INSTANCE_ID,ENGINE_MODE_EVENT_ID,
                     payload_with_arg(static_cast<std::uint32_t>(mode_)),true);
             }
             // No CPU work or RAM allocation in the control loop. The demo
@@ -404,12 +408,12 @@ public:
 
 private:
     std::shared_ptr<vsomeip::application> app;
-    bool is_registered;
+    std::atomic<bool> is_registered{false};
+    std::atomic<bool> refresh_fields{false};
 
     std::mutex main_mutex;
     std::condition_variable main_condition;
     std::atomic<bool> main_running;
-    bool is_offered;
 
     // Engine state:
     demo_modes::EngineMode mode_;

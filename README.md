@@ -35,6 +35,67 @@ limit. See [CONTROLLER.md](CONTROLLER.md) for the changed cgroup hierarchy.
 See the upstream [QM configuration reference](https://github.com/containers/qm/blob/main/docs/docs/configuration.md)
 for the container/service settings split.
 
+## One routing manager, in QM
+
+The sole `routingmanagerd` runs in the QM `systemd-routingmanagerd` Podman
+container (`qm_container_ipc_t`, client ID `0x0101`). Root's native
+`routingmanagerd.service` **and** `routingmanagerd.socket` are persistently
+masked by AIB. Do not retain the old Root socket activation unit: a bind mount
+shares a pathname, not the listening file descriptor. The QM routing process
+binds `/run/vsomeip/vsomeip-0` itself. Root tmpfiles still creates the shared
+IPC directories and aliases; the DLT and private resource-agent socket units
+are unchanged. Both the router and clients explicitly use the packaged
+`/usr/share/auto-apps/vsomeip-ipc.json` (local UDS routing, no network offers).
+
+Root Engine, Sensors and Controller **must start even when QM is stopped**.
+Their Quadlets wait for host tmpfiles (and Controller's own native Root
+resource helper), never for `qm.service`, `routingmanagerd.service`, the
+routing socket unit, or the existence of `vsomeip-0`. Container readiness is
+conmon readiness, not SOME/IP registration. The application clients use the
+vSomeIP asynchronous registration/reconnection path; they cannot elect
+themselves as routing hosts. The Engine cycle and CPU/RAM workloads continue
+locally, Sensors reports no valid direction while disconnected and still runs
+its local health/load loop, and Controller keeps observing Root resources.
+SOME/IP offers/telemetry and remote tuning require connectivity. Loss of QM
+therefore demonstrates functional communication dependence, **not** a need to
+restart or stop the Root application processes. This is a demo architecture,
+not a claim of safety independence or bounded communication recovery.
+
+Rebuild the image with the new manifest and matching RPM/SELinux module and
+application container. Do not merely mask the Root socket on the old image:
+the old Quadlets and `qm.service` ordering still require it. A fresh boot
+clears obsolete `/run` state; never unlink a live routing socket or lock file.
+
+On an isolated demo target, after saving any tuning settings:
+
+```sh
+systemctl is-enabled routingmanagerd.service routingmanagerd.socket
+# Both: masked
+systemctl stop qm.service
+systemctl stop engine.service sensors.service controller.service
+systemctl start engine.service sensors.service controller.service
+systemctl is-active engine.service sensors.service controller.service
+systemctl is-active qm.service   # inactive
+pgrep -af '^([^[:space:]]*/)?routingmanagerd([[:space:]]|$)'      # no process while QM is stopped
+ls -lZ /run/vsomeip/             # no live vsomeip-0 listener
+systemctl start qm.service
+qmc exec systemctl status routingmanagerd.service
+qmc exec podman logs systemd-routingmanagerd
+stat -Lc '%d:%i' /run/vsomeip/vsomeip-0
+qmc exec podman exec systemd-routingmanagerd stat -Lc '%d:%i' /run/vsomeip/vsomeip-0
+pgrep -af '^([^[:space:]]*/)?routingmanagerd([[:space:]]|$)'      # exactly one process in the full PID tree
+```
+
+Compare the socket device/inode values and check registration/telemetry in
+Engine, Sensors, Controller and Multimedia logs. The CI guest also verifies
+that the QM process owns the listening kernel FD and that the *same* Root
+client processes register and exchange telemetry after QM comes up. It fails
+if an old socket remains at the absent-socket test; it does not delete it.
+The SELinux policy includes explicit Root/QM IPC stream connections and
+vSomeIP file/socket permissions for the QM router. Investigate actual AVCs
+with `ausearch -m AVC,USER_AVC -ts recent -i` while enforcing remains active;
+do not relax the private resource-helper socket policy.
+
 ## Controller / resource tuning (AutoSD 10)
 
 The Root Controller runs inside an **`ipc_t`** container, with a separate

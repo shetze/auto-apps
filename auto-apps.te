@@ -1,16 +1,15 @@
-module auto-apps 1.0;
+module auto-apps 1.1;
 
 require {
         type qm_t;
         type ipc_var_run_t;
         type ipc_t;
-        type vsomeip_t;
         type vsomeip_var_run_t;
         type qm_file_t;
         type qm_container_ipc_t;
-        class dir { add_name relabelfrom remove_name search write };
-        class file { create lock open read unlink write };
-        class sock_file { create open read setattr unlink write };
+        class dir { add_name getattr read relabelfrom remove_name search write };
+        class file { create getattr lock open read unlink write };
+        class sock_file { create getattr open read setattr unlink write };
         class unix_stream_socket connectto;
 }
 
@@ -25,9 +24,18 @@ allow qm_container_ipc_t qm_t:unix_stream_socket connectto;
 allow qm_t ipc_var_run_t:dir { relabelfrom remove_name write };
 allow qm_t vsomeip_var_run_t:sock_file { open read unlink };
 
-#============= vsomeip_t ==============
-allow vsomeip_t ipc_t:unix_stream_socket connectto;
-allow vsomeip_t ipc_var_run_t:dir { add_name search remove_name write };
-allow vsomeip_t ipc_var_run_t:sock_file { create unlink write };
-allow vsomeip_t ipc_var_run_t:file { create lock open write };
-
+#============= QM routingmanagerd (local SOME/IP only) ==============
+# The routing host is now a qm_container_ipc_t application, not vsomeip_t.
+# Direct client-to-client local endpoints also cross the Root/QM boundary.
+allow ipc_t qm_container_ipc_t:unix_stream_socket connectto;
+allow qm_container_ipc_t ipc_t:unix_stream_socket connectto;
+allow qm_container_ipc_t vsomeip_var_run_t:dir { add_name getattr read remove_name search write };
+allow qm_container_ipc_t vsomeip_var_run_t:sock_file { create getattr open read setattr unlink write };
+allow qm_container_ipc_t vsomeip_var_run_t:file { create getattr lock open read unlink write };
+# vSomeIP 3.5.11 opens/locks <base_path>/vsomeip.lck when becoming the
+# configured routing host. If the shared directory has the generic IPC
+# label, give only that named file the vSomeIP type, not all IPC files.
+type_transition qm_container_ipc_t ipc_var_run_t:file vsomeip_var_run_t "vsomeip.lck";
+# The QM/IPC base policy already permits creating sockets in ipc_var_run_t.
+# Do not grant generic file access to the shared IPC tree or additional
+# permissions to the private Root and QM resource-agent sockets.
