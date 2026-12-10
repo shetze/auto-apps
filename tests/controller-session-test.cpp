@@ -42,6 +42,21 @@ int main() {
     assert(changes.begin(cmd,state,now)); ack=cmd; ack.status=Status::Ok;
     assert(changes.observe(ack) && !changes.dirty());
 
+    // Only a confirmed manual switch changes the session dirty state.
+    state.auto_enabled=0;
+    cmd={500,Target::Controller,Knob::AutoLoad,1,Status::Pending};
+    assert(changes.begin(cmd,state,now) && !changes.dirty());
+    ack=cmd; ack.status=Status::Failed; assert(changes.observe(ack) && !changes.dirty());
+    ++cmd.serial; assert(changes.begin(cmd,state,now));
+    ack=cmd; ack.status=Status::Ok; assert(changes.observe(ack) && changes.dirty());
+    state.auto_enabled=1; ++cmd.serial; cmd.value=0;
+    assert(changes.begin(cmd,state,now)); ack=cmd; ack.status=Status::Ok;
+    assert(changes.observe(ack) && !changes.dirty());
+    state.auto_enabled=0xffffffffu; assert(!changes.begin(cmd,state,now));
+    state.auto_enabled=0; cmd.value=1; ++cmd.serial;
+    assert(changes.begin(cmd,state,now)); ack=cmd; ack.status=Status::Ok;
+    assert(changes.observe(ack) && changes.dirty()); changes.persisted(); assert(!changes.dirty());
+
     mm_ui::ClientState ui;
     ui.radio_availability(true); ui.engine_availability(true); ui.sensor_availability(true);
     demo_health::Message h; h.cpu_metrics_valid=true; h.sequence=10; h.cpu_deadline_misses=29;

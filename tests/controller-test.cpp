@@ -30,7 +30,19 @@ int main() {
     assert(!decode(short_data.data(), short_data.size(), got));
     raw[0] = 0;
     assert(!decode(raw.data(),raw.size(),got));
+    Command toggle{16,Target::Controller,Knob::AutoLoad,1,Status::Pending};
+    assert(valid(toggle)); raw=encode(toggle);
+    assert(decode(raw.data(),raw.size(),got) && got.target==Target::Controller && got.knob==Knob::AutoLoad && got.value==1);
+    toggle.value=2; assert(!valid(toggle));
+    toggle.value=0; assert(valid(toggle));
+    assert(!controller_agent_scope::allowed(toggle,controller_agent_scope::Scope::Root));
+    assert(!controller_agent_scope::allowed(toggle,controller_agent_scope::Scope::Qm));
+    toggle.target=Target::Engine; assert(!valid(toggle)); raw=encode(toggle);
+    assert(!decode(raw.data(),raw.size(),got));
+    toggle.target=Target::Controller; toggle.knob=Knob::CpuWeight;
+    assert(!valid(toggle)); raw=encode(toggle); assert(!decode(raw.data(),raw.size(),got));
     Snapshot s;
+    s.auto_enabled=1;
     s.sequence = 128;
     s.tuning_enabled = 1;
     s.auto_baseline = 150;
@@ -51,7 +63,14 @@ int main() {
     assert(bytes.size() == kSnapshotBytes);
     Snapshot decoded;
     assert(decode_snapshot(bytes.data(), bytes.size(), decoded));
-    assert(decoded.sequence == 128 && decoded.tuning_enabled == 1);
+    assert(decoded.sequence == 128 && decoded.tuning_enabled == 1 && decoded.auto_enabled==1);
+    auto legacy=bytes; legacy.resize(kV4SnapshotBytes); legacy[3]=0x34;
+    Snapshot old; assert(decode_snapshot(legacy.data(),legacy.size(),old) && old.auto_enabled==0xffffffffu);
+    auto corrupt=bytes; corrupt.back()=2;
+    assert(!decode_snapshot(corrupt.data(),corrupt.size(),old));
+    s.last={17,Target::Controller,Knob::AutoLoad,0,Status::Ok}; s.auto_enabled=0;
+    auto switched=encode(s);
+    assert(decode_snapshot(switched.data(),switched.size(),old) && old.auto_enabled==0 && old.last.knob==Knob::AutoLoad);
     assert(decoded.nodes[0].values[0] == 40);
     assert(decoded.auto_baseline == 150 && decoded.auto_current == 75);
     assert(decoded.auto_last_reason == 1);
@@ -88,7 +107,7 @@ int main() {
     assert(controller_ui::format(Knob::CpuWeight, 0, Target::Qm) == "idle");
     assert(controller_ui::format(Knob::CpuWeight, 0xfffffffeu, Target::Engine) == "default (100)");
     assert(controller_ui::with_status(Knob::DemoCpu, 0xffffffffu, Target::Engine, Status::Timeout) == "-- (TIMEOUT)");
-    bytes.back() = 9;
+    bytes[bytes.size()-5] = 9; // arbitrary auto_last_to is still valid
     assert(decode_snapshot(bytes.data(), bytes.size(), decoded));
     bytes[0] = 3;
     assert(!decode_snapshot(bytes.data(), bytes.size(), decoded));

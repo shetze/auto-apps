@@ -1,5 +1,5 @@
 // Read-only SOME/IP client for CI. Use the same application identity and
-// ATC4 and Engine mode/hold fields as multimedia-client. Never issue SET.
+// ATC5 and Engine mode/hold fields as multimedia-client. Never issue SET.
 #include "services.hpp"
 #include "demo-modes.hpp"
 #include "demo-profiles.hpp"
@@ -34,7 +34,14 @@ int main() {
             if (seen && s.sequence == previous) return;
             seen = true;
             previous = s.sequence;
-            bool ok = true;
+            const auto expected_auto = profile.tuning_enabled && profile.auto_load_enabled ? 1u : 0u;
+            const auto &engine = s.nodes[static_cast<unsigned>(controller::Target::Engine)];
+            const auto cpu_key = controller::index(controller::Knob::DemoCpu);
+            bool ok = s.auto_enabled == expected_auto && engine.statuses[cpu_key] == controller::Status::Ok &&
+                      engine.values[cpu_key] == profile.get(controller::Target::Engine,controller::Knob::DemoCpu);
+            std::cout << "CI: automatic load=" << s.auto_enabled << " expected=" << expected_auto
+                      << " Engine CPU ms=" << engine.values[cpu_key] << " expected="
+                      << profile.get(controller::Target::Engine,controller::Knob::DemoCpu) << '\n';
             for (unsigned i = 0; i < controller::kNodeCount; ++i) {
                 const auto &n = s.nodes[i];
                 bool node_ok = n.available && n.age_ms < (i == 0 ? profile.poll_seconds*1000u+10000u : 4000u) && n.health >= 1 && n.health <= 2;

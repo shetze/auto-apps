@@ -42,6 +42,8 @@ public:
       : app_(vsomeip::runtime::get()->create_application("Controller")),
         enabled_(demo_profiles::active().tuning_enabled != 0) {
         state_.tuning_enabled = enabled_ ? 1u : 0u;
+        state_.auto_enabled = enabled_ && demo_profiles::active().auto_load_enabled ? 1u : 0u;
+        std::cerr << "CONTROLLER AUTO: startup " << (state_.auto_enabled ? "ON" : "OFF") << '\n';
         state_.last.status = controller::Status::Unknown;
         auto_policy_.configured_baseline(demo_profiles::active().get(controller::Target::Multimedia,controller::Knob::DemoCpu));
     }
@@ -217,7 +219,7 @@ private:
         if (index == 2) {
             const auto now = Clock::now();
             const auto key = controller::index(controller::Knob::DemoCpu);
-            const auto decision = auto_policy_.health(data, now, enabled_,
+            const auto decision = auto_policy_.health(data, now, enabled_ && state_.auto_enabled == 1,
                     node.available != 0,
                     node.statuses[key] == controller::Status::Ok);
             if (decision.action != controller_auto::Action::None) {
@@ -252,7 +254,7 @@ private:
             bool ready=false;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
-                ready=registered_ && state_.last.status!=Status::Pending && !pending_auto_serial_;
+                ready=registered_ && state_.last.status!=Status::Pending && !pending_auto_serial_ && !manual_cpu_serial_;
                 if(ready && in.op==Operation::Save) {
                     Config current=active();
                     ready=snapshot_values(state_,current);
@@ -284,13 +286,29 @@ private:
             cmd.status = controller::Status::Denied;
         }
         else if (cmd.status != controller::Status::Pending ||
-                 !controller::valid(cmd))
+                 !cmd.serial || (cmd.serial & 0xc0000000u) || !controller::valid(cmd))
             cmd.status = controller::Status::Invalid;
         else {
             cmd.status = controller::Status::Pending;
             std::lock_guard<std::mutex> lock(mutex_);
             if (!registered_) {
                 cmd.status = controller::Status::Unavailable;
+            } else if (cmd.target == controller::Target::Controller) {
+                // The local switch must never enter a resource-node array or
+                // be forwarded to an agent. Reject a busy transition rather
+                // than pretending to cancel an already sent CPU request.
+                if (state_.last.status == controller::Status::Pending ||
+                    pending_auto_serial_ || manual_cpu_serial_) {
+                    cmd.status = controller::Status::Failed;
+                } else {
+                    if (state_.auto_enabled != cmd.value) {
+                        state_.auto_enabled = cmd.value;
+                        auto_policy_.no_fresh_health();
+                        std::cerr << "CONTROLLER AUTO: manual " << (cmd.value ? "ON" : "OFF") << '\n';
+                    }
+                    cmd.status = controller::Status::Ok;
+                    state_.last = cmd;
+                }
             } else if (state_.last.status == controller::Status::Pending || queued_.size() >= 16 ||
                 (cmd.target == controller::Target::Multimedia &&
                  cmd.knob == controller::Knob::DemoCpu &&
@@ -310,7 +328,7 @@ private:
         }
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            if (cmd.status != controller::Status::Pending &&
+            if (cmd.status != controller::Status::Pending && cmd.status != controller::Status::Ok &&
                 state_.last.status != controller::Status::Pending) state_.last = cmd;
         }
         auto reply = vsomeip::runtime::get()->create_response(request);
@@ -419,6 +437,19 @@ private:
         app_->send(req);
     }
     void process(controller::Command cmd) {
+        if ((cmd.serial & 0xc0000000u) == 0x80000000u) {
+            // A queued automatic command may have expired while the worker
+            // was blocked on a native agent. Do not send it after OFF or
+            // after its timeout. Serialize the send with policy transitions.
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (pending_auto_serial_ != cmd.serial || !state_.auto_enabled) return;
+            if (registered_ && state_.nodes[2].available) { emit(cmd); return; }
+            auto_policy_.result(false,0,Clock::now());
+            pending_auto_serial_=0;
+            state_.nodes[2].values[controller::index(controller::Knob::DemoCpu)]=0xffffffffu;
+            state_.nodes[2].statuses[controller::index(controller::Knob::DemoCpu)]=controller::Status::Unavailable;
+            return;
+        }
         const auto key = controller::index(cmd.knob);
         if (cmd.target == controller::Target::Multimedia && key < 3) {
             bool agent;

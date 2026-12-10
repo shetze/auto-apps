@@ -1,0 +1,122 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device" version="24.7.17">
+  <diagram id="07-controller-ui-state" name="UML state machine | Controller console session">
+    <mxGraphModel dx="0" dy="0" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1350" pageHeight="655" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="2" value="UML state machine | Controller console session" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=23;fontColor=#173D5D;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="28" y="15" width="1294" height="35" as="geometry" />
+        </mxCell>
+        <mxCell id="3" value="Local authentication controls the console, not the SOME/IP transport." style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="28" y="52" width="1294" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="4" value="" style="ellipse;whiteSpace=wrap;html=1;fillColor=#263746;strokeColor=#263746;fontSize=15;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="85" y="152" width="20" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="5" value="Unauthenticated&lt;br&gt;C hidden / radio active" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#F0F3F6;strokeColor=#567080;fontSize=16;fontColor=#263746;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="45" y="228" width="235" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="6" value="View PIN challenge&lt;br&gt;masked entry" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#FFF0D0;strokeColor=#94621B;fontSize=16;fontColor=#263746;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="330" y="228" width="235" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="7" value="View authenticated&lt;br&gt;C green · tuning locked" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#DDF1EC;strokeColor=#21665A;fontSize=16;fontColor=#263746;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="615" y="228" width="235" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="8" value="Tuning PIN challenge&lt;br&gt;separate confirmation" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#FFF0D0;strokeColor=#94621B;fontSize=16;fontColor=#263746;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="900" y="228" width="235" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="9" value="Tuning authenticated&lt;br&gt;C yellow · SET permitted&lt;br&gt;if server fresh + enabled" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#DDF1EC;strokeColor=#21665A;fontSize=15;fontColor=#263746;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="900" y="425" width="235" height="105" as="geometry" />
+        </mxCell>
+        <mxCell id="10" value="Confirmed unsaved change&lt;br&gt;C* red&lt;br&gt;(includes AutoLoad)" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#FFF0D0;strokeColor=#94621B;fontSize=15;fontColor=#263746;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="615" y="425" width="235" height="105" as="geometry" />
+        </mxCell>
+        <mxCell id="11" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;entryX=0.2127659574468085;entryY=0.0;entryPerimeter=0;" edge="1" parent="1" target="5">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="95" y="172" as="sourcePoint" />
+            <mxPoint x="95" y="228" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="12" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.3;exitPerimeter=0;entryX=0.0;entryY=0.3;entryPerimeter=0;" edge="1" parent="1" source="5" target="6">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="280" y="255" as="sourcePoint" />
+            <mxPoint x="330" y="255" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="13" value="C" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+          <mxGeometry x="294.49" y="230.07" width="21.02" height="19.86" as="geometry" />
+        </mxCell>
+        <mxCell id="14" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.7222222222222222;exitPerimeter=0;entryX=1.0;entryY=0.7222222222222222;entryPerimeter=0;" edge="1" parent="1" source="6" target="5">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="330" y="293" as="sourcePoint" />
+            <mxPoint x="280" y="293" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="15" value="Esc" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+          <mxGeometry x="287.47" y="269.07" width="35.06" height="19.86" as="geometry" />
+        </mxCell>
+        <mxCell id="16" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.3;exitPerimeter=0;entryX=0.0;entryY=0.3;entryPerimeter=0;" edge="1" parent="1" source="6" target="7">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="565" y="255" as="sourcePoint" />
+            <mxPoint x="615" y="255" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="17" value="PIN OK" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+          <mxGeometry x="561.94" y="229.07" width="56.120000000000005" height="19.86" as="geometry" />
+        </mxCell>
+        <mxCell id="18" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.3;exitPerimeter=0;entryX=0.0;entryY=0.3;entryPerimeter=0;" edge="1" parent="1" source="7" target="8">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="850" y="255" as="sourcePoint" />
+            <mxPoint x="900" y="255" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="19" value="T" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+          <mxGeometry x="864.49" y="230.07" width="21.02" height="19.86" as="geometry" />
+        </mxCell>
+        <mxCell id="20" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.7222222222222222;exitPerimeter=0;entryX=1.0;entryY=0.7222222222222222;entryPerimeter=0;" edge="1" parent="1" source="8" target="7">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="900" y="293" as="sourcePoint" />
+            <mxPoint x="850" y="293" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="21" value="Esc" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+          <mxGeometry x="857.47" y="269.07" width="35.06" height="19.86" as="geometry" />
+        </mxCell>
+        <mxCell id="22" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=0.502127659574468;exitY=1.0;exitPerimeter=0;entryX=0.502127659574468;entryY=0.0;entryPerimeter=0;" edge="1" parent="1" source="8" target="9">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1018" y="318" as="sourcePoint" />
+            <mxPoint x="1018" y="425" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="23" value="PIN OK + fresh" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+          <mxGeometry x="961.86" y="361.07" width="112.28" height="19.86" as="geometry" />
+        </mxCell>
+        <mxCell id="24" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.26666666666666666;exitPerimeter=0;entryX=1.0;entryY=0.26666666666666666;entryPerimeter=0;" edge="1" parent="1" source="9" target="10">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="900" y="453" as="sourcePoint" />
+            <mxPoint x="850" y="453" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="25" value="SET ACK" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+          <mxGeometry x="843.43" y="427.07" width="63.14" height="19.86" as="geometry" />
+        </mxCell>
+        <mxCell id="26" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=12;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.780952380952381;exitPerimeter=0;entryX=0.0;entryY=0.780952380952381;entryPerimeter=0;" edge="1" parent="1" source="10" target="9">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="850" y="507" as="sourcePoint" />
+            <mxPoint x="900" y="507" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="27" value="saved / reverted" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=12;fontColor=#567080;" vertex="1" parent="1">
+          <mxGeometry x="816.16" y="481.68" width="117.68" height="18.64" as="geometry" />
+        </mxCell>
+        <mxCell id="28" value="Session invariants&lt;br&gt;Incorrect PIN → retry delay, no grant.&lt;br&gt;C / D / transient disconnect retain existing grants.&lt;br&gt;Stale status prevents SET until fresh.&lt;br&gt;Q exits the client and ends both grants." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#567080;fontSize=15;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="45" y="410" width="470" height="145" as="geometry" />
+        </mxCell>
+        <mxCell id="29" value="Dirty state tracks confirmed client changes, not automatic reductions, failed commands, or measurement resets." style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=15;fontColor=#567080;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="35" y="585" width="1280" height="30" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

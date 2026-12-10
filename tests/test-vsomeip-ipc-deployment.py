@@ -137,7 +137,9 @@ class VsomeipIpcTests(unittest.TestCase):
         self.assertEqual(defaults['engine.affinity'], defaults['multimedia.affinity'])
         self.assertEqual(defaults['engine.affinity'], '2')
         self.assertEqual(defaults['qm.affinity'], '0')
-        self.assertEqual(defaults['version'], '1')
+        self.assertEqual(defaults['version'], '2')
+        self.assertEqual(defaults['controller.auto_load_enabled'], '0')
+        self.assertEqual(defaults['engine.cpu_ms'], '80')
         for name in ('engine', 'multimedia'):
             self.assertTrue(0 <= int(defaults[name+'.cpu_ms']) <= int(defaults[name+'.period_ms']))
             self.assertTrue(1 <= int(defaults[name+'.deadline_ms']) <= int(defaults[name+'.period_ms']))

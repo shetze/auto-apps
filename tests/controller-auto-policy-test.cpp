@@ -115,5 +115,23 @@ int main() {
                     start+Seconds(i), true, true, true).action == Action::None);
     assert(gap.health(sample(Level::Degraded, Level::Normal, 35),
                     start+Seconds(12), true, true, true).action == Action::None);
+    // OFF is a hard gate, not a different threshold. No accumulation while
+    // disabled, and re-enabling requires a new streak of five windows.
+    Policy manual_switch;
+    manual_switch.observe(80);
+    for(int i=0;i<20;++i)
+        assert(manual_switch.health(sample(Level::Degraded,Level::Normal,20),start+Seconds(i),false,true,true).action==Action::None);
+    for(int i=20;i<24;++i)
+        assert(manual_switch.health(sample(Level::Degraded,Level::Normal,20),start+Seconds(i),true,true,true).action==Action::None);
+    manual_switch.no_fresh_health();
+    assert(manual_switch.health(sample(Level::Degraded,Level::Normal,20),start+Seconds(24),false,true,true).action==Action::None);
+    for(int i=25;i<30;++i) {
+        d=manual_switch.health(sample(Level::Degraded,Level::Normal,20),start+Seconds(i),true,true,true);
+        assert(d.action==(i==29?Action::Reduce:Action::None));
+    }
+    manual_switch.result(true,40,start+Seconds(30));
+    for(int i=31;i<220;++i)
+        assert(manual_switch.health(sample(Level::Normal,Level::Normal,0),start+Seconds(i),false,true,true).action==Action::None);
+    assert(manual_switch.current()==40 && manual_switch.baseline()==80 && manual_switch.restores()==0);
     std::cout << "auto CPU mitigation / baseline / recovery / manual override: PASS\n";
 }

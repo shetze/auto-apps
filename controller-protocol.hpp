@@ -12,10 +12,10 @@ using Bytes = std::vector<std::uint8_t>;
 constexpr std::uint32_t kMagic = 0x41544331u; // ATC1
 constexpr std::uint32_t kVersion = 1;
 constexpr std::size_t kNodeCount = 4;
-enum class Target : std::uint32_t { Qm = 0, Engine = 1, Multimedia = 2, Sensors = 3 };
+enum class Target : std::uint32_t { Qm = 0, Engine = 1, Multimedia = 2, Sensors = 3, Controller = 4 };
 enum class Knob : std::uint32_t {
     MemoryMax = 1, CpuWeight = 2, Affinity = 3,
-    DemoCpu = 4, DemoRam = 5, DemoMutex = 6, RtPriority = 7
+    DemoCpu = 4, DemoRam = 5, DemoMutex = 6, RtPriority = 7, AutoLoad = 8
 };
 enum class Status : std::uint32_t {
     Ok = 0, Invalid = 1, Unavailable = 2, Denied = 3, Failed = 4,
@@ -50,7 +50,8 @@ inline Bytes encode(const Command &c) {
 }
 inline bool decode(const std::uint8_t *p, std::size_t n, Command &c) {
     if (!p || n != 28 || get(p) != kMagic || get(p + 4) != kVersion ||
-        get(p + 12) > 3 || get(p + 16) < 1 || get(p + 16) > 7 ||
+        get(p + 12) > 4 || get(p + 16) < 1 || get(p + 16) > 8 ||
+        (get(p + 12) == 4) != (get(p + 16) == 8) ||
         get(p + 24) > 8) return false;
     c.serial = get(p + 8); c.target = static_cast<Target>(get(p + 12));
     c.knob = static_cast<Knob>(get(p + 16)); c.value = get(p + 20);
@@ -61,7 +62,12 @@ inline bool valid(const Command &c) {
     const auto t = c.target;
     const auto k = c.knob;
     const auto v = c.value;
+    // Controller-local switch: not a fifth resource node or agent command.
+    if (t == Target::Controller || k == Knob::AutoLoad)
+        return t == Target::Controller && k == Knob::AutoLoad && v <= 1;
+    if (static_cast<std::uint32_t>(t) >= kNodeCount) return false;
     switch (k) {
+    case Knob::AutoLoad: return false;
     case Knob::MemoryMax:
         return t == Target::Qm ? v >= 20 && v <= 40 : v == 0 || (v >= 64 && v <= 4096);
     // 0 is the systemd special value CPUWeight=idle, below numeric 1.
@@ -166,13 +172,17 @@ struct Snapshot {
     std::uint32_t auto_last_reason = 0;  // see controller_auto::Reason
     std::uint32_t auto_last_from = 0xffffffffu;
     std::uint32_t auto_last_to = 0xffffffffu;
+    std::uint32_t auto_enabled = 0; // 0 off, 1 on, UINT32_MAX for legacy snapshots
 };
-// ATC4 appends diagnostics/parent cpuset to each node. ATC1 commands stay
-// unchanged. New clients may decode the previous ATC3 snapshot.
+// ATC5 appends the independent policy switch to ATC4. The ATC1 command
+// layout is unchanged; the new Controller/AutoLoad pair is controller-local.
+// Read ATC3/ATC4 snapshots but mark their policy switch unknown.
 constexpr std::uint32_t kLegacySnapshotMagic=0x41544333u;
 constexpr std::size_t kLegacySnapshotBytes=8+kNodeCount*68+28+8+28;
-constexpr std::uint32_t kSnapshotMagic = 0x41544334u; // ATC4
-constexpr std::size_t kSnapshotBytes = kLegacySnapshotBytes+kNodeCount*(4+kCpuDiagnosticWords*4);
+constexpr std::uint32_t kV4SnapshotMagic = 0x41544334u; // ATC4
+constexpr std::size_t kV4SnapshotBytes = kLegacySnapshotBytes+kNodeCount*(4+kCpuDiagnosticWords*4);
+constexpr std::uint32_t kSnapshotMagic = 0x41544335u; // ATC5
+constexpr std::size_t kSnapshotBytes = kV4SnapshotBytes+4;
 inline Bytes encode(const Snapshot &s) {
     Bytes b; b.reserve(kSnapshotBytes);
     put(b, kSnapshotMagic); put(b, s.sequence);
@@ -188,11 +198,13 @@ inline Bytes encode(const Snapshot &s) {
     put(b, s.auto_restores); put(b, s.auto_baseline);
     put(b, s.auto_current); put(b, s.auto_pending);
     put(b, s.auto_last_reason); put(b, s.auto_last_from); put(b, s.auto_last_to);
+    put(b,s.auto_enabled);
     return b;
 }
 inline bool decode_snapshot(const std::uint8_t *p, std::size_t size, Snapshot &s) {
     if (!p || size < 8) return false;
-    const bool extended = size == kSnapshotBytes && get(p) == kSnapshotMagic;
+    const bool v5 = size == kSnapshotBytes && get(p) == kSnapshotMagic;
+    const bool extended = v5 || (size == kV4SnapshotBytes && get(p) == kV4SnapshotMagic);
     if (!extended && !(size == kLegacySnapshotBytes && get(p)==kLegacySnapshotMagic)) return false;
     Snapshot parsed;
     parsed.sequence = get(p + 4);
@@ -224,8 +236,10 @@ inline bool decode_snapshot(const std::uint8_t *p, std::size_t size, Snapshot &s
     parsed.auto_pending = get(p + pos); pos += 4;
     parsed.auto_last_reason = get(p + pos); pos += 4;
     parsed.auto_last_from = get(p + pos); pos += 4;
-    parsed.auto_last_to = get(p + pos);
-    if (parsed.auto_pending > 2 || parsed.auto_last_reason > 5) return false;
+    parsed.auto_last_to = get(p + pos); pos += 4;
+    parsed.auto_enabled = v5 ? get(p+pos) : 0xffffffffu;
+    if (parsed.auto_pending > 2 || parsed.auto_last_reason > 5 ||
+        parsed.tuning_enabled > 1 || (v5 && parsed.auto_enabled > 1)) return false;
     s = parsed; return true;
 }
 inline std::size_t index(Knob k) { return static_cast<std::size_t>(k) - 1u; }
@@ -235,6 +249,7 @@ inline const char *target_name(Target t) {
     case Target::Engine: return "Engine";
     case Target::Multimedia: return "Multimedia";
     case Target::Sensors: return "Sensors";
+    case Target::Controller: return "Controller";
     }
     return "Unknown";
 }
@@ -247,6 +262,7 @@ inline const char *knob_name(Knob k) {
     case Knob::DemoRam: return "Demo RAM MiB";
     case Knob::DemoMutex: return "Demo mutex";
     case Knob::RtPriority: return "RT priority";
+    case Knob::AutoLoad: return "Automatic load";
     }
     return "Unknown";
 }

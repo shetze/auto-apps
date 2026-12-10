@@ -10,6 +10,21 @@ int main(int argc,char **argv) {
     assert(argc>=2 && read(argv[1],c));
     const auto text=serialize(c);
     assert(c.valid() && parse(text,parsed) && serialize(parsed)==text);
+    assert(c.auto_load_enabled==0 && c.get(Target::Engine,Knob::DemoCpu)==80);
+    assert(Config{}.auto_load_enabled==0 && Config{}.get(Target::Engine,Knob::DemoCpu)==80);
+    auto old=text;
+    old.replace(old.find("version=2"),9,"version=1");
+    old.erase(old.find("controller.auto_load_enabled=0\n"),std::string("controller.auto_load_enabled=0\n").size());
+    old.replace(old.find("engine.cpu_ms=80"),16,"engine.cpu_ms=50");
+    assert(parse(old,parsed) && parsed.auto_load_enabled==0 && parsed.values[1][3]==50);
+    assert(serialize(parsed).find("version=2\n")==0);
+    auto incomplete=text;
+    incomplete.erase(incomplete.find("controller.auto_load_enabled=0\n"),std::string("controller.auto_load_enabled=0\n").size());
+    assert(!parse(incomplete,parsed));
+    assert(!parse(old+"controller.auto_load_enabled=1\n",parsed));
+    auto on=c; on.auto_load_enabled=1;
+    assert(parse(serialize(on),parsed) && parsed.auto_load_enabled==1 && on.same_startup(c));
+    on.auto_load_enabled=2; assert(!parse(serialize(on),parsed));
     assert(!parse(text+"engine.cpu_ms=50\n",parsed));
     assert(!parse(text.substr(0,text.find("engine.allow_rt=")),parsed));
     assert(!parse(text+"unknown=1\n",parsed));
@@ -33,7 +48,10 @@ int main(int argc,char **argv) {
     }
     auto saved=c;
     assert(snapshot_values(state,saved));
-    assert(saved.values[0][2]==3);
+    assert(saved.values[0][2]==3 && saved.auto_load_enabled==0);
+    state.auto_enabled=1; assert(snapshot_values(state,saved) && saved.auto_load_enabled==1);
+    state.auto_enabled=0xffffffffu; assert(!snapshot_values(state,saved));
+    state.auto_enabled=0;
     state.nodes[1].statuses[4]=Status::Timeout;assert(!snapshot_values(state,saved));
     state.nodes[1].statuses[4]=Status::Ok;
     state.nodes[0].values[2]=2;state.nodes[2].parent_mask=2;
@@ -42,6 +60,15 @@ int main(int argc,char **argv) {
     assert(plan(wanted,c,state,commands));
     assert(commands.front().target==Target::Qm && commands.front().knob==Knob::Affinity && commands.front().value==3);
     assert(commands.back().target==Target::Qm && commands.back().knob==Knob::Affinity && commands.back().value==1);
+    state.auto_enabled=1;
+    auto enabled_profile=wanted; enabled_profile.auto_load_enabled=1;
+    assert(plan(enabled_profile,c,state,commands));
+    assert(commands.front().target==Target::Controller && commands.front().knob==Knob::AutoLoad && commands.front().value==0);
+    assert(commands.back().target==Target::Controller && commands.back().value==1);
+    assert(plan(wanted,c,state,commands) && commands.front().target==Target::Controller && commands.back().target==Target::Qm);
+    state.auto_enabled=0;
+    assert(plan(enabled_profile,c,state,commands) && commands.back().target==Target::Controller && commands.back().value==1);
+    state.auto_pending=1; assert(!plan(enabled_profile,c,state,commands)); state.auto_pending=0;
     modified=wanted;modified.engine_period=200;assert(!plan(modified,c,state,commands));
     modified=wanted;modified.values[1][2]=4;assert(!plan(modified,c,state,commands));
     // Exercise the real asynchronous UI flow and read-back gating.
@@ -82,6 +109,9 @@ int main(int argc,char **argv) {
         auto a=storage(p,tmp);assert(a.status==Status::Ok);
         assert(storage({8,Operation::Load,Status::Pending,"demo",{}},tmp).data==text);
         assert(storage({9,Operation::List,Status::Pending,"",{}},tmp).data=="demo\n");
+        auto enabled=c; enabled.auto_load_enabled=1;
+        assert(storage({13,Operation::Save,Status::Pending,"demo",serialize(enabled)},tmp).status==Status::Ok);
+        assert(parse(storage({14,Operation::Load,Status::Pending,"demo",{}},tmp).data,parsed) && parsed.auto_load_enabled==1);
         struct stat st{};assert(stat((path+"/demo").c_str(),&st)==0&&(st.st_mode&0777)==0600);
         assert(symlink("demo",(path+"/link").c_str())==0);
         assert(storage({10,Operation::Save,Status::Pending,"link",text},tmp).status!=Status::Ok);

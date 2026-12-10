@@ -1,0 +1,145 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device" version="24.7.17">
+  <diagram id="01-deployment" name="UML deployment | AutoSD 10">
+    <mxGraphModel dx="0" dy="0" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1380" pageHeight="870" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="2" value="UML deployment | AutoSD 10" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=23;fontColor=#173D5D;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="28" y="15" width="1324" height="35" as="geometry" />
+        </mxCell>
+        <mxCell id="3" value="AIB target layout • application IPC and privileged resource access are separate paths" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="28" y="52" width="1324" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="4" value="«node» Root OS / Root systemd" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#F0F3F6;strokeColor=#567080;verticalAlign=top;align=left;spacingTop=9;spacingLeft=10;fontSize=17;fontStyle=1;fontColor=#567080;" vertex="1" parent="1">
+          <mxGeometry x="25" y="85" width="660" height="645" as="geometry" />
+        </mxCell>
+        <mxCell id="5" value="«node» qm.service / qmc + crun / QM systemd" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#DDF1EC;strokeColor=#21665A;verticalAlign=top;align=left;spacingTop=9;spacingLeft=10;fontSize=17;fontStyle=1;fontColor=#21665A;" vertex="1" parent="1">
+          <mxGeometry x="705" y="85" width="650" height="645" as="geometry" />
+        </mxCell>
+        <mxCell id="6" value="«container» ipc_t&lt;br&gt;engine.service&lt;br&gt;Engine 0x1001" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#DCEAF7;strokeColor=#173D5D;fontSize=15;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="50" y="140" width="185" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="7" value="«container» ipc_t&lt;br&gt;sensors.service&lt;br&gt;Sensors 0x1003" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#DCEAF7;strokeColor=#173D5D;fontSize=15;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="250" y="140" width="185" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="8" value="«container» ipc_t&lt;br&gt;controller.service&lt;br&gt;Controller 0x1004" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#DCEAF7;strokeColor=#173D5D;fontSize=15;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="450" y="140" width="210" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="9" value="«execution environment»&lt;br&gt;Root systemd / cgroup v2&lt;br&gt;qm, engine, sensors" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#567080;fontSize=15;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="55" y="360" width="235" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="10" value="«process» Root native&lt;br&gt;controller-host-agent --root&lt;br&gt;UID 0 / bounded allowlist" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFF0D0;strokeColor=#94621B;fontSize=15;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="425" y="355" width="235" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="11" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.5531914893617021;entryY=0.0;entryPerimeter=0;" edge="1" parent="1" source="8" target="10">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="555" y="230" as="sourcePoint" />
+            <mxPoint x="555" y="355" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="12" value="host.sock&lt;br&gt;SEQPACKET" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+          <mxGeometry x="516.41" y="273.14" width="77.18" height="35.72" as="geometry" />
+        </mxCell>
+        <mxCell id="13" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.45454545454545453;exitPerimeter=0;entryX=1.0;entryY=0.45;entryPerimeter=0;" edge="1" parent="1" source="10" target="9">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="425" y="405" as="sourcePoint" />
+            <mxPoint x="290" y="405" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="14" value="D-Bus / SET" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+          <mxGeometry x="312.39" y="379.07" width="91.22" height="19.86" as="geometry" />
+        </mxCell>
+        <mxCell id="15" value="«artifact» persistent profiles&lt;br&gt;/etc/auto-apps/&amp;lt;name&amp;gt;&lt;br&gt;root:root 0600" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#567080;fontSize=15;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="55" y="570" width="235" height="85" as="geometry" />
+        </mxCell>
+        <mxCell id="16" value="«artifact» boot snapshot&lt;br&gt;/run/auto-apps-config/defaults&lt;br&gt;read-only to apps" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#567080;fontSize=14;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="425" y="570" width="235" height="85" as="geometry" />
+        </mxCell>
+        <mxCell id="17" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.47058823529411764;exitPerimeter=0;entryX=0.0;entryY=0.47058823529411764;entryPerimeter=0;" edge="1" parent="1" source="15" target="16">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="290" y="610" as="sourcePoint" />
+            <mxPoint x="425" y="610" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="18" value="stage at boot" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+          <mxGeometry x="304.37" y="584.07" width="105.26" height="19.86" as="geometry" />
+        </mxCell>
+        <mxCell id="19" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=0.19148936170212766;exitY=1.0;exitPerimeter=0;entryX=0.502127659574468;entryY=0.0;entryPerimeter=0;" edge="1" parent="1" source="10" target="15">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="470" y="465" as="sourcePoint" />
+            <mxPoint x="173" y="570" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="470" y="510" />
+              <mxPoint x="173" y="510" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="20" value="profile storage (Root only)" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+          <mxGeometry x="218.23" y="485.07" width="203.54000000000002" height="19.86" as="geometry" />
+        </mxCell>
+        <mxCell id="21" value="«container» qm_container_ipc_t&lt;br&gt;multimedia.service / Podman&lt;br&gt;Multimedia 0x1000&lt;br&gt;multimedia-client 0x1002" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#21665A;fontSize=15;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="730" y="140" width="285" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="22" value="«container» qm_container_ipc_t&lt;br&gt;routingmanagerd 0x0101&lt;br&gt;sole routing host" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#21665A;fontSize=15;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="140" width="290" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="23" value="«container» qm_container_ipc_t&lt;br&gt;controller-qm-agent 0x1005" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#21665A;fontSize=15;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="305" width="290" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="24" value="«process» QM native&lt;br&gt;controller-host-agent --qm&lt;br&gt;UID 0 / bounded allowlist" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFF0D0;strokeColor=#94621B;fontSize=15;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="475" width="290" height="85" as="geometry" />
+        </mxCell>
+        <mxCell id="25" value="«execution environment»&lt;br&gt;QM systemd / cgroup v2&lt;br&gt;multimedia.service only" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#21665A;fontSize=15;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="730" y="475" width="265" height="85" as="geometry" />
+        </mxCell>
+        <mxCell id="26" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;" edge="1" parent="1" source="23" target="24">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1185" y="385" as="sourcePoint" />
+            <mxPoint x="1185" y="475" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="27" value="qm.sock / SEQPACKET" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+          <mxGeometry x="1111.31" y="420.07" width="147.38" height="19.86" as="geometry" />
+        </mxCell>
+        <mxCell id="28" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.49411764705882355;exitPerimeter=0;entryX=1.0;entryY=0.49411764705882355;entryPerimeter=0;" edge="1" parent="1" source="24" target="25">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1040" y="517" as="sourcePoint" />
+            <mxPoint x="995" y="517" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="29" value="D-Bus read / set-property" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#21665A;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="735" y="565" width="270" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="30" value="«artifact» same boot snapshot&lt;br&gt;QM generator / read-only bind mount" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#21665A;fontSize=14;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="730" y="610" width="290" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="31" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.49411764705882355;exitPerimeter=0;entryX=0.0;entryY=0.5;entryPerimeter=0;" edge="1" parent="1" source="16" target="30">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="660" y="612" as="sourcePoint" />
+            <mxPoint x="730" y="646" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="695" y="612" />
+              <mxPoint x="695" y="646" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="32" value="«communication path» shared vSomeIP UDS /run/vsomeip/vsomeip-0&lt;br&gt;Root and QM app containers share middleware mounts; native resource sockets stay scope-restricted." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#DCEAF7;strokeColor=#173D5D;fontSize=16;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="55" y="763" width="1275" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="33" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=none;endFill=1;startArrow=none;startFill=1;dashed=1;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=0.4772727272727273;exitY=1.0;exitPerimeter=0;entryX=0.2235294117647059;entryY=0.0;entryPerimeter=0;" edge="1" parent="1" source="4" target="32">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="340" y="730" as="sourcePoint" />
+            <mxPoint x="340" y="763" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="34" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=none;endFill=1;startArrow=none;startFill=1;dashed=1;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1.0;exitPerimeter=0;entryX=0.7647058823529411;entryY=0.0;entryPerimeter=0;" edge="1" parent="1" source="5" target="32">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1030" y="730" as="sourcePoint" />
+            <mxPoint x="1030" y="763" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

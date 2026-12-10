@@ -12,7 +12,8 @@ inline const char *unit_name(controller::Target target, Scope scope) {
     case controller::Target::Qm: return "qm.service";
     case controller::Target::Engine: return "engine.service";
     case controller::Target::Sensors: return "sensors.service";
-    case controller::Target::Multimedia: return nullptr;
+    case controller::Target::Multimedia:
+    case controller::Target::Controller: return nullptr;
     }
     return nullptr;
 }

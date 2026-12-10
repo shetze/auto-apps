@@ -222,7 +222,10 @@ void on_controller_response(const std::shared_ptr<vsomeip::message> &msg) {
     if (!payload || !controller::decode(payload->get_data(), payload->get_length(), answer))
         return;
     std::lock_guard<std::mutex> lock(controller_mutex);
-    controller_changes.observe(answer);
+    const bool matched=controller_changes.observe(answer);
+    if (matched && answer.target==controller::Target::Controller &&
+        answer.knob==controller::Knob::AutoLoad && answer.status==controller::Status::Ok && answer.value<=1)
+        controller_state.auto_enabled=answer.value;
     // An immediate PENDING reply may arrive after the final status event.
     if (!(answer.status==controller::Status::Pending &&
           controller_state.last.serial==answer.serial &&
@@ -1207,11 +1210,11 @@ public:
                    tune_mode ? "TUNING UNLOCKED" : "TUNING LOCKED"),
                   online && fresh ? PairGood : PairError);
         draw_text(2, 2, width - 4,
-                  diagnostics ? (tune_mode ? "C Close D Back Esc Back R Reset monitor counters" : "C Close  D Back to resource view  Esc Back") :
-                  (tune_mode ? "C Close D Diag +/- Change Enter Apply W Save L Load R Reset" :
+                  diagnostics ? (tune_mode ? "C Close D Back Esc Back A Auto R Reset monitor counters" : "C Close  D Back to resource view  Esc Back") :
+                  (tune_mode ? "C Close D Diag +/- Edit Enter Apply A Auto W Save L Load R Reset" :
                    "C Close  D CPU diagnostics  T Unlock tuning  Arrows Select"), PairMuted);
         const int xs[4] = {23, 37, 51, 65};
-        draw_text(4, 2, 20, "RESOURCE / STATUS", PairMuted);
+        draw_text(4, 2, 20, diagnostics ? (view.auto_enabled==1 && online && fresh ? "AUTO LOAD ON" : view.auto_enabled==0 && online && fresh ? "AUTO LOAD OFF" : "AUTO LOAD UNKNOWN") : "RESOURCE / STATUS", PairMuted);
         for (unsigned j=0; j<4; ++j)
             draw_text(4, xs[j], 13,
                       controller::target_name(static_cast<controller::Target>(j)), PairHeading, true);
@@ -1320,10 +1323,11 @@ public:
         const auto cpu_value = [](std::uint32_t v) {
             return v == 0xffffffffu ? "?" : std::to_string(v);
         };
-        const char *mode = view.auto_pending ? "WAITING FOR ACK" :
-                           view.auto_current == 0xffffffffu ? "WAITING FOR CPU GET" :
+        const char *mode = !online || !fresh || view.auto_enabled>1 ? "UNKNOWN" :
+                           !view.auto_enabled ? "OFF" : view.auto_pending ? "ON / PENDING" :
+                           view.auto_current == 0xffffffffu ? "ON / WAIT GET" :
                            view.auto_baseline != 0xffffffffu &&
-                           view.auto_current < view.auto_baseline ? "REDUCED" : "BASELINE";
+                           view.auto_current < view.auto_baseline ? "ON / REDUCED" : "ON / BASELINE";
         draw_text(height - 3, 2, width - 4,
                   std::string("AUTO QM CPU: ") + mode + "  current=" +
                   cpu_value(view.auto_current) + "ms  baseline=" +
@@ -1618,6 +1622,16 @@ int main(int argc, char **argv) {
                     update_state([&](ClientState &s){ reset=s.reset_monitor_overruns(input_now); });
                     tuning_message="Monitor overrun counters reset for "+std::to_string(reset)+"/3 services (local measurement).";
                     controller_editing=false; controller_proposed=0; redraw=true;
+                } else if (controller_gate.can_tune(tuning_available) && result==OK && (key==L'a'||key==L'A')) {
+                    controller_editing=false; controller_proposed=0;
+                    if (command_pending || ctrl.auto_pending) tuning_message="Wait for CPU SET confirmation before switching automatic load.";
+                    else if (ctrl.auto_enabled>1) tuning_message="Automatic load switch unavailable; update Controller.";
+                    else {
+                        tuning_message.clear();
+                        send_controller_tune({++controller_serial,controller::Target::Controller,
+                            controller::Knob::AutoLoad,1u-ctrl.auto_enabled,controller::Status::Pending});
+                    }
+                    redraw=true;
                 } else if (controller_diagnostics) {
                     if (result == OK && key == 27) { controller_diagnostics=false; redraw=true; }
                 } else if (result == OK && (key == L't' || key == L'T')) {

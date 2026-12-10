@@ -246,15 +246,16 @@ class MakefileTests(unittest.TestCase):
             run('git', 'commit', '-qm', 'initial')
             # No tag -> release = Git commit count. The second commit only
             # changes the payload, not the SPEC or Makefile timestamps.
-            run('make', '-f', 'Makefile.rpm', 'auto-apps-0.4.tar.gz', 'auto-apps.spec')
+            run('make', '-f', 'Makefile.rpm', 'auto-apps-0.9.tar.gz', 'auto-apps.spec')
+            self.assertIn('Version:        0.9', (root / 'auto-apps.spec').read_text())
             self.assertIn('Release:        1%{?dist}', (root / 'auto-apps.spec').read_text())
             (root / 'payload.txt').write_text('new revision')
             run('git', 'add', 'payload.txt')
             run('git', 'commit', '-qm', 'update payload')
-            run('make', '-f', 'Makefile.rpm', 'auto-apps-0.4.tar.gz', 'auto-apps.spec')
+            run('make', '-f', 'Makefile.rpm', 'auto-apps-0.9.tar.gz', 'auto-apps.spec')
             self.assertIn('Release:        2%{?dist}', (root / 'auto-apps.spec').read_text())
-            with tarfile.open(root / 'auto-apps-0.4.tar.gz') as archive:
-                self.assertEqual(archive.extractfile('auto-apps-0.4/payload.txt').read(), b'new revision')
+            with tarfile.open(root / 'auto-apps-0.9.tar.gz') as archive:
+                self.assertEqual(archive.extractfile('auto-apps-0.9/payload.txt').read(), b'new revision')
 
 
 if __name__ == '__main__':

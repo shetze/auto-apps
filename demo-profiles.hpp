@@ -42,10 +42,10 @@ inline bool valid_name(const std::string &name) {
 struct Config {
     std::array<std::array<std::uint32_t,7>,4> values{};
     unsigned engine_period=100, engine_deadline=100, multimedia_period=100, multimedia_deadline=100;
-    unsigned camera_width=100, camera_height=30, camera_fps=10, poll_seconds=15, tuning_enabled=1, engine_allow_rt=1;
+    unsigned camera_width=100, camera_height=30, camera_fps=10, poll_seconds=15, tuning_enabled=1, auto_load_enabled=0, engine_allow_rt=1;
     Config() {
         values[0]={{40,0,0,0,0,0,0}};
-        values[1]={{0,100,2,50,10,0,0}};
+        values[1]={{0,100,2,80,10,0,0}};
         values[2]={{0,100,2,25,256,0,0}};
         values[3]={{0,100,0,0,0,0,0}};
     }
@@ -56,7 +56,7 @@ struct Config {
         if (engine_period<5 || engine_period>2000 || !engine_deadline || engine_deadline>engine_period ||
             multimedia_period<5 || multimedia_period>2000 || !multimedia_deadline || multimedia_deadline>multimedia_period ||
             camera_width<100 || camera_width>240 || camera_height<30 || camera_height>80 || !camera_fps || camera_fps>30 ||
-            poll_seconds<5 || poll_seconds>300 || tuning_enabled>1 || engine_allow_rt>1) return false;
+            poll_seconds<5 || poll_seconds>300 || tuning_enabled>1 || auto_load_enabled>1 || engine_allow_rt>1) return false;
         for (unsigned t=0;t<4;++t) for (unsigned k=0;k<count(t);++k) {
             controller::Command c{0,static_cast<Target>(t),static_cast<Knob>(k+1),values[t][k],Status::Pending};
             if (!controller::valid(c)) return false;
@@ -83,11 +83,11 @@ inline std::vector<std::pair<std::string,std::uint32_t*>> fields(Config &c) {
         {"multimedia.period_ms",&c.multimedia_period},{"multimedia.deadline_ms",&c.multimedia_deadline},
         {"sensors.camera_width",&c.camera_width},{"sensors.camera_height",&c.camera_height},
         {"sensors.camera_fps",&c.camera_fps},{"controller.poll_seconds",&c.poll_seconds},
-        {"controller.tuning_enabled",&c.tuning_enabled},{"engine.allow_rt",&c.engine_allow_rt}});
+        {"controller.tuning_enabled",&c.tuning_enabled},{"controller.auto_load_enabled",&c.auto_load_enabled},{"engine.allow_rt",&c.engine_allow_rt}});
     return result;
 }
 inline std::string serialize(Config c) {
-    std::ostringstream out; out << "version=1\n";
+    std::ostringstream out; out << "version=2\n";
     for (auto &f : fields(c)) out << f.first << '=' << *f.second << '\n';
     return out.str();
 }
@@ -110,7 +110,13 @@ inline bool parse(const std::string &text, Config &out) {
         if(i==expected.end() || !number(line.substr(eq+1),*i->second)) return false;
         expected.erase(i);
     }
-    if(!expected.empty() || version!=1 || !c.valid()) return false;
+    // Version 1 predates the independent automatic-load switch. Preserve
+    // all stored values, but migrate that missing field to OFF. Version 2
+    // requires every field, including the switch; all saves emit version 2.
+    if(version==1) {
+        if(expected.erase("controller.auto_load_enabled")!=1) return false;
+    } else if(version!=2) return false;
+    if(!expected.empty() || !c.valid()) return false;
     out=c; return true;
 }
 inline bool read(const std::string &path, Config &out) {
@@ -136,8 +142,9 @@ inline const Config &active() {
     return c;
 }
 inline bool snapshot_values(const controller::Snapshot &s, Config &c) {
-    if(s.last.status==Status::Pending || s.auto_pending) return false;
+    if(s.last.status==Status::Pending || s.auto_pending || s.auto_enabled>1) return false;
     Config copy=c;
+    copy.auto_load_enabled=s.auto_enabled;
     for(unsigned t=0;t<4;++t) {
         const auto &n=s.nodes[t];
         if(!n.available || n.age_ms>(t==0?310000u:4000u)) return false;
@@ -198,6 +205,10 @@ inline bool plan(const Config &desired,const Config &running,const controller::S
     auto add=[&](unsigned t,unsigned k,std::uint32_t v) {
         commands.push_back({0,static_cast<Target>(t),static_cast<Knob>(k+1),v,Status::Pending});
     };
+    // Suspend automatic CPU writes during the sequential live profile load.
+    // Enable only after the new Multimedia baseline is acknowledged. If
+    // loading fails partway, the existing partial-apply semantics apply.
+    if(before.auto_load_enabled) commands.push_back({0,Target::Controller,Knob::AutoLoad,0,Status::Pending});
     // Do not temporarily lower the QM memory ceiling before adjusting its child.
     const auto current_qm=before.values[0][2];
     if((final_mm&~current_qm)!=0) add(0,2,current_qm|final_qm);
@@ -207,6 +218,7 @@ inline bool plan(const Config &desired,const Config &running,const controller::S
     }
     for(unsigned k=0;k<3;++k) if(desired.values[0][k]!=before.values[0][k] || (k==2&&(final_mm&~current_qm)))
         add(0,k,desired.values[0][k]);
+    if(desired.auto_load_enabled) commands.push_back({0,Target::Controller,Knob::AutoLoad,1,Status::Pending});
     out=std::move(commands); return true;
 }
 } // namespace demo_profiles
