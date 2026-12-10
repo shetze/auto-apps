@@ -155,13 +155,16 @@ It never automatically changes actual cgroup limits or real-time scheduling.
 Disabling the switch leaves the confirmed current budget in place. Save the
 profile as `defaults` if the chosen switch position should survive a reboot.
 
-The Controller status wire format is **ATC5**. Engine and Multimedia publish
-`demo_health` v2 windows; Sensors publishes v1. Deploy matching applications
+The Controller status wire format is **ATC6**. Engine and Multimedia publish
+`demo_health` v3 windows with shared-mutex metrics; Sensors publishes v1. Deploy matching applications
 and native resource agents together. Press `D` in the Controller view
-to toggle CPU diagnostics. See **[CONTROLLER.md](CONTROLLER.md)** for
+to cycle CPU diagnostics, shared-mutex diagnostics and the resource view. See **[CONTROLLER.md](CONTROLLER.md)** for
 architecture, tuning controls, security
 boundaries, target-system checks, and integration limitations. This is a
 demonstration controller, **not** a safety controller.
+
+For a repeatable cross-partition interference comparison, see
+[Shared mutex experiment](SHARED-MUTEX.md).
 
 ## The apps
 
@@ -236,7 +239,9 @@ unavailable camera frames do not count as video playback. If neither radio
 nor moving video is playing, no synthetic CPU workload is generated.
 `multimedia.period_ms` and `multimedia.deadline_ms` configure the independent
 period and deadline in the same way as Engine. The supplied profile baseline is 25 ms
-per 100 ms period (12.5%/25% demand), with the synthetic mutex FREE.
+per 100 ms period (12.5%/25% demand), with the local synthetic mutex FREE.
+The optional common lock is OFF by default in both applications; see the
+[shared-mutex experiment](SHARED-MUTEX.md) for cross-partition blocking.
 Multimedia CPU work runs separately from playback/metadata/RAM operations.
 
 ### sensors-service
@@ -246,7 +251,8 @@ rear-view camera frames plus four ultrasonic distances over local SOME/IP IPC.
 It requires no actual camera or ultrasonic hardware. It additionally publishes
 an independent **1 Hz health heartbeat** (`0x8004`, eventgroup `0x4009`) using
 the 48-byte `demo_health` v1 protocol. The shared decoder also
-accepts the Engine/Multimedia 116-byte v2 diagnostic windows. The metrics
+accepts the Engine/Multimedia 116-byte v2 diagnostic windows and 160-byte v3
+windows including shared-mutex diagnostics. The metrics
 come from the actual sensors worker thread (thread CPU time, elapsed time,
 frame deadline misses and retained camera payload buffer capacity); this is
 not whole-process RSS. An optional synthetic sensors CPU/RAM/MUTEX

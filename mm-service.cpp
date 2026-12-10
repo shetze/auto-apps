@@ -35,6 +35,7 @@ using namespace std::literals::chrono_literals;
 #include "demo-tuning.hpp"
 #include "demo-profiles.hpp"
 #include "demo-cpu.hpp"
+#include "demo-shared-mutex.hpp"
 
 namespace {
 
@@ -307,11 +308,16 @@ public:
             cpu_config_{demo_profiles::active().multimedia_period,demo_profiles::active().multimedia_deadline},
             tuning_({demo_profiles::active().get(controller::Target::Multimedia,controller::Knob::DemoCpu),
                      demo_profiles::active().get(controller::Target::Multimedia,controller::Knob::DemoRam),
-                     demo_profiles::active().get(controller::Target::Multimedia,controller::Knob::DemoMutex),0},cpu_config_.period_ms),
+                     demo_profiles::active().get(controller::Target::Multimedia,controller::Knob::DemoMutex),0,
+                     demo_profiles::active().get(controller::Target::Multimedia,controller::Knob::SharedMutex)},cpu_config_.period_ms),
             cpu_window_(cpu_config_) {
     }
 
     bool init() {
+        if(!shared_mutex_.available()) {
+            std::cerr << "RADIO: shared mutex mapping unavailable" << std::endl;
+            if(tuning_.read().shared_mutex) return false;
+        }
         std::lock_guard<std::mutex> its_lock(main_mutex);
 
         if (!vsomeip_identity::init(app, RADIO_SERVICE_ID)) {
@@ -482,7 +488,7 @@ public:
         } else if (command.status == controller::Status::Pending) {
             command.status = controller::valid(command)
                 ? tuning_.apply(command.knob, command.value, cpu_thread.native_handle(),
-                    false)
+                    false, shared_mutex_.available())
                 : controller::Status::Invalid;
             if (command.status == controller::Status::Ok)
                 main_condition.notify_all();
@@ -515,17 +521,30 @@ public:
                 lock.unlock(); release=demo_cpu::Clock::now()+period;
                 continue;
             }
-            if (!settings.mutex) lock.unlock();
+            if (!settings.mutex || settings.shared_mutex) lock.unlock();
             const auto budget=demo_modes::cpu_budget(settings.cpu_ms,video);
+            const auto skipped_before = demo_cpu::skip_before(release,demo_cpu::Clock::now(),period);
+            demo_mutex::Lock::Guard shared(shared_mutex_,settings.shared_mutex,[&]{
+                return !main_running.load() || tuning_.read().shared_mutex!=settings.shared_mutex;
+            });
+            if(!shared) {
+                const auto now=demo_cpu::Clock::now();
+                const auto skipped_after=demo_cpu::advance_release(release,now,period);
+                std::lock_guard<std::mutex> metrics(cpu_metrics_mutex_);
+                cpu_window_.skipped(skipped_before+1+skipped_after,now);
+                continue;
+            }
+            // Never wait for the cross-partition lock while holding main_mutex.
+            if(settings.mutex && !lock.owns_lock()) lock.lock();
             std::uint64_t q0=0,q1=0;
             const bool have_q0=queue.read(q0);
             const auto start=demo_cpu::Clock::now();
-            const auto skipped_before=demo_cpu::skip_before(release,start,period);
             const auto cpu_start=demo_cpu::thread_cpu_ns();
             demo_cpu::work(budget);
             const auto consumed=demo_cpu::thread_cpu_ns()-cpu_start;
             const auto end=demo_cpu::Clock::now();
             if (lock.owns_lock()) lock.unlock();
+            shared.release();
             const bool have_q=have_q0 && queue.read(q1) && q1>=q0;
             const double target=budget.count()/1000.0;
             const auto sample=demo_cpu::measure(release,start,end,consumed,target,
@@ -604,6 +623,7 @@ public:
             health.ram_allocated_bytes=ram.ram_allocated_bytes;
             health.ram_allocation_failures=ram.ram_allocation_failures;
             // Change the sequence even if the measured values remain stable.
+            health.shared_mutex=shared_mutex_.snapshot();
             health.sequence = ++health_sequence;
             auto payload = vsomeip::runtime::get()->create_payload();
             payload->set_data(demo_health::encode(health));
@@ -1040,6 +1060,7 @@ private:
 
     const demo_cpu::Config cpu_config_;
     demo_tuning::Runtime tuning_;
+    demo_mutex::Lock shared_mutex_;
     std::mutex cpu_sleep_mutex_,cpu_metrics_mutex_;
     std::condition_variable cpu_condition_;
     demo_cpu::Window cpu_window_;

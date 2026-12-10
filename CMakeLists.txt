@@ -33,7 +33,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_executable(multimedia-service mm-service.cpp vsomeip-identity.hpp services.hpp demo-health.hpp mm-demo-health.hpp demo-modes.hpp radio-stations.cpp)
-target_link_libraries(multimedia-service  vsomeip3 ${Boost_LIBRARIES})
+target_link_libraries(multimedia-service  vsomeip3 ${Boost_LIBRARIES} pthread)
 
 add_executable(multimedia-client mm-client.cpp controller-auth.cpp controller-auth.hpp mm-video.cpp mm-video.hpp vsomeip-identity.hpp
                mm-client-state.hpp controller-dirty-state.hpp demo-health.hpp demo-modes.hpp services.hpp
@@ -43,10 +43,11 @@ target_compile_definitions(multimedia-client PRIVATE
     MM_DEFAULT_VIDEO_DIR=\"${CMAKE_INSTALL_FULL_DATADIR}/auto-apps/animations\")
 target_link_libraries(multimedia-client  vsomeip3 ${Boost_LIBRARIES} ${CURSES_LIBRARIES} ${LIBCACA_LIBRARY} OpenSSL::Crypto)
 
-add_executable(auto-apps-profile-config auto-apps-profile-config.cpp demo-profiles.hpp demo-profile-store.hpp)
+add_executable(auto-apps-profile-config auto-apps-profile-config.cpp demo-profiles.hpp demo-profile-store.hpp demo-shared-mutex.hpp)
+target_link_libraries(auto-apps-profile-config pthread)
 
 add_executable(engine-service engine-service.cpp vsomeip-identity.hpp services.hpp demo-health.hpp engine-memory.hpp demo-modes.hpp)
-target_link_libraries(engine-service  vsomeip3 ${Boost_LIBRARIES})
+target_link_libraries(engine-service  vsomeip3 ${Boost_LIBRARIES} pthread)
 
 add_executable(controller-service controller-service.cpp controller-auto-policy.hpp vsomeip-identity.hpp controller-systemd.hpp
                controller-protocol.hpp demo-tuning.hpp services.hpp demo-health.hpp)
@@ -95,6 +96,11 @@ install(DIRECTORY animations/
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(demo-shared-mutex-test tests/demo-shared-mutex-test.cpp demo-shared-mutex.hpp demo-mutex-metrics.hpp)
+    target_include_directories(demo-shared-mutex-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(demo-shared-mutex-test pthread)
+    add_test(NAME demo-shared-mutex-test COMMAND demo-shared-mutex-test)
+    set_tests_properties(demo-shared-mutex-test PROPERTIES TIMEOUT 20)
     add_executable(controller-auth-test tests/controller-auth-test.cpp controller-auth.cpp controller-auth.hpp)
     target_include_directories(controller-auth-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(controller-auth-test OpenSSL::Crypto)

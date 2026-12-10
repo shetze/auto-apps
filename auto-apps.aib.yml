@@ -112,6 +112,11 @@ content:
               "options": ["rbind", "rw"]
             },
             {
+              "source": "/run/auto-apps-shared",
+              "destination": "/run/auto-apps-shared",
+              "options": ["rbind", "rw"]
+            },
+            {
               "source": "/run/auto-apps-config",
               "destination": "/run/auto-apps-config",
               "options": ["rbind", "ro"]
@@ -225,6 +230,7 @@ content:
         AddCapability=CAP_SYS_NICE
         SecurityLabelType=ipc_t
         Volume=/run/auto-apps-config:/run/auto-apps-config:ro
+        Volume=/run/auto-apps-shared/mutex:/run/auto-apps-shared/mutex:rw
         Exec=/usr/bin/engine-service
 
         [Service]
@@ -578,6 +584,7 @@ qm:
           # SecurityLabelLevel=s0
           Network=host
           Volume=/run/auto-apps-config:/run/auto-apps-config:ro
+          Volume=/run/auto-apps-shared/mutex:/run/auto-apps-shared/mutex:rw
           Exec=/usr/bin/multimedia-service
           
           [Service]

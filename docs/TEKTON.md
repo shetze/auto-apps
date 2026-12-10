@@ -654,10 +654,11 @@ The guest checks, as root on the demo QEMU target:
   module and the shipped `.pp` (converted on the target using the same HLL
   converter); live allow permissions for the QM-local resource proxy and
   the QM routing host (including cross-partition stream connectto,
-  vSomeIP lock file and socket lifecycle);
+  vSomeIP lock file and socket lifecycle); live shared-mutex `map`/`write`
+  permissions for both IPC domains;
 - a qmc-based outer QM launcher (no outer Quadlet configuration,
   including vendor/AIB-generated files); actual launched OCI bind mounts for
-  `/run/ipc`, `/run/vsomeip` and `/run/dlt` and the read-only staged profile
+  `/run/ipc`, `/run/vsomeip`, `/run/dlt`, `/run/auto-apps-shared` and the read-only staged profile
   `/run/auto-apps-config`, plus shared vSomeIP/DLT socket
   device/inode identity across Root and QM and the router's filesystem view
   (Root `stat -L /proc/<router-host-pid>/root/run/vsomeip/vsomeip-0`); the router
@@ -670,6 +671,8 @@ The guest checks, as root on the demo QEMU target:
   consumer containers; initial `qm.service` MemoryMax and CPUWeight matching
   the profile (one percentage point memory tolerance), kernel `memory.max`, and no
   independent finite qmc payload memory cap; log the actual cgroup and slice;
+  identical shared-mutex device/inode in Root and both application containers,
+  and valid mapping telemetry plus the configured initial modes in ATC6 snapshots;
 - a single QM `routingmanagerd` process, with both Root routing units masked
   and inactive, and no Root client dependency on QM or those units;
 - controlled cold client startup on the **disposable CI guest**: stop QM,

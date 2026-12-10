@@ -23,6 +23,8 @@ inline const std::vector<Row> &rows() {
                 r.push_back({t, controller::Knob::DemoRam, 64});
                 r.push_back({t, controller::Knob::DemoMutex, 1});
                 r.push_back({t, controller::Knob::RtPriority, 1});
+                if(t==controller::Target::Engine || t==controller::Target::Multimedia)
+                    r.push_back({t,controller::Knob::SharedMutex,1});
             }
         }
         return r;
@@ -37,6 +39,7 @@ inline std::uint32_t adjust(Row row, std::uint32_t value, int dir,
     if (value == 0xffffffffu) value = 0;
     if (row.knob == controller::Knob::CpuWeight && value == 0xfffffffeu) value = 100;
     if (row.knob == controller::Knob::DemoMutex) return value ? 0u : 1u;
+    if (row.knob == controller::Knob::SharedMutex) return static_cast<std::uint32_t>(std::max(0,std::min(2,static_cast<int>(value)+dir)));
     if (row.knob == controller::Knob::Affinity) {
         // Include each available single CPU (notably 0x2), cumulative
         // masks, current valid mask and inherited=0. The native agent
@@ -102,6 +105,7 @@ inline std::string format(controller::Knob knob, std::uint32_t value,
         return o.str();
     }
     if (knob == controller::Knob::DemoMutex) return value ? "HELD" : "FREE";
+    if (knob == controller::Knob::SharedMutex) return value==0?"OFF":value==1?"BLOCKING":"TIMED";
     if (knob == controller::Knob::RtPriority) return value ?
             "FIFO " + std::to_string(value) : "SCHED_OTHER";
     return std::to_string(value);

@@ -23,13 +23,13 @@ using controller::Target;
 using controller::Knob;
 using controller::Status;
 inline unsigned index(Target t) { return static_cast<unsigned>(t); }
-inline unsigned count(unsigned t) { return t == 0 ? 3 : 7; }
+inline unsigned count(unsigned t) { return controller::knob_count(t); }
 inline const char *target_key(unsigned t) {
     static const char *keys[] = {"qm", "engine", "multimedia", "sensors"};
     return keys[t];
 }
 inline const char *knob_key(unsigned k) {
-    static const char *keys[] = {"memory_max", "cpu_weight", "affinity", "cpu_ms", "ram_mib", "mutex", "rt_priority"};
+    static const char *keys[] = {"memory_max", "cpu_weight", "affinity", "cpu_ms", "ram_mib", "mutex", "rt_priority", "shared_mutex"};
     return keys[k];
 }
 inline bool valid_name(const std::string &name) {
@@ -40,7 +40,7 @@ inline bool valid_name(const std::string &name) {
     return true;
 }
 struct Config {
-    std::array<std::array<std::uint32_t,7>,4> values{};
+    std::array<std::array<std::uint32_t,8>,4> values{};
     unsigned engine_period=100, engine_deadline=100, multimedia_period=100, multimedia_deadline=100;
     unsigned camera_width=100, camera_height=30, camera_fps=10, poll_seconds=15, tuning_enabled=1, auto_load_enabled=0, engine_allow_rt=1;
     Config() {
@@ -58,7 +58,7 @@ struct Config {
             camera_width<100 || camera_width>240 || camera_height<30 || camera_height>80 || !camera_fps || camera_fps>30 ||
             poll_seconds<5 || poll_seconds>300 || tuning_enabled>1 || auto_load_enabled>1 || engine_allow_rt>1) return false;
         for (unsigned t=0;t<4;++t) for (unsigned k=0;k<count(t);++k) {
-            controller::Command c{0,static_cast<Target>(t),static_cast<Knob>(k+1),values[t][k],Status::Pending};
+            controller::Command c{0,static_cast<Target>(t),controller::knob_at(k),values[t][k],Status::Pending};
             if (!controller::valid(c)) return false;
         }
         if (values[1][3]>engine_period || values[2][3]>multimedia_period ||
@@ -87,7 +87,7 @@ inline std::vector<std::pair<std::string,std::uint32_t*>> fields(Config &c) {
     return result;
 }
 inline std::string serialize(Config c) {
-    std::ostringstream out; out << "version=2\n";
+    std::ostringstream out; out << "version=3\n";
     for (auto &f : fields(c)) out << f.first << '=' << *f.second << '\n';
     return out.str();
 }
@@ -110,12 +110,13 @@ inline bool parse(const std::string &text, Config &out) {
         if(i==expected.end() || !number(line.substr(eq+1),*i->second)) return false;
         expected.erase(i);
     }
-    // Version 1 predates the independent automatic-load switch. Preserve
-    // all stored values, but migrate that missing field to OFF. Version 2
-    // requires every field, including the switch; all saves emit version 2.
+    // Older profiles migrate newly introduced switches to OFF.
     if(version==1) {
         if(expected.erase("controller.auto_load_enabled")!=1) return false;
-    } else if(version!=2) return false;
+    }
+    if(version==1 || version==2) {
+        if(expected.erase("engine.shared_mutex")!=1 || expected.erase("multimedia.shared_mutex")!=1) return false;
+    } else if(version!=3) return false;
     if(!expected.empty() || !c.valid()) return false;
     out=c; return true;
 }
@@ -203,7 +204,7 @@ inline bool plan(const Config &desired,const Config &running,const controller::S
     for(unsigned t:{1u,3u}) if(desired.values[t][2] && (desired.values[t][2]&~s.nodes[t].parent_mask)) return false;
     std::vector<controller::Command> commands;
     auto add=[&](unsigned t,unsigned k,std::uint32_t v) {
-        commands.push_back({0,static_cast<Target>(t),static_cast<Knob>(k+1),v,Status::Pending});
+        commands.push_back({0,static_cast<Target>(t),controller::knob_at(k),v,Status::Pending});
     };
     // Suspend automatic CPU writes during the sequential live profile load.
     // Enable only after the new Multimedia baseline is acknowledged. If

@@ -13,6 +13,7 @@ SecurityLabelType=ipc_t
 Volume=/run/vsomeip:/run/vsomeip
 Volume=/run/dlt:/run/dlt
 Volume=/run/auto-apps-config:/run/auto-apps-config:ro
+Volume=/run/auto-apps-shared/mutex:/run/auto-apps-shared/mutex:rw
 Exec=/usr/bin/multimedia-service
 
 [Service]

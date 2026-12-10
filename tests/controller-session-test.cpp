@@ -57,6 +57,17 @@ int main() {
     assert(changes.begin(cmd,state,now)); ack=cmd; ack.status=Status::Ok;
     assert(changes.observe(ack) && changes.dirty()); changes.persisted(); assert(!changes.dirty());
 
+    // Shared lock changes have their own dirty-state entry; AutoLoad is independent.
+    n.values[index(Knob::SharedMutex)]=0;n.statuses[index(Knob::SharedMutex)]=Status::Ok;
+    cmd={600,Target::Engine,Knob::SharedMutex,1,Status::Pending};
+    assert(changes.begin(cmd,state,now));ack=cmd;ack.status=Status::Unavailable;
+    assert(changes.observe(ack)&&!changes.dirty());
+    ++cmd.serial;assert(changes.begin(cmd,state,now));ack=cmd;ack.status=Status::Ok;
+    assert(changes.observe(ack)&&changes.dirty());
+    n.values[index(Knob::SharedMutex)]=1;cmd.value=0;++cmd.serial;
+    assert(changes.begin(cmd,state,now));ack=cmd;ack.status=Status::Ok;
+    assert(changes.observe(ack)&&!changes.dirty());
+
     mm_ui::ClientState ui;
     ui.radio_availability(true); ui.engine_availability(true); ui.sensor_availability(true);
     demo_health::Message h; h.cpu_metrics_valid=true; h.sequence=10; h.cpu_deadline_misses=29;

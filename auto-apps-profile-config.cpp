@@ -1,6 +1,7 @@
 // Native systemd generator and boot-profile staging helper. All paths are
 // fixed at runtime; only test/diagnostic generator mode takes an output path.
 #include "demo-profile-store.hpp"
+#include "demo-shared-mutex.hpp"
 #include <iostream>
 #include <sys/stat.h>
 
@@ -62,6 +63,15 @@ bool stage() {
 int main(int argc,char **argv) {
     bool ok=false;
     if(argc==2&&std::string(argv[1])=="stage") ok=stage();
+    else if(argc==2&&std::string(argv[1])=="init-shared-mutex") {
+        // Root-only boot initialization. QM may neither create nor replace it.
+        if(geteuid()==0 && access(kQmMarker,F_OK)!=0 &&
+           (mkdir(demo_mutex::kDirectory,0755)==0 || errno==EEXIST)) {
+            int dir=open(demo_mutex::kDirectory,O_DIRECTORY|O_NOFOLLOW|O_RDONLY|O_CLOEXEC);
+            ok=secure_directory(dir)&&demo_mutex::initialize();
+            if(dir>=0)close(dir);
+        }
+    }
     else if(argc==2&&std::string(argv[1])=="verify") {
         Config active_config, defaults;
         ok=read(kActive,active_config)&&read(kDefaults,defaults)&&serialize(active_config)==serialize(defaults);

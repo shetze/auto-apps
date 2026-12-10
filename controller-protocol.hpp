@@ -2,6 +2,7 @@
 // Auto-apps demo controller protocol. All fields are network-order u32.
 // Fixed-size, versioned and bounded so SOME/IP callbacks never interpret text
 // as commands or filesystem paths.
+#include "demo-mutex-metrics.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -15,7 +16,7 @@ constexpr std::size_t kNodeCount = 4;
 enum class Target : std::uint32_t { Qm = 0, Engine = 1, Multimedia = 2, Sensors = 3, Controller = 4 };
 enum class Knob : std::uint32_t {
     MemoryMax = 1, CpuWeight = 2, Affinity = 3,
-    DemoCpu = 4, DemoRam = 5, DemoMutex = 6, RtPriority = 7, AutoLoad = 8
+    DemoCpu = 4, DemoRam = 5, DemoMutex = 6, RtPriority = 7, AutoLoad = 8, SharedMutex = 9
 };
 enum class Status : std::uint32_t {
     Ok = 0, Invalid = 1, Unavailable = 2, Denied = 3, Failed = 4,
@@ -50,7 +51,7 @@ inline Bytes encode(const Command &c) {
 }
 inline bool decode(const std::uint8_t *p, std::size_t n, Command &c) {
     if (!p || n != 28 || get(p) != kMagic || get(p + 4) != kVersion ||
-        get(p + 12) > 4 || get(p + 16) < 1 || get(p + 16) > 8 ||
+        get(p + 12) > 4 || get(p + 16) < 1 || get(p + 16) > 9 ||
         (get(p + 12) == 4) != (get(p + 16) == 8) ||
         get(p + 24) > 8) return false;
     c.serial = get(p + 8); c.target = static_cast<Target>(get(p + 12));
@@ -76,6 +77,7 @@ inline bool valid(const Command &c) {
     case Knob::DemoCpu: return t != Target::Qm && v <= (t == Target::Sensors ? 300u : 2000u);
     case Knob::DemoRam: return t != Target::Qm && v <= 1024;
     case Knob::DemoMutex: return t != Target::Qm && v <= 1;
+    case Knob::SharedMutex: return (t == Target::Engine || t == Target::Multimedia) && v <= 2;
     case Knob::RtPriority: return t != Target::Qm && v <= 5;
     }
     return false;
@@ -146,16 +148,17 @@ struct Node {
     std::uint32_t available = 0; // service availability / QM unit accessible
     std::uint32_t health = 0; // 0 unknown, 1 normal, 2 degraded, 3 failed, 4 stale
     std::uint32_t age_ms = 0xffffffffu;
-    std::array<std::uint32_t, 7> values{{0xffffffffu, 0xffffffffu, 0xffffffffu,
+    std::array<std::uint32_t, 8> values{{0xffffffffu, 0xffffffffu, 0xffffffffu,
                                          0xffffffffu, 0xffffffffu, 0xffffffffu,
-                                         0xffffffffu}};
+                                         0xffffffffu, 0xffffffffu}};
     // Status of each individual knob. Unknown until first read; Timeout for
     // an unanswered GET, Unavailable for an unreachable provider.
-    std::array<Status, 7> statuses{{Status::Unknown, Status::Unknown,
+    std::array<Status, 8> statuses{{Status::Unknown, Status::Unknown,
            Status::Unknown, Status::Unknown, Status::Unknown,
-           Status::Unknown, Status::Unknown}};
+           Status::Unknown, Status::Unknown, Status::Unknown}};
     std::uint32_t parent_mask=0xffffffffu;
     CpuDiagnostics cpu;
+    demo_mutex::Metrics shared_mutex;
 };
 struct Snapshot {
     std::uint32_t sequence = 0;
@@ -174,22 +177,25 @@ struct Snapshot {
     std::uint32_t auto_last_to = 0xffffffffu;
     std::uint32_t auto_enabled = 0; // 0 off, 1 on, UINT32_MAX for legacy snapshots
 };
-// ATC5 appends the independent policy switch to ATC4. The ATC1 command
-// layout is unchanged; the new Controller/AutoLoad pair is controller-local.
-// Read ATC3/ATC4 snapshots but mark their policy switch unknown.
+// ATC5 appends the independent policy switch to ATC4. ATC6 appends shared
+// mutex fields. The ATC1 command layout is unchanged; Controller/AutoLoad
+// remains controller-local. Older snapshots leave absent fields unknown.
 constexpr std::uint32_t kLegacySnapshotMagic=0x41544333u;
 constexpr std::size_t kLegacySnapshotBytes=8+kNodeCount*68+28+8+28;
 constexpr std::uint32_t kV4SnapshotMagic = 0x41544334u; // ATC4
 constexpr std::size_t kV4SnapshotBytes = kLegacySnapshotBytes+kNodeCount*(4+kCpuDiagnosticWords*4);
-constexpr std::uint32_t kSnapshotMagic = 0x41544335u; // ATC5
-constexpr std::size_t kSnapshotBytes = kV4SnapshotBytes+4;
+constexpr std::uint32_t kV5SnapshotMagic = 0x41544335u;
+constexpr std::size_t kV5SnapshotBytes = kV4SnapshotBytes+4;
+// ATC6 preserves the entire ATC5 prefix, then adds a knob slot and mutex metrics per node.
+constexpr std::uint32_t kSnapshotMagic = 0x41544336u;
+constexpr std::size_t kSnapshotBytes = kV5SnapshotBytes+kNodeCount*(2+demo_mutex::kWords)*4;
 inline Bytes encode(const Snapshot &s) {
     Bytes b; b.reserve(kSnapshotBytes);
     put(b, kSnapshotMagic); put(b, s.sequence);
     for (const auto &n : s.nodes) {
         put(b, n.available); put(b, n.health); put(b, n.age_ms);
-        for (auto v : n.values) put(b, v);
-        for (auto status : n.statuses) put(b, static_cast<std::uint32_t>(status));
+        for (unsigned k=0;k<7;++k) put(b,n.values[k]);
+        for (unsigned k=0;k<7;++k) put(b,static_cast<std::uint32_t>(n.statuses[k]));
         put(b,n.parent_mask); put_diagnostics(b,n.cpu);
     }
     const auto last = encode(s.last);
@@ -199,11 +205,18 @@ inline Bytes encode(const Snapshot &s) {
     put(b, s.auto_current); put(b, s.auto_pending);
     put(b, s.auto_last_reason); put(b, s.auto_last_from); put(b, s.auto_last_to);
     put(b,s.auto_enabled);
+    for (const auto &n:s.nodes) {
+        put(b,n.values[7]); put(b,static_cast<std::uint32_t>(n.statuses[7]));
+        const auto &m=n.shared_mutex;
+        for(auto v:{m.valid,m.available,m.activity,m.wait_ms,m.max_wait_ms,m.hold_ms,m.max_hold_ms,
+                    m.contentions,m.timeouts,m.recoveries,m.errors}) put(b,v);
+    }
     return b;
 }
 inline bool decode_snapshot(const std::uint8_t *p, std::size_t size, Snapshot &s) {
     if (!p || size < 8) return false;
-    const bool v5 = size == kSnapshotBytes && get(p) == kSnapshotMagic;
+    const bool v6 = size == kSnapshotBytes && get(p) == kSnapshotMagic;
+    const bool v5 = v6 || (size == kV5SnapshotBytes && get(p) == kV5SnapshotMagic);
     const bool extended = v5 || (size == kV4SnapshotBytes && get(p) == kV4SnapshotMagic);
     if (!extended && !(size == kLegacySnapshotBytes && get(p)==kLegacySnapshotMagic)) return false;
     Snapshot parsed;
@@ -214,8 +227,9 @@ inline bool decode_snapshot(const std::uint8_t *p, std::size_t size, Snapshot &s
         n.health = get(p + pos); pos += 4;
         n.age_ms = get(p + pos); pos += 4;
         if (n.available > 1 || n.health > 4) return false;
-        for (auto &v : n.values) { v = get(p + pos); pos += 4; }
-        for (auto &status : n.statuses) {
+        for (unsigned k=0;k<7;++k) { n.values[k] = get(p + pos); pos += 4; }
+        for (unsigned k=0;k<7;++k) {
+            auto &status=n.statuses[k];
             const auto raw = get(p + pos); pos += 4;
             if (raw > static_cast<std::uint32_t>(Status::Timeout)) return false;
             status = static_cast<Status>(raw);
@@ -240,9 +254,24 @@ inline bool decode_snapshot(const std::uint8_t *p, std::size_t size, Snapshot &s
     parsed.auto_enabled = v5 ? get(p+pos) : 0xffffffffu;
     if (parsed.auto_pending > 2 || parsed.auto_last_reason > 5 ||
         parsed.tuning_enabled > 1 || (v5 && parsed.auto_enabled > 1)) return false;
+    if(v6) {
+        pos+=4;
+        for(auto &n:parsed.nodes) {
+            n.values[7]=get(p+pos);pos+=4;auto status=get(p+pos);pos+=4;
+            if((n.values[7]>2 && n.values[7]!=0xffffffffu) || status>8) return false;
+            n.statuses[7]=static_cast<Status>(status);
+            auto &m=n.shared_mutex;
+            for(auto *v:{&m.valid,&m.available,&m.activity,&m.wait_ms,&m.max_wait_ms,&m.hold_ms,&m.max_hold_ms,
+                         &m.contentions,&m.timeouts,&m.recoveries,&m.errors}) {*v=get(p+pos);pos+=4;}
+            if(m.valid>1 || m.available>1 || m.activity>2) return false;
+        }
+    }
     s = parsed; return true;
 }
-inline std::size_t index(Knob k) { return static_cast<std::size_t>(k) - 1u; }
+// AutoLoad is controller-local; the eighth resource slot belongs to SharedMutex.
+inline std::size_t index(Knob k) { return k==Knob::SharedMutex?7u:static_cast<std::size_t>(k)-1u; }
+inline Knob knob_at(unsigned k) { return k==7?Knob::SharedMutex:static_cast<Knob>(k+1); }
+inline unsigned knob_count(unsigned target) { return target==0?3:target==3?7:8; }
 inline const char *target_name(Target t) {
     switch (t) {
     case Target::Qm: return "QM partition";
@@ -260,7 +289,8 @@ inline const char *knob_name(Knob k) {
     case Knob::Affinity: return "CPU affinity";
     case Knob::DemoCpu: return "Demo CPU ms";
     case Knob::DemoRam: return "Demo RAM MiB";
-    case Knob::DemoMutex: return "Demo mutex";
+    case Knob::DemoMutex: return "Local mutex";
+    case Knob::SharedMutex: return "Shared mutex";
     case Knob::RtPriority: return "RT priority";
     case Knob::AutoLoad: return "Automatic load";
     }

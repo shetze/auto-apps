@@ -55,7 +55,7 @@ private:
     static std::uint32_t normalize(controller::Knob k,std::uint32_t v) {
         return k==controller::Knob::CpuWeight && v==0xfffffffeu ? 100u : v;
     }
-    std::array<std::array<Entry,7>,4> entries_{};
+    std::array<std::array<Entry,8>,4> entries_{};
     Entry auto_{};
     controller::Command pending_{};
     std::uint32_t before_=0;

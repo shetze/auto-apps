@@ -13,7 +13,7 @@ outside a trusted, isolated demonstration setup.
 | Process/unit | Placement | Responsibility |
 | --- | --- | --- |
 | `routingmanagerd.service` (Quadlet) | QM `qm_container_ipc_t` container | Sole SOME/IP routing host; creates shared `vsomeip-0` |
-| `controller.service` (Quadlet) | Root `ipc_t` container | SOME/IP health, bounded tuning decisions, 1 Hz `ATC5` snapshots |
+| `controller.service` (Quadlet) | Root `ipc_t` container | SOME/IP health, bounded tuning decisions, 1 Hz `ATC6` snapshots |
 | `auto-apps-controller-host-agent.socket` + `.service` | Root systemd socket + native helper | Read/adjust only `qm.service`, `engine.service`, `sensors.service` |
 | `controller-qm-agent.service` (Quadlet) | QM `qm_container_ipc_t` container | SOME/IP endpoint `0x1005` for multimedia cgroup requests |
 | `auto-apps-qm-resource-agent.socket` + `.service` | QM systemd socket + native helper | Read/adjust only `multimedia.service` |
@@ -192,7 +192,7 @@ requires OpenSSL development headers (`openssl-devel` on AutoSD/Fedora).
   the prompt. No repeated prompt is required for individual tuning operations.
 - In `[EDIT]`, Up/Down selects an option, `+/-` changes the proposal, Enter
   submits and Escape cancels the proposal (or closes the view if none is
-  pending). `D` enters/leaves CPU diagnostics and `C` closes the Controller;
+  pending). `D` cycles resource, CPU and shared-mutex diagnostics and `C` closes the Controller;
   both discard any unsubmitted edit but retain the session tuning grant.
   Losing fresh telemetry or server tuning permission disables all SET actions
   and discards any pending edit; the grant resumes when availability returns.
@@ -267,12 +267,13 @@ be investigated.
 The CI target validator checks the unit and kernel memory limit and rejects an
 additional finite OCI payload memory cap.
 
-The Controller snapshot protocol is **ATC5**, including automatic policy
-state and the independent automatic-load switch, the parent effective CPU mask and windowed CPU diagnostics for Engine
-and Multimedia. Tuning commands use the fixed 28-byte `ATC1` protocol; the new
-Controller/AutoLoad command is local to the Controller and is never forwarded
-to a native agent. New clients can read ATC3/ATC4 snapshots but their switch
-state is unknown. Old clients cannot decode ATC5. The
+The Controller snapshot protocol is **ATC6**, extending ATC5 with the
+shared-mutex mode/status and metrics while retaining automatic policy state,
+parent masks and CPU diagnostics. Tuning commands still use the fixed 28-byte
+`ATC1` protocol. Controller/AutoLoad remains local (knob 8); Engine and
+Multimedia/SharedMutex use knob 9 (0–2) through their existing workload method.
+New clients can read ATC3/ATC4/ATC5; absent fields are unknown. Old clients
+cannot decode ATC6. The
 read-only `ATR1` request/response bundles the three resource values, individual
 statuses and the parent mask. Deploy matching Controller, proxy and helpers.
 
@@ -295,11 +296,11 @@ publication). Confirmed manual SET responses update the visible resource value
 without waiting for the next poll. The QM resource-status age is the time
 since its resource read, not a 1 Hz health heartbeat.
 
-Press `D` inside the Controller to toggle the diagnostics page. It shows
+Press `D` inside the Controller to cycle resource → CPU diagnostics → shared-mutex diagnostics → resource. CPU diagnostics shows
 separate CPU and RAM states, the configured period/deadline, completed jobs,
 worker CPU utilization, work-only off-CPU time, cumulative and windowed work
 and cycle misses, skipped releases, lateness of releases/Engine phase changes,
-and the measured miss rate. Engine/Multimedia health uses `demo_health` v2;
+and the measured miss rate. Engine/Multimedia health uses `demo_health` v3 (v2 CPU windows plus mutex metrics);
 Sensors uses v1 and does not provide these synthetic-job diagnostics.
 
 Work interference uses the threshold (`target CPU ms * 1.10 +
@@ -328,6 +329,30 @@ preserves the reference. The diagnostics page continues to show source totals.
 The displayed work-miss rate is based on observed windows (up to 60 seconds; at least 10 seconds coverage),
 not on a single instantaneous health flag.
 
+### Shared mutex: cross-partition interference
+
+Use `C`, authenticate to view, then `T` and authenticate again for tuning.
+Select the `Engine / Shared mutex` and `Multimedia / Shared mutex` rows with
+arrows, adjust with `+`/`-` and confirm each with Enter. `Local mutex` remains
+independent. Only confirmed changes affect the dirty indicator. Save with
+`W` or load with `L` in the resource view, as for other knobs.
+
+| Mode | Value | Effect |
+| --- | ---: | --- |
+| OFF | 0 | Worker does not acquire the common lock. |
+| BLOCKING | 1 | Wait for the lock with periodic cancellation checks. |
+| TIMED | 2 | Skip the job if the nominal 50 ms acquisition budget expires. |
+
+Both participants must opt in and have nonzero active CPU workloads to
+contend. Press `D` twice from the resource view to see mapping availability,
+worker state, latest/current wait and hold times, lifetime maxima, contention,
+timeout, owner recovery and error counters. These values are provider-lifetime
+measurements, not Controller-local resettable overrun offsets. `R` still only
+resets the existing monitor overrun counters. `--` denotes unsupported or
+stale telemetry; an available mapping does not prove that the lock is held.
+See [SHARED-MUTEX.md](SHARED-MUTEX.md) for a step-by-step experiment and
+troubleshooting.
+
 ### Two-vCPU virtual baseline
 
 The supplied `/etc/auto-apps/defaults` profile specifies Engine 80 ms and
@@ -337,7 +362,8 @@ keys `engine.period_ms`, `engine.deadline_ms`, `multimedia.period_ms` and
 deadlines are 1 ms through the period. CPU budget zero disables synthetic CPU
 work; nonzero peak budget must fit the period. Slow/Reverse/Halt/Parking and
 radio-only use half the peak (Engine 40 ms, Multimedia 12.5 ms); Fast and moving video use the respective full
-peak. The Multimedia mutex defaults to FREE; HELD simulates interference.
+peak. The local mutex defaults to FREE; HELD simulates intra-process interference.
+Engine and Multimedia shared-mutex modes default to OFF.
 RT scheduling is opt-in (`engine.allow_rt`); the initial priority is zero.
 
 Engine and Multimedia deliberately share CPU 1 (`0x2`) in the factory
@@ -372,7 +398,7 @@ mutex or RT scheduling automatically. It requires:
 1. Startup permission `controller.tuning_enabled=1`, independent live opt-in
    `controller.auto_load_enabled=1` (toggle `A`), and a confirmed current
    Multimedia CPU budget from the SOME/IP GET method.
-2. Five consecutive distinct valid v2 windows with completed jobs and a measured
+2. Five consecutive distinct valid CPU windows with completed jobs and a measured
    *work-interference threshold violation* (not just `DEGRADED` due to RAM/mutex problems).
 3. No current manual or automatic CPU-write request and at least 60 seconds
    since the last confirmed reduction. Samples with >=75% work-only off-CPU time are

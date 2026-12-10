@@ -3,13 +3,14 @@
 ## Profile lifecycle
 
 The Root OS owns `/etc/auto-apps`. The application RPM installs the complete
-version-2 numeric profile `/etc/auto-apps/defaults` (mode 0600, Root-owned,
+version-3 numeric profile `/etc/auto-apps/defaults` (mode 0600, Root-owned,
 `%config(noreplace)`). The directory is private (0700). Named profiles are
 ordinary files in that directory, without a filename extension. The profile
-format is `key=unsigned_decimal_integer`, not a shell script. All version-2 fields are
+format is `key=unsigned_decimal_integer`, not a shell script. All version-3 fields are
 required; duplicate, missing, unknown or out-of-range keys are rejected.
-Version-1 profiles remain readable: the new `controller.auto_load_enabled`
-field is implicitly 0. All writes serialize version 2.
+Version-1 and version-2 profiles remain readable. For v1, `controller.auto_load_enabled`
+is implicitly 0; for both v1 and v2, `engine.shared_mutex` and
+`multimedia.shared_mutex` are implicitly 0 (OFF). All writes serialize version 3.
 Blank lines and `#` comments are permitted. Demo configuration is file-based;
 there are no environment-variable overrides for demo workloads, cgroups,
 controller permissions, camera settings or the local client configuration.
@@ -89,13 +90,13 @@ load OFF; existing explicit CPU budgets (including 50 ms) are preserved.
 For the new 80 ms factory setting on an upgraded customized system, adjust
 `engine.cpu_ms` to 80 (provided its configured period permits it), or select the
 new packaged defaults after reviewing any `.rpmnew`. Saving a profile in the
-0.9 UI writes the complete version-2 format. Coordinate Root and QM/container
-upgrades before booting a version-2 profile: older executables cannot read it.
+0.9 UI writes the complete version-3 format. Coordinate Root and QM/container
+upgrades before booting a version-3 profile: older executables cannot read it.
 
 
-## Complete version-2 schema
+## Complete version-3 schema
 
-The file contains `version=2`. For the table below `0` in a service memory
+The file contains `version=3`. For the table below `0` in a service memory
 limit means unlimited, `0` in CPU weight means idle, and `0` in affinity
 means inherit the parent mask. Affinity is a decimal 32-bit bitmask: 1=CPU 0,
 2=CPU 1, 3=both. Saved profiles capture effective masks and normalized default
@@ -108,7 +109,8 @@ CPU weight 100. A service memory limit is in MiB; QM uses percent of host RAM.
 | `affinity` | 0 | 2 | 2 | 0 | 0–4294967295, within effective parent cpuset |
 | `cpu_ms` | — | 80 | 25 | 0 | Engine/MM 0–period; Sensors 0–300 ms |
 | `ram_mib` | — | 10 | 256 | 0 | 0–1024 MiB |
-| `mutex` | — | 0 | 0 | 0 | 0 free, 1 held |
+| `mutex` | — | 0 | 0 | 0 | Local mutex: 0 FREE, 1 HELD |
+| `shared_mutex` | — | 0 | 0 | — | 0 OFF, 1 BLOCKING, 2 TIMED (50 ms wait budget) |
 | `rt_priority` | — | 0 | 0 | 0 | Engine 0–5, nonzero requires authorization; MM/Sensors 0 |
 
 Prefix the suffix with `qm.`, `engine.`, `multimedia.` or `sensors.`. These
@@ -116,6 +118,17 @@ are the live tuning knobs; QM has only the three cgroup settings. Engine and
 Multimedia peak CPU values refer to one periodic synthetic worker. Sensors
 has a separate synthetic workload model. Engine, Multimedia and Sensors
 memory limits are cgroup limits, distinct from synthetic RAM allocations.
+
+The shared-mutex setting belongs only to Engine and Multimedia. Each worker
+can opt in independently. Both must opt in and execute CPU work to contend;
+setting either worker OFF removes its dependency for subsequent releases.
+The setting is acknowledged through the normal Controller tuning protocol,
+participates in unsaved-change tracking, and is included in `W`/`L` profile
+operations. Factory defaults remain OFF, but saving an enabled profile as
+`defaults` deliberately restores it on the next boot. Saving the mode never
+persists lock ownership, counters or native mutex bytes. A new boot creates a
+fresh lock; a service restart maps the existing one. See the
+[shared-mutex experiment](SHARED-MUTEX.md).
 
 | Live Controller key | Factory value | Range / meaning |
 | --- | ---: | --- |

@@ -9,6 +9,7 @@ It is a demonstration, not a certified functional-safety platform.
 - [Demo overview, usage and build](docs/README.md)
 - [Architecture and editable UML diagrams](docs/ARCHITECTURE.md)
 - [Controller and resource diagnostics](docs/CONTROLLER.md)
+- [Shared mutex interference experiment](docs/SHARED-MUTEX.md)
 - [Configuration and profiles](docs/CONFIGURATION.md)
 - [Animation library](docs/ANIMATIONS.md)
 - [SELinux packaging](docs/SELINUX-PACKAGING.md)

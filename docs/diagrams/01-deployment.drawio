@@ -8,7 +8,7 @@
         <mxCell id="2" value="UML deployment | AutoSD 10" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=23;fontColor=#173D5D;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="28" y="15" width="1324" height="35" as="geometry" />
         </mxCell>
-        <mxCell id="3" value="AIB target layout • application IPC and privileged resource access are separate paths" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;fontStyle=0;" vertex="1" parent="1">
+        <mxCell id="3" value="AIB target layout • shared-mutex deployment detail in diagram 08" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;fontStyle=0;" vertex="1" parent="1">
           <mxGeometry x="28" y="52" width="1324" height="22" as="geometry" />
         </mxCell>
         <mxCell id="4" value="«node» Root OS / Root systemd" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#F0F3F6;strokeColor=#567080;verticalAlign=top;align=left;spacingTop=9;spacingLeft=10;fontSize=17;fontStyle=1;fontColor=#567080;" vertex="1" parent="1">

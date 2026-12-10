@@ -9,5 +9,6 @@ Before=qm.service engine.service sensors.service controller.service auto-apps-co
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/auto-apps-profile-config stage
-ExecStartPost=/usr/sbin/restorecon -RF /run/auto-apps-config
+ExecStart=/usr/bin/auto-apps-profile-config init-shared-mutex
+ExecStartPost=/usr/sbin/restorecon -RF /run/auto-apps-config /run/auto-apps-shared
 RemainAfterExit=yes

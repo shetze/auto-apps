@@ -73,10 +73,10 @@ public:
                     node.available = 0;
                     node.health = 4;
                     node.age_ms = 0xffffffffu;
-                    node.cpu = controller::CpuDiagnostics{};
+                    node.cpu = controller::CpuDiagnostics{}; node.shared_mutex={};
                     last_health_[i] = Clock::time_point{};
                     windows_[i].clear(); window_seen_[i] = false;
-                    for (unsigned k=(i == 2 ? 0u : 3u); k<7; ++k) {
+                    for (unsigned k=(i == 2 ? 0u : 3u); k<controller::knob_count(i); ++k) {
                         node.statuses[k] = controller::Status::Unavailable;
                         node.values[k] = 0xffffffffu;
                         pending_serial_[i][k] = 0;
@@ -106,9 +106,9 @@ public:
                         state_.nodes[i].available = available ? 1u : 0u;
                         if (!available) {
                     state_.nodes[i].health = 4;
-                    state_.nodes[i].cpu = controller::CpuDiagnostics{};
+                    state_.nodes[i].cpu = controller::CpuDiagnostics{}; state_.nodes[i].shared_mutex={};
                     windows_[i].clear(); window_seen_[i]=false;
-                    for (unsigned k=3; k<7; ++k) {
+                    for (unsigned k=3; k<controller::knob_count(i); ++k) {
                         state_.nodes[i].statuses[k] = controller::Status::Unavailable;
                         state_.nodes[i].values[k] = 0xffffffffu;
                         pending_serial_[i][k] = 0;
@@ -212,6 +212,7 @@ private:
         node.health = std::max(std::uint32_t(data.cpu), std::uint32_t(data.ram));
         last_health_[index] = Clock::now();
         node.age_ms = 0;
+        node.shared_mutex=data.shared_mutex;
         update_diagnostics(index,data,last_health_[index]);
         // CPU deadline misses, not RAM pressure or a held demo mutex, trigger
         // synthetic QM load mitigation. The policy records the initial budget
@@ -362,6 +363,7 @@ private:
         const vsomeip::service_t expected = qm_cgroup ? CONTROLLER_AGENT_SERVICE_ID : ids[target];
         if (msg->get_service() != expected) return;
         const unsigned key = controller::index(cmd.knob);
+        if(key>=controller::knob_count(target) || (cmd.knob==controller::Knob::SharedMutex && cmd.status==controller::Status::Ok && cmd.value>2)) return;
         std::lock_guard<std::mutex> lock(mutex_);
         if ((cmd.serial & 0xc0000000u) == 0x40000000u) { // GET serial
             if (pending_serial_[target][key] != cmd.serial) return;
@@ -547,8 +549,8 @@ private:
     }
     void poll_remote_values() {
         for (unsigned target=1; target<4; ++target)
-            for (unsigned key=4; key<=7; ++key)
-                poll_one(static_cast<controller::Target>(target),static_cast<controller::Knob>(key));
+            for (unsigned key=3; key<controller::knob_count(target); ++key)
+                poll_one(static_cast<controller::Target>(target),controller::knob_at(key));
     }
     void poll_one(controller::Target target, controller::Knob knob) {
         const unsigned idx = static_cast<unsigned>(target), key = controller::index(knob);
@@ -630,7 +632,7 @@ private:
                 node.age_ms = static_cast<std::uint32_t>(std::min<std::int64_t>(age, 0xfffffffeLL));
                 if (age > 4000 || !node.available) {
                     node.health = 4;
-                    node.cpu=controller::CpuDiagnostics{}; windows_[i].clear(); window_seen_[i]=false;
+                    node.cpu=controller::CpuDiagnostics{}; node.shared_mutex={}; windows_[i].clear(); window_seen_[i]=false;
                     if (i == 2) auto_policy_.no_fresh_health();
                 }
             }
@@ -651,7 +653,7 @@ private:
                 auto_policy_.manual_result(false, 0, now);
                 manual_cpu_serial_ = 0;
             }
-            for (unsigned t=1; t<4; ++t) for (unsigned k=0; k<7; ++k) {
+            for (unsigned t=1; t<4; ++t) for (unsigned k=0; k<controller::knob_count(t); ++k) {
                 if (pending_serial_[t][k] &&
                     now - poll_pending_at_[t][k] >= std::chrono::seconds(4)) {
                     pending_serial_[t][k] = 0;
@@ -660,7 +662,7 @@ private:
                     if (k<3) state_.nodes[t].parent_mask=0xffffffffu;
                     std::cerr << "CONTROLLER: GET "
                               << controller::target_name(static_cast<controller::Target>(t))
-                              << "/" << controller::knob_name(static_cast<controller::Knob>(k+1))
+                              << "/" << controller::knob_name(controller::knob_at(k))
                               << " => TIMEOUT\n";
                 }
             }
@@ -706,8 +708,8 @@ private:
     Clock::time_point pending_auto_at_{};
     unsigned auto_serial_ = 0;
     unsigned next_probe_serial_ = 0;
-    std::array<std::array<std::uint32_t,7>,4> pending_serial_{};
-    std::array<std::array<Clock::time_point,7>,4> poll_pending_at_{};
+    std::array<std::array<std::uint32_t,8>,4> pending_serial_{};
+    std::array<std::array<Clock::time_point,8>,4> poll_pending_at_{};
 };
 } // namespace
 int main() {

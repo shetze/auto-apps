@@ -1192,7 +1192,7 @@ public:
     }
     void render_controller(const controller::Snapshot &view, bool online,
                            bool fresh, bool tune_mode, std::size_t selected,
-                           bool editing, std::uint32_t proposed, bool diagnostics=false,
+                           bool editing, std::uint32_t proposed, int diagnostics=0,
                            const std::string &profile_message={}) const {
         erase();
         int height, width;
@@ -1210,14 +1210,39 @@ public:
                    tune_mode ? "TUNING UNLOCKED" : "TUNING LOCKED"),
                   online && fresh ? PairGood : PairError);
         draw_text(2, 2, width - 4,
-                  diagnostics ? (tune_mode ? "C Close D Back Esc Back A Auto R Reset monitor counters" : "C Close  D Back to resource view  Esc Back") :
+                  diagnostics ? (tune_mode ? "C Close D Next Esc Back A Auto R Reset monitor counters" : "C Close  D Next diagnostics  Esc Back") :
                   (tune_mode ? "C Close D Diag +/- Edit Enter Apply A Auto W Save L Load R Reset" :
-                   "C Close  D CPU diagnostics  T Unlock tuning  Arrows Select"), PairMuted);
+                   "C Close  D Diagnostics  T Unlock tuning  Arrows Select"), PairMuted);
         const int xs[4] = {23, 37, 51, 65};
         draw_text(4, 2, 20, diagnostics ? (view.auto_enabled==1 && online && fresh ? "AUTO LOAD ON" : view.auto_enabled==0 && online && fresh ? "AUTO LOAD OFF" : "AUTO LOAD UNKNOWN") : "RESOURCE / STATUS", PairMuted);
         for (unsigned j=0; j<4; ++j)
             draw_text(4, xs[j], 13,
                       controller::target_name(static_cast<controller::Target>(j)), PairHeading, true);
+        if(diagnostics==2) {
+            draw_text(4,2,20,"SHARED MUTEX",PairMuted);
+            auto row=[&](int line,const char *label,const auto &format) {
+                draw_text(line,2,20,label,PairMuted);
+                for(unsigned j=0;j<4;++j) {
+                    const auto &n=view.nodes[j]; const auto &m=n.shared_mutex;
+                    const bool valid=online && fresh && n.available && n.health!=4 && m.valid;
+                    draw_text(line,xs[j],13,valid?format(m):"--");
+                }
+            };
+            row(5,"Mapping",[](const auto &m){return std::string(m.available?"AVAILABLE":"MISSING");});
+            row(6,"Worker state",[](const auto &m){return std::string(m.activity==2?"HELD":m.activity==1?"WAITING":"IDLE");});
+            row(8,"Wait ms",[](const auto &m){return std::to_string(m.wait_ms);});
+            row(9,"Max wait ms",[](const auto &m){return std::to_string(m.max_wait_ms);});
+            row(10,"Hold ms",[](const auto &m){return std::to_string(m.hold_ms);});
+            row(11,"Max hold ms",[](const auto &m){return std::to_string(m.max_hold_ms);});
+            row(13,"Contentions",[](const auto &m){return std::to_string(m.contentions);});
+            row(14,"Timeouts",[](const auto &m){return std::to_string(m.timeouts);});
+            row(15,"Owner recoveries",[](const auto &m){return std::to_string(m.recoveries);});
+            row(16,"Lock errors",[](const auto &m){return std::to_string(m.errors);});
+            draw_text(18,2,width-4,"TIMED: 50 ms wait budget; BLOCKING: waits until lock or mode change",PairMuted);
+            draw_text(19,2,width-4,"Latest/current and lifetime maxima; counters reset on service restart",PairMuted);
+            draw_text(height-1,2,width-4,profile_message.empty()?"D Resource view | -- = not measured":profile_message,PairMuted);
+            refresh();return;
+        }
         if (diagnostics) {
             auto value=[](std::uint32_t v) { return v==0xffffffffu?std::string("--"):std::to_string(v); };
             auto decimal=[&](std::uint32_t v,unsigned divisor) {
@@ -1259,6 +1284,9 @@ public:
             draw_text(line, 2, 20, label, PairMuted);
             for (unsigned j=0; j<4; ++j) {
                 const auto &n = view.nodes[j];
+                if(knob==controller::Knob::SharedMutex && (j==0 || j==3)) {
+                    draw_text(line,xs[j],13,"--");continue;
+                }
                 draw_text(line, xs[j], 13,
                           controller_ui::with_status(knob, n.values[controller::index(knob)],
                               static_cast<controller::Target>(j),
@@ -1286,8 +1314,9 @@ public:
         }
         summary_line(10, "Demo CPU ms", controller::Knob::DemoCpu);
         summary_line(11, "Demo RAM MiB", controller::Knob::DemoRam);
-        summary_line(12, "Demo mutex", controller::Knob::DemoMutex);
+        summary_line(12, "Local mutex", controller::Knob::DemoMutex);
         summary_line(13, "RT priority", controller::Knob::RtPriority);
+        summary_line(14, "Shared mutex", controller::Knob::SharedMutex);
         draw_text(15, 2, width - 4,
                   std::string("LIVE TUNING  ") + (tune_mode ? "[EDIT]" : "[VIEW]") +
                   "  (CPU/RAM/MUTEX = synthetic; RT needs CAP_SYS_NICE)",
@@ -1499,7 +1528,7 @@ int main(int argc, char **argv) {
         bool monitor_visible = false;
         controller_auth::Gate controller_gate(
             controller_auth::Verifier::load(controller_auth::password_file()));
-        bool controller_diagnostics = false;
+        int controller_diagnostics = 0;
         bool controller_editing = false;
         std::size_t controller_selected = 0;
         std::uint32_t controller_proposed = 0;
@@ -1615,7 +1644,7 @@ int main(int argc, char **argv) {
                 { std::lock_guard<std::mutex> lock(controller_mutex); ctrl = controller_state; }
                 const auto &items = controller_ui::rows();
                 if (result == OK && (key == L'd' || key == L'D')) {
-                    controller_diagnostics=!controller_diagnostics;
+                    controller_diagnostics=(controller_diagnostics+1)%3;
                     controller_editing=false; controller_proposed=0; redraw=true;
                 } else if (controller_gate.can_tune(tuning_available) && result==OK && (key==L'r'||key==L'R')) {
                     unsigned reset=0;

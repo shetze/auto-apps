@@ -94,7 +94,7 @@ verify_qm_mounts() {
 import json, sys
 from pathlib import PurePosixPath
 mounts = json.load(sys.stdin)
-for path in ("/run/ipc", "/run/vsomeip", "/run/dlt"):
+for path in ("/run/ipc", "/run/vsomeip", "/run/dlt", "/run/auto-apps-shared"):
     matches = [m for m in mounts if m.get("destination") == path]
     if len(matches) != 1:
         sys.exit(f"CI: expected exactly one active QM mount for {path}")
@@ -458,6 +458,10 @@ check_allow qm_container_ipc_t vsomeip_var_run_t file lock
 check_allow qm_container_ipc_t vsomeip_var_run_t file unlink
 check_allow qm_container_ipc_t vsomeip_var_run_t sock_file create
 check_allow qm_container_ipc_t vsomeip_var_run_t sock_file unlink
+for domain in ipc_t qm_container_ipc_t; do
+    check_allow "$domain" auto_apps_mutex_t file map
+    check_allow "$domain" auto_apps_mutex_t file write
+done
 declare -A ROOT_CLIENT_IDENTITIES=()
 verify_root_startup_without_qm
 ready_deadline=$((SECONDS + 120))
@@ -488,6 +492,13 @@ for unit in multimedia.service routingmanagerd.service controller-qm-agent.servi
     wait_active timeout 15 qmc exec systemctl is-active --quiet "$unit"
 done
 [[ $(qmc exec podman exec systemd-multimedia sha256sum /run/auto-apps-config/defaults) == "$profile_hash" ]]
+# MAP_SHARED must refer to the same device/inode in both containers.
+shared=/run/auto-apps-shared/mutex
+[[ -f $shared && $(stat -c %a "$shared") == 660 ]]
+ls -Z "$shared" | grep -F ':auto_apps_mutex_t:'
+identity=$(stat -Lc '%d:%i' "$shared")
+[[ $(podman exec systemd-engine stat -Lc '%d:%i' "$shared") == "$identity" ]]
+[[ $(qmc exec podman exec systemd-multimedia stat -Lc '%d:%i' "$shared") == "$identity" ]]
 wait_active verify_qm_router_listener
 verify_shared_qm_socket /run/dlt/dlt.socket
 verify_package_version "$app" auto-apps qmc exec podman exec systemd-routingmanagerd

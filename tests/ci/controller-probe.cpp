@@ -1,5 +1,5 @@
 // Read-only SOME/IP client for CI. Use the same application identity and
-// ATC5 and Engine mode/hold fields as multimedia-client. Never issue SET.
+// ATC6 and Engine mode/hold fields as multimedia-client. Never issue SET.
 #include "services.hpp"
 #include "demo-modes.hpp"
 #include "demo-profiles.hpp"
@@ -55,7 +55,12 @@ int main() {
                 }
                 if (i==static_cast<unsigned>(controller::Target::Engine) ||
                     i==static_cast<unsigned>(controller::Target::Multimedia)) {
-                    node_ok = node_ok && n.cpu.window_valid && n.cpu.period_ms>0;
+                    const auto key=controller::index(controller::Knob::SharedMutex);
+                    node_ok = node_ok && n.cpu.window_valid && n.cpu.period_ms>0 &&
+                        n.statuses[key]==controller::Status::Ok &&
+                        n.values[key]==profile.get(static_cast<controller::Target>(i),controller::Knob::SharedMutex) &&
+                        n.shared_mutex.valid && n.shared_mutex.available;
+                    std::cout << " shared_mutex=" << n.values[key] << " mapping=" << n.shared_mutex.available;
                     // Validate the effective kernel affinity via the partition-local
                     // resource agents, not merely the static Quadlet directive.
                     const auto configured = profile.values[i][2];

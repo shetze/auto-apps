@@ -27,6 +27,31 @@ as Root and independently verifies listening kernel socket FD ownership in
 the router. The diagnostic requires no extra application-domain `stat`
 permissions; unavailable procfs access fails validation.
 
+## Shared-memory lock
+
+The Root boot staging service creates `/run/auto-apps-shared/mutex` (0660,
+root:root) in a Root-owned 0755 directory, initializes the process-shared
+robust mutex, and applies `auto_apps_mutex_t` using `restorecon`. qmc bind
+mounts only the dedicated shared directory, while the Engine and Multimedia
+Quadlets bind the file read/write. This is intentionally separate from the
+read-only boot configuration and from the resource-agent sockets.
+
+The new type permits directory traversal for the two IPC domains and `qm_t`;
+`qm_t` has file read/attribute access for mount handling, while `ipc_t` and
+`qm_container_ipc_t` receive file `open`, `getattr`, `read`, `write`, and `map`
+permissions. This policy adds no directory write, file creation, unlink,
+relabel or general shared-IPC file permissions. Other existing policy rules
+must still be assessed on the actual target; this is not an exclusive
+per-executable type. The writable mapping is a deliberate trust-boundary
+exception for a synthetic experiment. Any authorized writer can corrupt the
+native lock bytes; robust recovery is not protection against tampering.
+Do not enable permissive mode or grant broad permissions to resolve mount or
+mapping errors. Examine actual AVCs and verify the shared inode and contexts.
+
+The [AutoSD shared memory documentation](https://sigs.centos.org/automotive/autosd-10/building/configuring_communication_ipc_shared_memory.html)
+describes cross-partition volume and SELinux requirements. This demo uses its
+own dedicated `/run` file mapping rather than the example `/dev/shm/qm` layout.
+
 ## Package lifecycle
 
 - `auto-apps-selinux` must have the same version/release as `auto-apps` and

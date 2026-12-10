@@ -103,6 +103,10 @@ class VsomeipIpcTests(unittest.TestCase):
             self.assertIn('Volume=/run/auto-apps-config:/run/auto-apps-config:ro', config)
             self.assertNotRegex(config, r'(?m)^Environment=(?:AUTO_APPS_|ENGINE_DEMO_|RADIO_DEMO_|SENSORS_)')
             self.assertNotIn('AllowedCPUs=', config)
+        for config in (engine, multimedia):
+            self.assertIn('Volume=/run/auto-apps-shared/mutex:/run/auto-apps-shared/mutex:rw', config)
+        for config in (controller, sensors, agent):
+            self.assertNotIn('Volume=/run/auto-apps-shared', config)
         self.assertNotIn('Environment=AUTO_APPS_', helper)
         # No Root-side IPC mount should be created for the QM-internal helper.
         self.assertNotIn('/usr/lib/tmpfiles.d/auto-apps-qm-agent.conf', root_files)
@@ -116,7 +120,7 @@ class VsomeipIpcTests(unittest.TestCase):
         # still use Volume=. Preserve the complete shared IPC mount contract.
         qm_config = json.loads(root_files['/etc/qmc.conf.d/50-volumes.conf'])
         mounts = qm_config['mounts']
-        shared_paths = ('/run/ipc', '/run/vsomeip', '/run/dlt')
+        shared_paths = ('/run/ipc', '/run/vsomeip', '/run/dlt', '/run/auto-apps-shared')
         self.assertEqual(len(mounts), len(shared_paths) + 1)
         self.assertEqual([mount['destination'] for mount in mounts], list(shared_paths) + ['/run/auto-apps-config'])
         for path, mount in zip(shared_paths, mounts):
@@ -137,9 +141,11 @@ class VsomeipIpcTests(unittest.TestCase):
         self.assertEqual(defaults['engine.affinity'], defaults['multimedia.affinity'])
         self.assertEqual(defaults['engine.affinity'], '2')
         self.assertEqual(defaults['qm.affinity'], '0')
-        self.assertEqual(defaults['version'], '2')
+        self.assertEqual(defaults['version'], '3')
         self.assertEqual(defaults['controller.auto_load_enabled'], '0')
         self.assertEqual(defaults['engine.cpu_ms'], '80')
+        self.assertEqual(defaults['engine.shared_mutex'], '0')
+        self.assertEqual(defaults['multimedia.shared_mutex'], '0')
         for name in ('engine', 'multimedia'):
             self.assertTrue(0 <= int(defaults[name+'.cpu_ms']) <= int(defaults[name+'.period_ms']))
             self.assertTrue(1 <= int(defaults[name+'.deadline_ms']) <= int(defaults[name+'.period_ms']))
@@ -191,6 +197,9 @@ class VsomeipIpcTests(unittest.TestCase):
             self.assertEqual(set(matches[0].split()), dependencies)
         self.assertNotIn('/etc/systemd/system/qm.service.d/60-auto-apps-resources.conf', root_files)
         self.assertIn('ExecStart=/usr/bin/auto-apps-profile-config stage', (ROOT/'config/auto-apps-config.service').read_text())
+        self.assertIn('ExecStart=/usr/bin/auto-apps-profile-config init-shared-mutex', (ROOT/'config/auto-apps-config.service').read_text())
+        self.assertIn('/run/auto-apps-shared', (ROOT/'auto-apps.fc').read_text())
+        self.assertIn('auto_apps_mutex_t:file { getattr open read write map }', (ROOT/'auto-apps.te').read_text())
         self.assertNotIn('memory_limit', manifest['qm'])
 
     @unittest.skipUnless(yaml, 'PyYAML required for manifest validation')

@@ -101,7 +101,7 @@
             <mxPoint x="638" y="355" as="targetPoint" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="24" value="canonical v2 profile (confirmed values)" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+        <mxCell id="24" value="canonical v3 profile (confirmed values)" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
           <mxGeometry x="362.11" y="332.07" width="287.78000000000003" height="19.86" as="geometry" />
         </mxCell>
         <mxCell id="25" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
@@ -179,7 +179,7 @@
         <mxCell id="41" value="QM generator reads same snapshot; services initialize" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
           <mxGeometry x="1104.97" y="712.07" width="386.06" height="19.86" as="geometry" />
         </mxCell>
-        <mxCell id="42" value="Named profiles do not select the next boot unless saved or installed as defaults. Version 1 migrates to AutoLoad OFF." style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=14;fontColor=#567080;fontStyle=0;" vertex="1" parent="1">
+        <mxCell id="42" value="Named profiles do not select the next boot unless saved or installed as defaults. v1: AutoLoad OFF; v1/v2: SharedMutex OFF." style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=14;fontColor=#567080;fontStyle=0;" vertex="1" parent="1">
           <mxGeometry x="75" y="770" width="1390" height="25" as="geometry" />
         </mxCell>
       </root>

@@ -16,7 +16,7 @@ MOUNTS = [
 ] + [
     {'type': 'bind', 'source': path, 'destination': path,
      'options': ['rbind', 'rprivate', 'rw']}
-    for path in ('/run/ipc', '/run/vsomeip', '/run/dlt')
+    for path in ('/run/ipc', '/run/vsomeip', '/run/dlt', '/run/auto-apps-shared')
 ] + [{'type':'bind','source':'/run/auto-apps-config','destination':'/run/auto-apps-config',
       'options':['rbind','rprivate','ro']}]
 
@@ -127,6 +127,7 @@ class QmcTargetTests(unittest.TestCase):
     def test_oci_mount_regressions(self):
         for name, mounts in (
             ('missing', MOUNTS[:-1]),
+            ('missing-shared-mutex', MOUNTS[:-2]+[MOUNTS[-1]]),
             ('duplicate', MOUNTS + [MOUNTS[-1]]),
             ('profile-writable', MOUNTS[:-1] + [dict(MOUNTS[-1], options=['rw', 'rbind'])]),
             ('ipc-read-only', MOUNTS[:-2] + [dict(MOUNTS[-2], options=['ro', 'rbind']), MOUNTS[-1]]),

@@ -24,7 +24,7 @@ three mechanisms that must not be confused:
 - **Functional application behavior:** Engine vehicle modes, camera activation,
   radio volume, video presentation and SOME/IP service availability.
 - **Synthetic interference:** explicit CPU-time budgets, deliberate memory
-  allocations and a held mutex; periodic observation of timing and resource
+  allocations, local mutex blocking and optional cross-partition mutex blocking; periodic observation of timing and resource
   effects. These are adjustable test stimuli, not systemd resource limits.
 - **Real platform controls:** cgroup v2 memory ceilings, CPU weights and
   effective CPU affinity. A scoped native resource helper applies changes
@@ -69,7 +69,8 @@ container using `qmc exec` followed by `podman exec`.
 The deployed applications use `config/vsomeip-ipc.json` installed at
 `/usr/share/auto-apps/vsomeip-ipc.json`; `vsomeip-identity.hpp` establishes
 stable application identities. The outer QM configuration mounts shared
-`/run/vsomeip`, `/run/ipc` and `/run/dlt` paths. Root's router and router
+`/run/vsomeip`, `/run/ipc` and `/run/dlt` paths, plus a dedicated
+`/run/auto-apps-shared` mount for the optional cross-partition lock (diagram 08). Root's router and router
 socket are masked; the sole router in QM owns the vSomeIP listener. DLT
 logging is auxiliary and not an alternate control path. Most application
 containers use `Network=none`; Multimedia uses host networking in the AIB
@@ -196,11 +197,72 @@ substantially. Engine and Multimedia start on CPU 1 (mask 2); the initial QM
 memory cap is 40%, CPUWeight is idle, Engine/Multimedia weight is 100. Root
 and QM resource settings are generated from the profile. Engine RAM defaults
 to 10 MiB, Multimedia to 256 MiB, Sensors to 0; synthetic allocations are
-independent of cgroup MemoryMax. The mutex defaults to FREE; holding it is an
-intentional contention stimulus. RT defaults to SCHED_OTHER (priority 0),
+independent of cgroup MemoryMax. The local mutex defaults to FREE; holding it is an
+intentional intra-process contention stimulus. The shared mutex defaults to
+OFF for both Engine and Multimedia. RT defaults to SCHED_OTHER (priority 0),
 with bounded Engine priority 1–5 only when permitted and with CAP_SYS_NICE.
 
-### 4.2 Measuring the effects
+### 4.2 Cross-partition synchronization: shared mutex
+
+![UML deployment detail of the shared lock](diagrams/08-shared-mutex-deployment.svg)
+
+[Editable draw.io shared-mutex deployment diagram](diagrams/08-shared-mutex-deployment.drawio)
+
+The optional shared-mutex experiment intentionally introduces a temporal
+coupling between the synthetic Engine and Multimedia CPU workers despite
+separate cgroup resources. It is not a SOME/IP RPC and does not use a socket
+or a controller agent for the lock itself. Both processes map the same
+boot-owned inode `/run/auto-apps-shared/mutex` with `MAP_SHARED`. The outer QM
+qmc mount exposes the dedicated directory and the two application Quadlets
+bind only the file. The file is labeled `auto_apps_mutex_t` by the packaged
+policy; the root profile staging service initializes and labels it before
+Engine or QM can start. Root owns its lifecycle; no worker creates, unlinks
+or replaces the lock, and no application payload is stored there.
+
+`demo-shared-mutex.hpp` initializes a native `pthread_mutex_t` once using
+`PTHREAD_PROCESS_SHARED` and `PTHREAD_MUTEX_ROBUST` (default non-PI protocol).
+Both workers must use the same compatible Linux/libc ABI. The file header
+checks the layout version and size; this is not a portable serialized
+pthread object. Normal process/container restart leaves the inode intact;
+reboot recreates the ephemeral runtime file. The kernel's shared futex and
+robust-owner-death handling provide the synchronization.
+
+![UML sequence diagram of the cross-partition interference](diagrams/09-shared-mutex-sequence.svg)
+
+[Editable draw.io shared-mutex sequence diagram](diagrams/09-shared-mutex-sequence.drawio)
+
+Each participating worker independently selects OFF, BLOCKING or TIMED.
+At a periodic CPU release, it snapshots its settings and local state,
+releases `main_mutex` before any cross-partition wait, then requests the
+shared lock. The lock protects only the synthetic CPU job; if local HELD is
+also configured, that worker reacquires its own local mutex *after* obtaining
+the shared lock. Neither the application callbacks nor the Controller take
+the shared lock. Therefore this feature demonstrates a missed synthetic
+periodic function, not a direct mutex dependency of the actual Engine vehicle
+mode state machine. Health/control can continue while the CPU worker waits,
+subject to normal resource availability and independent local locking.
+
+BLOCKING has no application wait deadline; short monotonic timed waits allow
+a worker to notice mode changes and shutdown. TIMED has a fixed nominal 50 ms
+acquisition budget. Timeout skips the job and records both the timeout and
+skipped release; it does not pretend that the job executed. A mode change
+cancels a pending acquisition when observed, and an already acquired job
+may finish before the new mode takes effect. A dead owner produces
+`EOWNERDEAD`; because there is no protected application data, the next owner
+marks the lock consistent and records a recovery. A live stalled owner can
+still block BLOCKING mode. Fatal lock errors skip the job and are visible in
+telemetry. Missing mapping rejects enabled startup or runtime activation;
+OFF can still be used in a standalone setup without the mapping.
+
+The shared-lock wait is outside the work-only CPU interval and is included
+in release lateness and cycle completion relative to the original release.
+The auto-load policy still evaluates completed-job CPU work-overrun evidence,
+not shared-lock contention or timeouts by themselves. This preserves the
+separation between scheduling and synchronization interference. See the
+[experiment guide](SHARED-MUTEX.md) for mode semantics, diagnosis and an
+on-target comparison with separate CPU affinities.
+
+### 4.3 Measuring the effects
 
 Engine and Multimedia separate application/control, CPU-work and RAM-work
 activity. `demo-cpu.hpp` paces the CPU worker against a monotonic wall-time
@@ -209,7 +271,8 @@ busy-loop iteration counts. It records work execution, off-CPU time while
 work is outstanding, release delay, runqueue timing where available, work
 misses, cycle misses and skipped releases. It aggregates windows without
 counting intentional periodic sleep as work interference. `demo-health.hpp`
-encodes windowed health v2 for Engine and Multimedia; Sensors retains v1.
+encodes health v3 for Engine and Multimedia (v2 CPU windows plus shared-mutex
+metrics); Sensors retains v1. Decoders also accept the earlier v1/v2 formats.
 A forced report may repeat the same window sequence, so duplicated windows
 are not independent observations. Kernel diagnostics (for example scheduler
 statistics and guest steal) can be unavailable.
@@ -243,9 +306,9 @@ from crossing a lost routing session.
 
 | Contract | Implementation / purpose |
 | --- | --- |
-| `ATC1` | Fixed 28-byte network-order command with serial, target, knob, value, status. Existing resource/workload commands retained; 0.9 adds Controller/AutoLoad (target 4, knob 8, 0/1). This pair is not a fifth resource node. |
+| `ATC1` | Fixed 28-byte network-order command with serial, target, knob, value, status. Controller/AutoLoad (target 4, knob 8, 0/1) remains local. SharedMutex (knob 9, 0/1/2) is supported only by Engine and Multimedia. Existing knob IDs are preserved. |
 | `ATR1` | Read-only batch resource query and reply (three knobs and effective parent CPU mask), used for periodic observation. |
-| `ATC5` | Status snapshot (1 Hz), includes prior ATC4 resource/CPU diagnostic fields and the independent automatic-load switch. New decoder accepts ATC3/ATC4 with switch unknown; old clients cannot decode ATC5. |
+| `ATC6` | Status snapshot (1 Hz); extends ATC5 with a shared-mutex knob/status and separate metrics per resource node. New decoder accepts ATC3/ATC4/ATC5 with missing fields unknown. Old clients cannot decode ATC6. |
 | `ATP1` | Bounded List/Load/Save profile packet, name and canonical numeric data. Root helper validates and stores files. |
 
 The authenticated console uses `ATC1` via Controller. Controller validates
@@ -280,7 +343,7 @@ saved as a named profile or as `defaults`. An explicitly saved ON in
 `defaults` is honored at the next boot if tuning is permitted. Legacy v1
 profiles implicitly use OFF.
 
-An enabled policy needs a confirmed current CPU budget, fresh valid v2
+An enabled policy needs a confirmed current CPU budget, fresh valid CPU-window
 windows with completed work, no conflicting CPU SET and no indicated RAM
 fault. Five distinct consecutive measured work-overrun windows can propose
 one halving step, bounded below by 5 ms, with 60-second reduction cooldown.
@@ -332,7 +395,7 @@ the QM resource helper.
    the independent AutoLoad switch and active startup-only fields. A stale,
    unknown or in-flight value prevents save. An automatic reduction already
    applied is captured as the actual Multimedia CPU setting, not a hidden
-   historical baseline. The Root helper stores the canonical v2 file.
+   historical baseline. The Root helper stores the canonical v3 file.
 4. `L` lists valid named profiles and loads a selected file. The client
    validates startup-only compatibility and affinity constraints before
    sending sequential acknowledged SETs. It switches regulation OFF first
@@ -343,8 +406,9 @@ the QM resource helper.
    a partial load. Inspect and repair the actual state before saving.
 5. A file named `defaults` is special: it determines the next complete boot.
    A named profile otherwise has no effect on future boot. Existing v1
-   profiles are read with AutoLoad OFF and retain their explicitly stored
-   workload settings. All new saves and staged profiles use version 2.
+   profiles are read with AutoLoad OFF; v1/v2 profiles both migrate the new
+   shared-mutex knobs to OFF and retain explicitly stored workload settings.
+   All new saves and staged profiles use version 3.
 
 See the [complete profile schema and upgrade procedure](CONFIGURATION.md).
 The RPM preserves administrator-modified defaults; changing the factory
@@ -397,11 +461,12 @@ older standalone Quadlets as a replacement for the AIB composition.
 The Tekton pipeline in `.tekton/` builds and verifies the RPMs and container
 image, prepares and validates the target through Jumpstarter, and publishes
 only accepted artifacts according to [TEKTON.md](TEKTON.md). The read-only
-CI controller probe observes distinct fresh ATC5 snapshots and verifies the
+CI controller probe observes distinct fresh ATC6 snapshots and verifies the
 initial Engine Parking/hold state, actual Engine CPU budget, policy switch
-and resource settings against the staged profile. `scripts/ci/validate-target.sh`
+and resource settings against the staged profile, including both shared-mutex
+modes and successful mappings. `scripts/ci/validate-target.sh`
 also checks package versions, root/QM topology, single router, security
-labels, resource limits and boot-profile consistency. Unit tests alone
+labels, resource limits, shared-mutex inode identity and boot-profile consistency. Unit tests alone
 cannot prove correct socket ownership, SELinux access, qmc/cgroup behavior,
 physical scheduling or on-target integration. The target validation must be
 run with SELinux enforcing and the matched 0.9 build.
@@ -410,7 +475,7 @@ run with SELinux enforcing and the matched 0.9 build.
 
 Use a new boot with the factory profile or inspect the existing persistent
 configuration before changing it. Keep the vehicle mode, video lease and
-CPU/RAM/mutex settings comparable across runs.
+CPU/RAM/local-mutex/shared-mutex settings comparable across runs.
 
 | Check | Expected observation |
 | --- | --- |

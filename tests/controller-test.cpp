@@ -59,14 +59,23 @@ int main() {
     s.nodes[1].parent_mask=3;
     s.nodes[1].cpu.window_valid=1; s.nodes[1].cpu.period_ms=100; s.nodes[1].cpu.deadline_ms=100;
     s.nodes[1].cpu.runqueue_ms=168; s.nodes[1].cpu.work_total=10;
+    s.nodes[1].values[index(Knob::SharedMutex)]=2;
+    s.nodes[1].statuses[index(Knob::SharedMutex)]=Status::Ok;
+    s.nodes[1].shared_mutex.valid=1; s.nodes[1].shared_mutex.available=1;
+    s.nodes[1].shared_mutex.contentions=18;
     auto bytes = encode(s);
     assert(bytes.size() == kSnapshotBytes);
     Snapshot decoded;
     assert(decode_snapshot(bytes.data(), bytes.size(), decoded));
     assert(decoded.sequence == 128 && decoded.tuning_enabled == 1 && decoded.auto_enabled==1);
+    assert(decoded.nodes[1].values[index(Knob::SharedMutex)]==2 && decoded.nodes[1].shared_mutex.contentions==18);
+    auto v5=bytes; v5.resize(kV5SnapshotBytes);v5[3]=0x35;
+    Snapshot previous;assert(decode_snapshot(v5.data(),v5.size(),previous) && previous.nodes[1].values[7]==0xffffffffu && !previous.nodes[1].shared_mutex.valid);
+    auto bad_mutex=bytes;bad_mutex[kV5SnapshotBytes+3]=3;
+    assert(!decode_snapshot(bad_mutex.data(),bad_mutex.size(),previous));
     auto legacy=bytes; legacy.resize(kV4SnapshotBytes); legacy[3]=0x34;
     Snapshot old; assert(decode_snapshot(legacy.data(),legacy.size(),old) && old.auto_enabled==0xffffffffu);
-    auto corrupt=bytes; corrupt.back()=2;
+    auto corrupt=bytes; corrupt[kV5SnapshotBytes-1]=2;
     assert(!decode_snapshot(corrupt.data(),corrupt.size(),old));
     s.last={17,Target::Controller,Knob::AutoLoad,0,Status::Ok}; s.auto_enabled=0;
     auto switched=encode(s);
@@ -102,12 +111,21 @@ int main() {
     assert(controller_ui::adjust(cpu,25,-1,3,100)==20);
     assert(controller_ui::adjust(cpu,98,1,3,100)==100);
     demo_tuning::Runtime bounded_runtime({50,10,0,0},100);
+    Command shared_cmd{12,Target::Engine,Knob::SharedMutex,2,Status::Pending};
+    assert(valid(shared_cmd));raw=encode(shared_cmd);assert(decode(raw.data(),raw.size(),got)&&got.knob==Knob::SharedMutex);
+    shared_cmd.target=Target::Sensors;assert(!valid(shared_cmd));
+    shared_cmd.target=Target::Qm;assert(!valid(shared_cmd));
+    assert(bounded_runtime.apply(Knob::SharedMutex,2,pthread_self())==Status::Unavailable);
+    assert(bounded_runtime.apply(Knob::SharedMutex,2,pthread_self(),false,true)==Status::Ok);
+    assert(bounded_runtime.read().shared_mutex==2);
+    assert(bounded_runtime.apply(Knob::SharedMutex,3,pthread_self(),false,true)==Status::Invalid);
+    assert(bounded_runtime.apply(Knob::SharedMutex,0,pthread_self())==Status::Ok);
     assert(bounded_runtime.apply(Knob::DemoCpu,101,pthread_self())==Status::Invalid);
     assert(bounded_runtime.apply(Knob::DemoCpu,0,pthread_self())==Status::Ok);
     assert(controller_ui::format(Knob::CpuWeight, 0, Target::Qm) == "idle");
     assert(controller_ui::format(Knob::CpuWeight, 0xfffffffeu, Target::Engine) == "default (100)");
     assert(controller_ui::with_status(Knob::DemoCpu, 0xffffffffu, Target::Engine, Status::Timeout) == "-- (TIMEOUT)");
-    bytes[bytes.size()-5] = 9; // arbitrary auto_last_to is still valid
+    bytes[kV5SnapshotBytes-5] = 9; // arbitrary auto_last_to is still valid
     assert(decode_snapshot(bytes.data(), bytes.size(), decoded));
     bytes[0] = 3;
     assert(!decode_snapshot(bytes.data(), bytes.size(), decoded));
@@ -153,7 +171,7 @@ int main() {
     assert(!controller_systemd::cpu_mask("1-0", mask));
     assert(!controller_systemd::cpu_mask("0;rm -rf /", mask));
     auto &rows = controller_ui::rows();
-    assert(rows.size() == 24);
+    assert(rows.size() == 26);
     for (auto row : rows) {
         std::uint32_t val = row.target == Target::Qm && row.knob == Knob::MemoryMax
                 ? 40 : 0;

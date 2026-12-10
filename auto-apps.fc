@@ -1,1 +1,2 @@
 /run/auto-apps-config(/.*)?    system_u:object_r:auto_apps_config_t:s0
+/run/auto-apps-shared(/.*)?    system_u:object_r:auto_apps_mutex_t:s0

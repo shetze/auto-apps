@@ -1,12 +1,14 @@
 #pragma once
 
+#include "demo-mutex-metrics.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
 // Demo-only SOME/IP health field shared by Multimedia, Engine and multimedia-client.
 // v2 extends the 48-byte v1 prefix with windowed CPU telemetry.
-// Decode v1 for sensors / older peers; encode v1 when no window is available.
+// v3 extends v2 with independent shared-mutex diagnostics.
+// Decode v1/v2 for sensors and older peers; encode v1 when no window is available.
 // Unknown means the corresponding demo has not reported any measurement.
 namespace demo_health {
 
@@ -19,8 +21,10 @@ enum class Level : std::uint8_t {
 
 constexpr std::uint8_t kVersion = 1; // legacy prefix
 constexpr std::uint8_t kWindowVersion = 2;
+constexpr std::uint8_t kMutexVersion=3;
 constexpr std::size_t kPayloadSize = 48;
 constexpr std::size_t kWindowPayloadSize = 48 + 17 * 4;
+constexpr std::size_t kMutexPayloadSize=kWindowPayloadSize+demo_mutex::kWords*4;
 constexpr std::uint32_t kUnknown = 0xffffffffu;
 constexpr std::uint8_t kCpuMetricsValid = 0x01;
 constexpr std::uint8_t kRamMetricsValid = 0x02;
@@ -49,6 +53,7 @@ struct Message {
     std::uint32_t runqueue_ms = kUnknown, max_runqueue_ms = kUnknown;
     std::uint32_t phase_late_ms = kUnknown, guest_steal_centi_percent = kUnknown;
     std::uint32_t max_release_late_ms = kUnknown;
+    demo_mutex::Metrics shared_mutex;
 };
 
 inline void write_u32(std::vector<std::uint8_t> &bytes, std::uint32_t value) {
@@ -77,8 +82,9 @@ inline std::uint64_t read_u64(const std::uint8_t *bytes) {
 
 inline std::vector<std::uint8_t> encode(const Message &message) {
     std::vector<std::uint8_t> bytes;
-    bytes.reserve(message.window_valid ? kWindowPayloadSize : kPayloadSize);
-    bytes.push_back(message.window_valid ? kWindowVersion : kVersion);
+    const bool mutex=message.window_valid && message.shared_mutex.valid;
+    bytes.reserve(mutex?kMutexPayloadSize:message.window_valid?kWindowPayloadSize:kPayloadSize);
+    bytes.push_back(mutex?kMutexVersion:message.window_valid?kWindowVersion:kVersion);
     bytes.push_back(static_cast<std::uint8_t>(message.cpu));
     bytes.push_back(static_cast<std::uint8_t>(message.ram));
     bytes.push_back(static_cast<std::uint8_t>(
@@ -102,12 +108,17 @@ inline std::vector<std::uint8_t> encode(const Message &message) {
             message.runqueue_ms,message.max_runqueue_ms,message.phase_late_ms,
             message.guest_steal_centi_percent,message.max_release_late_ms}) write_u32(bytes,v);
     }
+    if(mutex) {const auto &m=message.shared_mutex;
+        for(auto v:{m.valid,m.available,m.activity,m.wait_ms,m.max_wait_ms,m.hold_ms,m.max_hold_ms,
+                    m.contentions,m.timeouts,m.recoveries,m.errors}) write_u32(bytes,v);
+    }
     return bytes;
 }
 
 inline bool decode(const std::uint8_t *bytes, std::size_t length, Message &message) {
     if (!bytes || length < kPayloadSize) return false;
-    const bool window = bytes[0] == kWindowVersion && length == kWindowPayloadSize;
+    const bool mutex=bytes[0]==kMutexVersion && length==kMutexPayloadSize;
+    const bool window = mutex || (bytes[0] == kWindowVersion && length == kWindowPayloadSize);
     if ((!window && (bytes[0] != kVersion || length != kPayloadSize)) ||
         bytes[1] > static_cast<std::uint8_t>(Level::Failed) ||
         bytes[2] > static_cast<std::uint8_t>(Level::Failed) ||
@@ -142,6 +153,12 @@ inline bool decode(const std::uint8_t *bytes, std::size_t length, Message &messa
             decoded.cycle_deadline_ms > decoded.cpu_period_ms ||
             decoded.work_misses > decoded.cpu_samples || decoded.cycle_misses > decoded.cpu_samples)
             return false;
+    }
+    if(mutex) {
+        auto &m=decoded.shared_mutex; unsigned offset=kWindowPayloadSize;
+        for(auto *v:{&m.valid,&m.available,&m.activity,&m.wait_ms,&m.max_wait_ms,&m.hold_ms,&m.max_hold_ms,
+                     &m.contentions,&m.timeouts,&m.recoveries,&m.errors}) {*v=read_u32(bytes+offset);offset+=4;}
+        if(m.valid!=1 || m.available>1 || m.activity>2) return false;
     }
     message = decoded;
     return true;

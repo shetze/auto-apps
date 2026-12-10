@@ -91,7 +91,7 @@ public:
                         vsomeip_identity::denied("SENSORS", message->get_client(), CONTROLLER_SERVICE_ID);
                         cmd.status = controller::Status::Denied;
                     } else if (cmd.status == controller::Status::Unknown) {
-                        cmd.value = tuning_.value(cmd.knob);
+                        cmd.value = cmd.knob==controller::Knob::SharedMutex?0xffffffffu:tuning_.value(cmd.knob);
                         cmd.status = cmd.value == 0xffffffffu
                             ? controller::Status::Unsupported : controller::Status::Ok;
                     } else if (cmd.status == controller::Status::Pending) {
