@@ -37,6 +37,7 @@ cmake --build "$work/build" --parallel "${CI_BUILD_JOBS:-2}"
 ctest --test-dir "$work/build" --output-on-failure --no-tests=error
 # The probe is CI-only; it is not added to the production RPM or public image.
 g++ -std=c++17 -O2 -I. tests/ci/controller-probe.cpp -o "$artifacts/app-context/controller-probe" -lvsomeip3 -pthread
+g++ -std=c++17 -O2 -I. tests/ci/video-probe.cpp -o "$artifacts/app-context/video-probe" -lvsomeip3 -pthread
 make -f Makefile.rpm -B rpm
 python3 "$repo/scripts/ci/collect-rpms.py" "$PWD" "$artifacts" "$revision"
 cp "$repo/scripts/ci/Containerfile" "$artifacts/app-context/Containerfile"

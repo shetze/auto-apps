@@ -1,4 +1,5 @@
 #include "mm-video.hpp"
+#include "mm-video-protocol.hpp"
 
 #include <caca.h>
 
@@ -229,7 +230,8 @@ bool add_file(const std::string &path,
         const int height = caca_get_canvas_height(canvas.get());
         const auto cells = static_cast<std::uint64_t>(std::max(0, width)) *
                            static_cast<std::uint64_t>(std::max(0, height));
-        if (width <= 0 || height <= 0 || cells > kMaxFrameCells ||
+        if (width <= 0 || height <= 0 || width > mm_stream::kMaxDimension || height > mm_stream::kMaxDimension ||
+            cells > kMaxFrameCells ||
             cells > kMaxTotalCells - total_cells) {
             error = "Invalid or oversized libcaca frame in: " + path;
             return false;
@@ -313,6 +315,7 @@ Player::Player(std::string directory) : directory_(std::move(directory)) {}
 void Player::browse() {
     animation_.reset();
     position_ = 0;
+    sequence_ = 0;
     paused_ = false;
     const std::string previous = entries_.empty() ? "" : entries_[selection_].path;
     entries_ = discover(directory_, message_);
@@ -350,12 +353,23 @@ void Player::select(Time now) {
     animation_ = std::move(animation);
     paused_ = false;
     position_ = 0;
+    sequence_ = 0;
     next_frame_ = now + std::chrono::nanoseconds(1000000000LL / animation_->fps());
+}
+
+bool Player::select_name(const std::string &name, Time now) {
+    browse();
+    for (std::size_t i=0;i<entries_.size();++i) {
+        if (entries_[i].name==name) { selection_=i; select(now); return playing(); }
+    }
+    message_="Animation not found";
+    return false;
 }
 
 void Player::stop() {
     animation_.reset();
     position_ = 0;
+    sequence_ = 0;
     paused_ = false;
     message_.clear();
 }
@@ -380,10 +394,10 @@ bool Player::advance(Time now) {
     const auto period = std::chrono::nanoseconds(1000000000LL / animation_->fps());
     const auto elapsed = now - next_frame_;
     const auto steps = static_cast<std::uint64_t>(elapsed / period) + 1;
-    const std::size_t previous = position_;
     position_ = (position_ + (steps % animation_->size())) % animation_->size();
     next_frame_ += period * steps;
-    return position_ != previous;
+    sequence_ += static_cast<std::uint32_t>(steps);
+    return true; // also publish still frames as a liveness heartbeat
 }
 
 int Player::wait_ms(Time now) const {

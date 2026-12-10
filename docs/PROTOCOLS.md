@@ -3,7 +3,7 @@
 This document specifies the current application payloads of the demo, not
 SOME/IP itself. The authoritative implementations are `services.hpp`,
 `controller-protocol.hpp`, `demo-health.hpp`, `demo-profiles.hpp`,
-`sensors-protocol.hpp`, and `demo-modes.hpp` in the repository root.
+`sensors-protocol.hpp`, `mm-video-protocol.hpp`, and `demo-modes.hpp` in the repository root.
 For deployment, trust boundaries and execution sequences see
 [ARCHITECTURE.md](ARCHITECTURE.md) and [CONTROLLER.md](CONTROLLER.md).
 
@@ -52,7 +52,8 @@ are `0x1002`, `0x1004` and `0x1005`, respectively (see `services.hpp` and
 | | `0x0003` | Get volume | scalar reply (0–100) |
 | | `0x0004` | Change volume | signed 32-bit delta; scalar resulting volume |
 | | `0x0005` | Switch station | scalar reply (0) |
-| | `0x0006` | Set actual moving-image presentation | scalar request (0/1), echoed; presentation lease |
+| | `0x0006` | Set actual rear-camera presentation | scalar request (0/1), echoed; camera presentation lease |
+| | `0x0007` | Video catalog / playback control | VCT1 request; VLS1 or VST1 reply |
 | `0x1001` Engine | `0x0001` | Get reverse state | scalar reply (0/1) |
 | | `0x0002` | Set parking hold | scalar request (0/1), reply actual hold request (0/1) |
 | `0x1000`, `0x1001`, `0x1003` | `0x0008` | Workload GET/SET | ATC1; Controller is the permitted sender |
@@ -76,6 +77,7 @@ short payload; they are not the strict structured decoders described below.
 | | `0x8003` | `0x4001` | Song title (raw string bytes) |
 | | `0x8004` | `0x4001` | Artist (raw string bytes) |
 | | `0x8005` | `0x4004` | ATH1 health |
+| | `0x8006` | `0x400a` | VFR1 video frame (reliable EVENT, not a FIELD) |
 | `0x1001` Engine | `0x8001` | `0x4002` | Scalar reverse state (0/1), used by Sensors |
 | | `0x8002` | `0x4003` | ATH1 health |
 | | `0x8003` | `0x4008` | Scalar engine mode (authoritative) |
@@ -121,6 +123,10 @@ never accept arbitrary shell text, paths or systemd unit names. See
 | ATR1 | `41545231` | 12 / 40 | Resource query / reply |
 | ATP1 | `41545031` | 24 + name + data | Profile request / reply |
 | ATH1 | `41544831` | 164 | Health telemetry for every workload service |
+| VCT1 | `56435431` | 19 + name | Video catalog/control request |
+| VLS1 | `564c5331` | 19 + entries | Video catalog reply |
+| VST1 | `56535431` | 17 | Playback status reply |
+| VFR1 | `56465231` | 29 + 6 × width × height | Video frame |
 | CAM1 | `43414d31` | 16 + 2 × width × height | Camera frame |
 | CST1 | `43535431` | 13 | Camera state |
 | ULT1 | `554c5431` | 21 | Ultrasonic readings |
@@ -402,3 +408,89 @@ and SVG files. Do not preserve old field offsets merely for compatibility
 or add legacy decoder branches. Do preserve value validation and meaningful
 unavailable states. Persistent schema migrations are intentionally outside
 this wire-format policy.
+
+## Video catalog, playback control and frame stream
+
+The server is `0x1000`, instance 1. Only the Multimedia UI identity `0x1002`
+can invoke method `0x0007`. Method `0x0006` is now exclusively the separate
+rear-camera presentation lease. VCT1, VLS1, VST1 and VFR1 identify types, not
+layout versions. Video events (`0x8006`, group `0x400a`) are reliable ET_EVENT
+messages, not cached fields. All multibyte values use network byte order.
+
+### VCT1 request (19 + name bytes)
+
+| Offset | Type | Field |
+| ---: | --- | --- |
+| 0 | 4 bytes | `VCT1` |
+| 4 | u64 | Nonzero session token (monotonically increasing steady-clock value on this host) |
+| 12 | u32 | Request serial, incremented for each control request |
+| 16 | u8 | List=0, Start=1, Run=2, Pause=3, Stop=4 |
+| 17 | u16 | Name length (0 except Start: 1–255) |
+| 19 | bytes | Selected catalog basename, not NUL terminated |
+
+Names may not be `.` or `..`, contain control bytes, `/` or `\`. The service
+resolves a Start by exact name against a fresh server-side library scan;
+client paths are never used. List returns VLS1, other actions return VST1.
+Start opens a new session; repeated Start with its same token cannot restart a
+stopped or expired session. Run resumes or renews an active session; Pause
+freezes its logical media clock and renews the lease; Stop ends the session.
+Duplicate/older serials cannot overwrite newer accepted control state. A newer
+session supersedes the old one; leases expire after three seconds. UI renewals
+are nominally 1 Hz. The service supports a single stream, not multi-client
+playback. The session token correlates messages; it is not authentication.
+
+### VLS1 catalog reply (19 + entries bytes)
+
+| Offset | Type | Field |
+| ---: | --- | --- |
+| 0 | 4 bytes | `VLS1` |
+| 4 | u64 | Request session |
+| 12 | u32 | Request serial |
+| 16 | u8 | Result (0 failure, 1 success) |
+| 17 | u16 | Entry count, at most 512, zero on failure |
+| 19 | variable | Repeated entry: u8 directory flag (0/1), u16 name length, name bytes |
+
+Catalog payloads are bounded to 128 KiB and contain no filesystem paths.
+
+### VST1 control reply (17 bytes)
+
+| Offset | Type | Field |
+| ---: | --- | --- |
+| 0 | 4 bytes | `VST1` |
+| 4 | u64 | Request session |
+| 12 | u32 | Request serial |
+| 16 | u8 | Idle=0, Loading=1, Playing=2, Paused=3, Error=4 |
+
+Start returns Loading while the worker is preparing media. Subsequent control
+replies expose load failure or the current playback state. Idle also indicates
+an expired, superseded or unknown session. Detailed decode errors are logged
+by the service. Run/Pause do not reopen an expired stream.
+
+### VFR1 frame event (29 + 6 × width × height bytes)
+
+| Offset | Type | Field |
+| ---: | --- | --- |
+| 0 | 4 bytes | `VFR1` |
+| 4 | u64 | Playback session |
+| 12 | u32 | Media clock sequence (starts at 0, advances across dropped frames and loops) |
+| 16 | u16 | Frame width |
+| 18 | u16 | Frame height |
+| 20 | u16 | Maximum width of selected animation |
+| 22 | u16 | Maximum height of selected animation |
+| 24 | u8 | Nominal frames per second (1–60) |
+| 25 | u32 | Accepted control serial when this frame was produced |
+| 29 | repeated 6 bytes | u32 Unicode code point, u8 foreground colour, u8 background colour |
+
+Dimensions are nonzero and bounded to 4096; each frame has at most 131072
+cells. Current dimensions cannot exceed animation maxima. Glyph 0 marks a
+fullwidth continuation; other glyphs are Unicode scalars excluding C0/C1
+control characters. ANSI colour IDs 0–15 are in libcaca/DOS order, 16 denotes
+default and 17 transparent (rendered as default). No terminal escape sequences
+or libcaca private canvas structures are sent. A 100×30 frame uses 18,029
+payload bytes (about 180 kB/s at 10 FPS, excluding transport overhead).
+Decoders enforce exact lengths, enum/colour/glyph bounds and geometry before
+allocating a frame. The UI filters sessions, duplicate/out-of-order sequences
+and control serials preceding its last local transition. It keeps only the
+latest frame and shows stale-stream state rather than treating an old image
+as live. A producer stall skips elapsed media-clock steps rather than queuing
+old frames. See [ANIMATIONS.md](ANIMATIONS.md) for timing and pause behavior.

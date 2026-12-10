@@ -233,19 +233,21 @@ heartbeat also retires the volume boost after four seconds. Manual volume
 changes during Reverse become the new base volume.
 
 `multimedia.cpu_ms` sets the full CPU-time budget per work cycle. Radio-only
-playback uses half of this budget, while *actually visible* moving video or
-live rear camera frames use the full budget. The client announces video
-presentation using SOME/IP method `0x0006` (`RADIO_SET_VIDEO_ACTIVE_METHOD_ID`)
-every second. The service drops the video load after three seconds without
-a fresh presentation update. Browsing the video library, a Fast warning and
-unavailable camera frames do not count as video playback. If neither radio
-nor moving video is playing, no synthetic CPU workload is generated.
+playback uses half of this budget; an active, unpaused server video session or
+fresh rear-camera presentation uses the full budget. Only the camera uses the
+scalar lease `0x0006` (`RADIO_SET_CAMERA_ACTIVE_METHOD_ID`) renewed every second.
+Server video uses its own playback lease (method `0x0007`). Each lease expires
+after three seconds without renewal. Browsing the library, a Fast warning and
+unavailable camera frames do not count as active playback. If neither radio nor
+moving media is active, no synthetic CPU workload is generated. A video session
+still works when the synthetic budget is zero.
 `multimedia.period_ms` and `multimedia.deadline_ms` configure the independent
 period and deadline in the same way as Engine. The supplied profile baseline is 25 ms
 per 100 ms period (12.5%/25% demand), with the local synthetic mutex FREE.
 The optional common lock is OFF by default in both applications; see the
 [shared-mutex experiment](SHARED-MUTEX.md) for cross-partition blocking.
-Multimedia CPU work runs separately from playback/metadata/RAM operations.
+The same Multimedia CPU worker performs synthetic work and video frame production;
+radio metadata and synthetic RAM operations retain their separate main thread.
 
 ### sensors-service
 
@@ -265,14 +267,15 @@ wire format, configuration and safety limitations.
 
 This is a command line program that displays the current state of the
 multimedia service, as well as allowing you to control radio playback. The keyboard controls
-are displayed on the screen. `V` opens a full-screen local ASCII/ANSI video
+are displayed on the screen. `V` opens a full-screen remote ASCII/ANSI video
 library with a minimum terminal size of 100x31 characters (including the status line). Select animations
 with the arrow keys and Enter. Playback loops until `X` returns to the video
 selection; `V` returns directly to radio, and `Q` quits. `ESC` returns to the
 selection while playing and to radio from the selection. With Reverse active, the camera preempts the monitor or video library,
 but not the basic radio view. In **Fast**, an open video library or an active
 animation is replaced by a **static safety notice** (no moving images); the
-animation pauses and resumes at its previous frame when a non-Fast mode returns.
+server-side playback clock pauses and resumes when a non-Fast mode returns.
+The producer also suppresses frames while its last known Engine mode is Fast.
 `X`, `V` or Escape can close the blocked video view. If no video view is open,
 the normal radio display remains visible and the automatic volume boost is
 applied by multimedia-service. The client keeps Fast video blocked if the
@@ -280,7 +283,8 @@ last known Fast field becomes stale rather than assuming driving speed is low.
 
 `S` requests a stop while moving or departs from PARK. The shared status line
 is always present, including at the top of video, rear camera and Fast warning.
-It shows `S:DEPART`, `S:STOP`, `S:STOP REQ`, `S:WAIT` or `S:--`. State changes
+It shows `S:DEPART`, `S:CONTINUE` (no stop request; `S:---` on narrow terminals),
+`S:STOP REQ`, `S:WAIT` or `S:--`. State changes
 are acknowledged by the Engine field, not displayed optimistically. Only one
 request may be outstanding (three-second timeout). The hidden `C` shortcut
 opens the PIN dialog; after authentication the status indicator is visible
@@ -319,13 +323,16 @@ There is also a makefile that allows building rpms and srpms:
 
 ## ASCII/ANSI videos
 
-libcaca decodes multi-frame `.caca`, modern ANSI/UTF-8 `.ansi` / `.ans`
+The multimedia-service uses libcaca to decode multi-frame `.caca`, modern ANSI/UTF-8 `.ansi` / `.ans`
 (form-feed + newline frame separators), single-frame text, and directories of
-sorted ANSI frames. The multimedia-client renders the decoded frames into its own
+sorted ANSI frames. The service owns the file library, reads and decodes the selected animation,
+and publishes the character/colour cells as `VFR1` SOME/IP events. The
+multimedia-client renders received frames into its own
 full-screen ncursesw window, without starting another terminal application.
 The input size is **not** fixed at 100x30: the terminal must provide at least
 100x31 characters **and** fit the selected animation's native dimensions
-plus one status row. Smaller videos are centred. Files are loaded on selection;
+plus one status row. Smaller videos are centred. Files are loaded on selection
+by the service, not by the client;
 input size and frame count are bounded.
 
 The default library is `${CMAKE_INSTALL_DATADIR}/auto-apps/animations`
@@ -333,7 +340,7 @@ The default library is `${CMAKE_INSTALL_DATADIR}/auto-apps/animations`
 `city-traffic.ansi` is a complete 10-second demo, 100x30, 10 FPS.
 
 Install additional artwork in the configured installation data directory.
-The packaged library and client log locations are fixed; the client log is
+The library is read from the Multimedia service container. The client log is
 `/tmp/multimedia-client-vsomeip.log`.
 
 A frame directory can contain `0000.ansi`, `0001.ansi`, etc. Playback defaults
@@ -341,10 +348,14 @@ to 10 FPS, but a plain text `.fps` sidecar containing an integer between 1 and
 60 overrides this. For a file, use `my-video.caca.fps`; for a directory, use
 `animation.fps`. See [ANIMATIONS.md](ANIMATIONS.md) for details.
 
-In video mode, the multimedia service's SOME/IP connection and radio telemetry continue running.
-Video playback itself does not issue volume, station or engine commands. It
-sends a leased presentation-state signal used to scale the service's synthetic
-CPU workload; it is not a real audio/video decoder on multimedia-service. Export Durdraw `.dur` files to ANSI; the native `.dur` format is not supported.
+In video mode, SOME/IP radio telemetry continues running. Playback control
+and frame delivery use separate method/event IDs; no volume, station or Engine
+commands are sent. The client has no video-file or libcaca dependency and
+keeps only the latest accepted frame. A stall is indicated explicitly once
+frames become stale. CPU starvation, local/shared mutex blocking and skipped
+CPU cycles can directly delay the server's video work. See
+[ANIMATIONS.md](ANIMATIONS.md) and [PROTOCOLS.md](PROTOCOLS.md).
+Export Durdraw `.dur` files to ANSI; native `.dur` is not supported.
 
 ## Simulated rear camera and parking sensors
 
@@ -389,7 +400,7 @@ an IP/UDP service by this configuration. A 100x30 camera event contains
 approximately 6 KiB of data. The ultrasound event is 5 Hz, and camera frames
 are sent only while the engine reports Reverse. Frames use bounded 2-byte cells
 (printable ASCII + 4-bit foreground and background ANSI color indexes). The
-client converts them to a libcaca canvas and renders them with ncursesw. Each
+client renders the received cells directly with ncursesw. Each
 sensor value is simulated and must not be used for real driver assistance or
 safety functions.
 

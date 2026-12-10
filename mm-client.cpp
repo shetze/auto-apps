@@ -1,7 +1,6 @@
 #define _XOPEN_SOURCE_EXTENDED 1
 
 #include <ncursesw/curses.h>
-#include <caca.h>
 
 #include <algorithm>
 #include <atomic>
@@ -28,7 +27,7 @@
 #include <vsomeip/vsomeip.hpp>
 
 #include "mm-client-state.hpp"
-#include "mm-video.hpp"
+#include "mm-video-client.hpp"
 #include "sensors-client-state.hpp"
 #include "services.hpp"
 #include "vsomeip-identity.hpp"
@@ -60,6 +59,7 @@ constexpr int kMonitorMinCols = 70;
 std::shared_ptr<vsomeip::application> app;
 std::mutex state_mutex;
 ClientState state;
+mm_stream::Inbox video_inbox;
 std::mutex sensors_mutex;
 sensors::ClientView sensor_view;
 std::mutex controller_mutex;
@@ -280,7 +280,35 @@ void request_controller_events() {
     app->request_service(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID);
 }
 
+void send_video_command(const mm_stream::Command &command) {
+    auto request=vsomeip::runtime::get()->create_request();
+    request->set_service(RADIO_SERVICE_ID); request->set_instance(RADIO_INSTANCE_ID);
+    request->set_method(RADIO_VIDEO_CONTROL_METHOD_ID);
+    auto bytes=vsomeip::runtime::get()->create_payload();
+    bytes->set_data(mm_stream::encode(command)); request->set_payload(bytes); app->send(request);
+}
+void on_video_reply(const std::shared_ptr<vsomeip::message> &message) {
+    const auto p=message->get_payload(); if (!p) return;
+    mm_stream::Catalog catalog; mm_stream::Status status;
+    if (mm_stream::decode(p->get_data(),p->get_length(),catalog)) video_inbox.receive(std::move(catalog));
+    else if (mm_stream::decode(p->get_data(),p->get_length(),status)) video_inbox.receive(status);
+}
+void on_video_frame(const std::shared_ptr<vsomeip::message> &message) {
+    const auto p=message->get_payload(); if (!p) return;
+    mm_stream::Frame frame;
+    if (mm_stream::decode(p->get_data(),p->get_length(),frame))
+        video_inbox.receive(std::move(frame),mm_stream::Clock::now());
+}
+
 void request_radio_events() {
+    app->register_message_handler(RADIO_SERVICE_ID,RADIO_INSTANCE_ID,
+                                  RADIO_VIDEO_CONTROL_METHOD_ID,on_video_reply);
+    app->register_message_handler(RADIO_SERVICE_ID,RADIO_INSTANCE_ID,
+                                  RADIO_VIDEO_FRAME_EVENT_ID,on_video_frame);
+    app->request_event(RADIO_SERVICE_ID,RADIO_INSTANCE_ID,RADIO_VIDEO_FRAME_EVENT_ID,
+        std::set<vsomeip::eventgroup_t>{RADIO_VIDEO_EVENTGROUP_ID},
+        vsomeip::event_type_e::ET_EVENT,vsomeip::reliability_type_e::RT_RELIABLE);
+    app->subscribe(RADIO_SERVICE_ID,RADIO_INSTANCE_ID,RADIO_VIDEO_EVENTGROUP_ID);
     app->register_message_handler(RADIO_SERVICE_ID, RADIO_INSTANCE_ID,
                                   RADIO_VOLUME_EVENT_ID, on_volume_message);
     app->register_message_handler(RADIO_SERVICE_ID, RADIO_INSTANCE_ID,
@@ -549,12 +577,12 @@ public:
         return true;
     }
 
-    void render_video(const mm_video::Player &player, const ClientState &s, bool pending) {
+    void render_video(const mm_stream::Player &player, const ClientState &s, bool pending) {
         int rows = 0, cols = 0;
         if (!begin_fullscreen(rows, cols))
             return;
-        if (cols < mm_video::kMinimumColumns ||
-            rows < mm_video::kMinimumRows + 1) {
+        if (cols < mm_stream::kMinimumColumns ||
+            rows < mm_stream::kMinimumRows + 1) {
             video_line(1, "VIDEO  (X/V to return)", PairHeading, true);
             video_line(2, "Resize terminal to at least 100x31 characters", PairWarning);
         } else if (player.playing()) {
@@ -616,28 +644,15 @@ public:
                        std::to_string(frame->width) + "x" +
                        std::to_string(frame->height + 2), PairWarning);
         } else {
-            // Reconstruct a libcaca canvas from safe, bounded on-wire cells.
-            // This is also the renderer used for locally loaded animations.
-            std::shared_ptr<caca_canvas_t> canvas(caca_create_canvas(frame->width, frame->height),
-                                                   &caca_free_canvas);
-            if (!canvas) {
-                video_line(3, "Camera render allocation failed", PairError);
-            } else {
-                std::uint8_t last_color = 0xff;
-                for (int y = 0; y < frame->height; ++y) {
-                    for (int x = 0; x < frame->width; ++x) {
-                        const auto &cell = frame->at(x, y);
-                        if (cell.colors != last_color) {
-                            caca_set_color_ansi(canvas.get(), cell.colors & 15,
-                                                (cell.colors >> 4) & 15);
-                            last_color = cell.colors;
-                        }
-                        caca_put_char(canvas.get(), x, y,
-                                      static_cast<unsigned char>(cell.glyph));
-                    }
-                }
-                draw_canvas(canvas.get(), frame->width, frame->height,
-                            (cols - frame->width) / 2, 1 + (rows - 2 - frame->height) / 2, cols);
+            const int offset_x=(cols-frame->width)/2;
+            const int offset_y=1+(rows-2-frame->height)/2;
+            for (int y=0;y<frame->height;++y) for (int x=0;x<frame->width;++x) {
+                const auto &cell=frame->at(x,y);
+                wattrset(video_window_,video_attribute(cell.colors&15,(cell.colors>>4)&15));
+                mvwaddch(video_window_,offset_y+y,offset_x+x,static_cast<unsigned char>(cell.glyph));
+            }
+            wattrset(video_window_,A_NORMAL);
+            {
                 const auto *ranges = view.fresh_ultrasonic(now);
                 if (ranges && ranges->valid_mask) {
                     int minimum = 65536;
@@ -691,9 +706,9 @@ private:
         wattrset(video_window_, A_NORMAL);
     }
 
-    void draw_video_library(const mm_video::Player &player, int rows, int cols) const {
+    void draw_video_library(const mm_stream::Player &player, int rows, int cols) const {
         video_line(1, "VIDEO LIBRARY", PairHeading, true);
-        video_line(2, player.directory(), PairMuted);
+        video_line(2, "Multimedia service / remote library", PairMuted);
         video_line(4, "Select an animation (X stops playback):", PairNormal);
         const auto &entries = player.entries();
         const int slots = std::max(0, rows - 9);
@@ -735,11 +750,9 @@ private:
         return mapped;
     }
 
-    int video_attribute(std::uint32_t caca_attr) {
+    int video_attribute(unsigned fg, unsigned bg) {
         if (!colors_)
             return 0;
-        const unsigned fg = caca_attr_to_ansi_fg(caca_attr);
-        const unsigned bg = caca_attr_to_ansi_bg(caca_attr);
         const int foreground = video_color(fg, true);
         const int background = video_color(bg, false);
         const auto key = std::make_pair(foreground, background);
@@ -759,53 +772,38 @@ private:
         return COLOR_PAIR(pair) | (fg >= 8 && fg < 16 && COLORS < 16 ? A_BOLD : 0);
     }
 
-    void draw_video_frame(const mm_video::Player &player, int rows, int cols) {
-        const auto *animation = player.animation();
-        const int need_cols = std::max(mm_video::kMinimumColumns, animation->width());
-        const int need_rows = 1 + std::max(mm_video::kMinimumRows, animation->height());
-        if (cols < need_cols || rows < need_rows) {
-            video_line(1, "VIDEO: " + player.entries()[player.selection()].name,
-                       PairHeading, true);
-            video_line(3, "This animation requires a terminal of at least " +
-                       std::to_string(need_cols) + "x" + std::to_string(need_rows),
-                       PairWarning);
-            video_line(5, "Resize the terminal, or press X to select another video.");
+    void draw_video_frame(const mm_stream::Player &player, int rows, int cols) {
+        const auto *frame=player.frame();
+        if (!frame) {
+            video_line(1,"VIDEO: "+player.selected_name(),PairHeading,true);
+            video_line(3,player.message(),PairWarning,true);
+            video_line(5,"X: return to video library",PairMuted);
             return;
         }
-        const auto &frame = player.current_frame();
-        caca_set_frame(frame.canvas.get(), frame.index);
-        const int offset_x = (cols - animation->width()) / 2;
-        const int offset_y = 1 + (rows - 1 - animation->height()) / 2;
-        draw_canvas(frame.canvas.get(), frame.width, frame.height,
-                    offset_x, offset_y, cols);
-
-    }
-
-    void draw_canvas(caca_canvas_t *canvas, int canvas_width, int canvas_height,
-                     int offset_x, int offset_y, int cols) {
-        int last_attr = -1;
-        for (int y = 0; y < canvas_height; ++y) {
-            for (int x = 0; x < canvas_width; ++x) {
-                const std::uint32_t cp = caca_get_char(canvas, x, y);
-                // libcaca marks the second cell of a wide character with
-                // an internal sentinel. ncursesw draws it automatically.
-                if (cp == CACA_MAGIC_FULLWIDTH || cp < 32 || cp > 0x10ffff)
-                    continue;
-                const wchar_t wc = static_cast<wchar_t>(cp);
-                const int width = wcwidth(wc);
-                if (width <= 0 || x + width > canvas_width ||
-                    offset_x + x + width > cols)
-                    continue;
-                const int attr = video_attribute(caca_get_attr(canvas, x, y));
-                if (attr != last_attr) {
-                    wattrset(video_window_, attr);
-                    last_attr = attr;
-                }
-                const wchar_t text[2] = {wc, 0};
-                mvwaddnwstr(video_window_, offset_y + y, offset_x + x, text, 1);
-            }
+        const int need_cols=std::max(mm_stream::kMinimumColumns,int(frame->max_width));
+        const int need_rows=1+std::max(mm_stream::kMinimumRows,int(frame->max_height));
+        if (cols<need_cols || rows<need_rows) {
+            video_line(1,"VIDEO: "+player.selected_name(),PairHeading,true);
+            video_line(3,"This animation requires a terminal of at least "+
+                       std::to_string(need_cols)+"x"+std::to_string(need_rows),PairWarning);
+            video_line(5,"Resize the terminal, or press X to select another video.");
+            return;
         }
-        wattrset(video_window_, A_NORMAL);
+        const int offset_x=(cols-frame->max_width)/2;
+        const int offset_y=1+(rows-1-frame->max_height)/2;
+        int last_attr=-1;
+        for (int y=0;y<frame->height;++y) for (int x=0;x<frame->width;++x) {
+            const auto &cell=frame->cells[std::size_t(y)*frame->width+x];
+            if (!cell.glyph) continue; // fullwidth continuation
+            const wchar_t wc=static_cast<wchar_t>(cell.glyph);
+            const int width=wcwidth(wc);
+            if (width<=0 || x+width>frame->width || offset_x+x+width>cols) continue;
+            const int attr=video_attribute(cell.fg,cell.bg);
+            if (attr!=last_attr) {wattrset(video_window_,attr);last_attr=attr;}
+            const wchar_t text[2]={wc,0};
+            mvwaddnwstr(video_window_,offset_y+y,offset_x+x,text,1);
+        }
+        wattrset(video_window_,A_NORMAL);
     }
 
     void redirect_console_logs() {
@@ -921,7 +919,7 @@ private:
                   s.direction == Direction::Halt ? PairWarning : PairGood, true);
         }
         sep();
-        token(parking_label(s, pending), pending || s.parking_hold_enabled ? PairWarning : PairMuted, true);
+        token(s.parking_label(pending,narrow), pending || s.parking_hold_enabled ? PairWarning : PairMuted, true);
         using Indicator=controller_auth::Indicator;
         if (controller_indicator_ != Indicator::Hidden) {
             sep(); token(controller_indicator_ == Indicator::Unsaved ? "C*" : "C",
@@ -1054,15 +1052,6 @@ private:
         return out.str();
     }
 
-    static std::string parking_label(const ClientState &s, bool pending) {
-        if (pending)
-            return "S:WAIT";
-        if (s.engine.availability != Availability::Available || !s.parking_hold_seen)
-            return "S:--";
-        return s.direction == Direction::Parking ? "S:DEPART" :
-               s.parking_hold_enabled ? "S:STOP REQ" : "S:STOP";
-    }
-
     void draw_monitor(const ClientState &s, const sensors::ClientView &view,
                       bool pending, int rows, int cols) const {
         if (rows < kMonitorMinRows || cols < kMonitorMinCols) {
@@ -1070,7 +1059,7 @@ private:
             return;
         }
         draw_text(7, 1, cols - 2,
-                  "INTERFERENCE MONITOR (M close)  " + parking_label(s, pending),
+                  "INTERFERENCE MONITOR (M close)  " + s.parking_label(pending),
                   PairHeading, true);
         // Fixed columns keep the table readable even on a 200-column terminal.
         // 70 columns is sufficient: label + 3 x 16-character value columns.
@@ -1546,7 +1535,7 @@ int main(int argc, char **argv) {
         bool last_media_active = false;
         auto last_media_report = std::chrono::steady_clock::time_point{};
         bool off_requested = false;
-        mm_video::Player video(mm_video::media_directory());
+        mm_stream::Player video(video_inbox,send_video_command);
         std::uint64_t rendered_generation = static_cast<std::uint64_t>(-1);
         std::uint64_t rendered_sensor_generation = static_cast<std::uint64_t>(-1);
         bool redraw = true;
@@ -1836,19 +1825,18 @@ int main(int argc, char **argv) {
                 overlay_was_visible = overlay_visible;
                 redraw = true;
             }
-            // The multimedia service only burns the full CPU budget when an
-            // actual moving image is on screen. A warning or library is idle.
-            const bool moving_media = !controller_overlay && ((camera_visible &&
-                    sensor_snapshot.fresh_frame(now) != nullptr) ||
-                    (video_visible && video.playing() && !overlay_visible));
+            // Video is now driven by the server's own leased playback state.
+            // Only the independently rendered rear camera needs this scalar lease.
+            const bool moving_media = !controller_overlay && camera_visible &&
+                    sensor_snapshot.fresh_frame(now) != nullptr;
             if (snapshot.radio.availability == Availability::Available &&
                 (moving_media != last_media_active ||
                  now - last_media_report >= std::chrono::seconds(1))) {
-                app->send(new_request(RADIO_SET_VIDEO_ACTIVE_METHOD_ID,
-                                      moving_media ? 1 : 0));
-                last_media_active = moving_media;
-                last_media_report = now;
+                app->send(new_request(RADIO_SET_CAMERA_ACTIVE_METHOD_ID,moving_media?1:0));
+                last_media_active=moving_media; last_media_report=now;
             }
+            if (video_visible)
+                redraw |= video.poll(now,snapshot.radio.availability==Availability::Available);
             bool dirty;
             { std::lock_guard<std::mutex> lock(controller_mutex); dirty=controller_changes.dirty(); }
             redraw |= terminal.set_controller_indicator(controller_gate.indicator(dirty));
@@ -1923,8 +1911,7 @@ int main(int argc, char **argv) {
                     redraw = false;
                 }
             } else if (video_visible) {
-                const bool frame_due = video.advance(now);
-                if (redraw || frame_due || snapshot.generation != rendered_generation) {
+                if (redraw || snapshot.generation != rendered_generation) {
                     rendered_generation = snapshot.generation;
                     terminal.render_video(video, snapshot, parking_pending);
                     redraw = false;
@@ -1938,12 +1925,15 @@ int main(int argc, char **argv) {
             }
         }
 
-        // Release the full-load video lease before disconnecting.
+        // Release playback and the rear-camera lease before disconnecting.
+        video.stop();
         if (last_media_active)
-            app->send(new_request(RADIO_SET_VIDEO_ACTIVE_METHOD_ID, 0));
+            app->send(new_request(RADIO_SET_CAMERA_ACTIVE_METHOD_ID, 0));
         app->stop();
         vsomeip_thread.join();
         app->clear_all_handler();
+        app->unsubscribe(RADIO_SERVICE_ID, RADIO_INSTANCE_ID, RADIO_VIDEO_EVENTGROUP_ID);
+        app->release_event(RADIO_SERVICE_ID, RADIO_INSTANCE_ID, RADIO_VIDEO_FRAME_EVENT_ID);
         app->unsubscribe(RADIO_SERVICE_ID, RADIO_INSTANCE_ID, RADIO_HEALTH_EVENTGROUP_ID);
         app->unsubscribe(RADIO_SERVICE_ID, RADIO_INSTANCE_ID, RADIO_EVENTGROUP_ID);
         app->release_event(RADIO_SERVICE_ID, RADIO_INSTANCE_ID, RADIO_HEALTH_EVENT_ID);

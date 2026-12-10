@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -62,6 +63,9 @@ public:
     void move(int offset);
     void page(int offset);
     void select(Time now);
+    bool select_name(const std::string &name, Time now);
+    std::uint32_t sequence() const { return sequence_; }
+    void restart_clock(Time now) { if (animation_) next_frame_=now+std::chrono::nanoseconds(1000000000LL/animation_->fps()); }
     void stop();
     void pause(Time now);
     void resume(Time now);
@@ -84,6 +88,7 @@ private:
     std::string message_;
     std::unique_ptr<Animation> animation_;
     std::size_t position_ = 0;
+    std::uint32_t sequence_ = 0;
     Time next_frame_{};
     Time paused_at_{};
     bool paused_ = false;

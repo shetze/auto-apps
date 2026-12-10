@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="775" viewBox="0 0 1280 775">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#567080"/></marker></defs>
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="Arial, sans-serif" fill="#263746">
+<text x="640.0" y="34.05" text-anchor="middle" font-size="23" font-weight="700">UML sequence | Server-owned video playback</text>
+<text x="640.0" y="62.4" text-anchor="middle" font-size="14" font-weight="400">QM Multimedia container · logical SOME/IP messages · CPU worker owns media and frame clock</text>
+<rect x="26" y="82" width="238" height="57" rx="3" fill="#DDF1EC" stroke="#567080"/>
+<text x="145.0" y="105.9" font-size="14" text-anchor="middle">«actor / UI»</text>
+<text x="145.0" y="124.9" font-size="14" text-anchor="middle">multimedia-client</text>
+<line x1="145" y1="139" x2="145" y2="744" stroke="#567080" stroke-width="1.5" stroke-dasharray="5 5"/>
+<rect x="326" y="82" width="238" height="57" rx="3" fill="#DDF1EC" stroke="#567080"/>
+<text x="445.0" y="105.9" font-size="14" text-anchor="middle">«control»</text>
+<text x="445.0" y="124.9" font-size="14" text-anchor="middle">SOME/IP handler</text>
+<line x1="445" y1="139" x2="445" y2="744" stroke="#567080" stroke-width="1.5" stroke-dasharray="5 5"/>
+<rect x="626" y="82" width="238" height="57" rx="3" fill="#DDF1EC" stroke="#567080"/>
+<text x="745.0" y="105.9" font-size="14" text-anchor="middle">«worker»</text>
+<text x="745.0" y="124.9" font-size="14" text-anchor="middle">Multimedia CPU worker</text>
+<line x1="745" y1="139" x2="745" y2="744" stroke="#567080" stroke-width="1.5" stroke-dasharray="5 5"/>
+<rect x="941" y="82" width="238" height="57" rx="3" fill="#DDF1EC" stroke="#567080"/>
+<text x="1060.0" y="105.9" font-size="14" text-anchor="middle">«artifact»</text>
+<text x="1060.0" y="124.9" font-size="14" text-anchor="middle">Media library / libcaca</text>
+<line x1="1060" y1="139" x2="1060" y2="744" stroke="#567080" stroke-width="1.5" stroke-dasharray="5 5"/>
+<line x1="145" y1="171" x2="445" y2="171" stroke="#567080" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="295.0" y="162.55" text-anchor="middle" font-size="13" font-weight="400">VCT1 List (0x0007)</text>
+<line x1="445" y1="206" x2="1060" y2="206" stroke="#567080" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="752.5" y="197.55" text-anchor="middle" font-size="13" font-weight="400">Discover allowed media names</text>
+<line x1="445" y1="240" x2="145" y2="240" stroke="#567080" stroke-width="1.5" stroke-dasharray="5 5" marker-end="url(#arrow)"/>
+<text x="295.0" y="231.55" text-anchor="middle" font-size="13" font-weight="400">VLS1 catalog</text>
+<line x1="145" y1="279" x2="445" y2="279" stroke="#567080" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="295.0" y="270.55" text-anchor="middle" font-size="13" font-weight="400">VCT1 Start(name, session)</text>
+<line x1="445" y1="313" x2="145" y2="313" stroke="#567080" stroke-width="1.5" stroke-dasharray="5 5" marker-end="url(#arrow)"/>
+<text x="295.0" y="304.55" text-anchor="middle" font-size="13" font-weight="400">VST1 Loading</text>
+<line x1="445" y1="350" x2="745" y2="350" stroke="#567080" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="595.0" y="341.55" text-anchor="middle" font-size="13" font-weight="400">Set playback intent</text>
+<rect x="635" y="370" width="220" height="53" rx="3" fill="#F9E8D0" stroke="#567080"/>
+<text x="745.0" y="391.55" font-size="13" text-anchor="middle">Synthetic CPU cycle /</text>
+<text x="745.0" y="410.55" font-size="13" text-anchor="middle">local + shared mutex</text>
+<line x1="745" y1="457" x2="1060" y2="457" stroke="#567080" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="902.5" y="448.55" text-anchor="middle" font-size="13" font-weight="400">Load + decode selected file</text>
+<line x1="1060" y1="489" x2="745" y2="489" stroke="#567080" stroke-width="1.5" stroke-dasharray="5 5" marker-end="url(#arrow)"/>
+<text x="902.5" y="480.55" text-anchor="middle" font-size="13" font-weight="400">Server-owned decoded canvases</text>
+<line x1="745" y1="529" x2="145" y2="529" stroke="#567080" stroke-width="1.5" stroke-dasharray="5 5" marker-end="url(#arrow)"/>
+<text x="445.0" y="520.55" text-anchor="middle" font-size="13" font-weight="400">VFR1 event 0x8006 · latest due frame</text>
+<rect x="610" y="548" width="270" height="54" rx="3" fill="#F9E8D0" stroke="#567080"/>
+<text x="745.0" y="569.7" font-size="12" text-anchor="middle">loop: successful cycle / slack;</text>
+<text x="745.0" y="588.7" font-size="12" text-anchor="middle">late frames skipped, timeout blocks send</text>
+<line x1="145" y1="632" x2="445" y2="632" stroke="#567080" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="295.0" y="623.55" text-anchor="middle" font-size="13" font-weight="400">VCT1 Run / Pause (1 Hz lease)</text>
+<line x1="445" y1="666" x2="145" y2="666" stroke="#567080" stroke-width="1.5" stroke-dasharray="5 5" marker-end="url(#arrow)"/>
+<text x="295.0" y="657.55" text-anchor="middle" font-size="13" font-weight="400">VST1 state</text>
+<line x1="145" y1="701" x2="445" y2="701" stroke="#567080" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="295.0" y="692.55" text-anchor="middle" font-size="13" font-weight="400">VCT1 Stop or lease expires</text>
+<line x1="445" y1="735" x2="745" y2="735" stroke="#567080" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="595.0" y="726.55" text-anchor="middle" font-size="13" font-weight="400">Release decoded media</text>
+</g></svg>

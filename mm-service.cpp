@@ -36,6 +36,7 @@ using namespace std::literals::chrono_literals;
 #include "demo-profiles.hpp"
 #include "demo-cpu.hpp"
 #include "demo-shared-mutex.hpp"
+#include "mm-video-server.hpp"
 
 namespace {
 
@@ -361,9 +362,17 @@ public:
         app->register_message_handler(
                 RADIO_SERVICE_ID,
                 RADIO_INSTANCE_ID,
-                RADIO_SET_VIDEO_ACTIVE_METHOD_ID,
-                std::bind(&radio_service::on_message_video_active, this,
+                RADIO_SET_CAMERA_ACTIVE_METHOD_ID,
+                std::bind(&radio_service::on_message_camera_active, this,
                           std::placeholders::_1));
+
+        app->register_message_handler(RADIO_SERVICE_ID, RADIO_INSTANCE_ID,
+                RADIO_VIDEO_CONTROL_METHOD_ID,
+                std::bind(&radio_service::on_video_control, this, std::placeholders::_1));
+        app->offer_event(RADIO_SERVICE_ID, RADIO_INSTANCE_ID, RADIO_VIDEO_FRAME_EVENT_ID,
+                std::set<vsomeip::eventgroup_t>{RADIO_VIDEO_EVENTGROUP_ID},
+                vsomeip::event_type_e::ET_EVENT, std::chrono::milliseconds::zero(),
+                false, true, nullptr, vsomeip::reliability_type_e::RT_RELIABLE);
 
         std::set<vsomeip::eventgroup_t> its_groups_radio;
         its_groups_radio.insert(RADIO_EVENTGROUP_ID);
@@ -450,9 +459,9 @@ public:
         app->unsubscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_EVENTGROUP_ID);
         app->release_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_REVERSE_EVENT_ID);
         app->release_service(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID);
-        stop_offer();
         if (main_thread.joinable()) main_thread.join();
         if (cpu_thread.joinable()) cpu_thread.join();
+        stop_offer();
         app->stop();
     }
 
@@ -501,16 +510,35 @@ public:
     }
 
     bool moving_video(demo_cpu::Time now) const {
-        return media_active_ && now-media_reported_at_ < std::chrono::seconds(3);
+        return (camera_active_ && now-camera_reported_at_ < std::chrono::seconds(3)) ||
+               (!video_fast_.load() && video_server_.active(now));
+    }
+    void publish_video(bool allow_frame) {
+        // Fast interlock is enforced by the client as before and independently
+        // at the producer for the last known Fast mode. Never take main_mutex
+        // here: the synthetic worker can itself own it during CPU work.
+        auto bytes=video_server_.tick(demo_cpu::Clock::now(),allow_frame && !video_fast_.load());
+        if (bytes.empty() || !main_running || video_fast_.load()) return;
+        auto payload=vsomeip::runtime::get()->create_payload();
+        payload->set_data(bytes);
+        app->notify(RADIO_SERVICE_ID,RADIO_INSTANCE_ID,RADIO_VIDEO_FRAME_EVENT_ID,payload);
     }
     void run_cpu() {
         demo_cpu::Runqueue queue;
         const auto period=demo_modes::cpu_period(cpu_config_.period_ms);
         auto release=demo_cpu::Clock::now();
+        bool video_permitted=false;
         while (main_running) {
-            {
+            // Video and synthetic CPU work deliberately share one worker.
+            // In the slack between CPU releases, service faster media clocks
+            // without bypassing a blocked or timed-out synthetic cycle.
+            if (demo_cpu::Clock::now()<release) {
+                publish_video(video_permitted);
                 std::unique_lock<std::mutex> sleep(cpu_sleep_mutex_);
-                cpu_condition_.wait_until(sleep,release,[&]{return !main_running.load();});
+                const auto wake=video_server_.pending() ?
+                    std::min(release,demo_cpu::Clock::now()+std::chrono::milliseconds(8)) : release;
+                cpu_condition_.wait_until(sleep,wake,[&]{return !main_running.load();});
+                continue;
             }
             if (!main_running) break;
             std::unique_lock<std::mutex> lock(main_mutex);
@@ -518,7 +546,8 @@ public:
             const bool video=moving_video(demo_cpu::Clock::now());
             if (!settings.cpu_ms || (!next_playing && !video)) {
                 if (demo_garbage_.exchange(0)!=0) main_condition.notify_one();
-                lock.unlock(); release=demo_cpu::Clock::now()+period;
+                lock.unlock(); video_permitted=true;
+                publish_video(true); release=demo_cpu::Clock::now()+period;
                 continue;
             }
             if (!settings.mutex || settings.shared_mutex) lock.unlock();
@@ -530,8 +559,9 @@ public:
             if(!shared) {
                 const auto now=demo_cpu::Clock::now();
                 const auto skipped_after=demo_cpu::advance_release(release,now,period);
-                std::lock_guard<std::mutex> metrics(cpu_metrics_mutex_);
-                cpu_window_.skipped(skipped_before+1+skipped_after,now);
+                { std::lock_guard<std::mutex> metrics(cpu_metrics_mutex_);
+                  cpu_window_.skipped(skipped_before+1+skipped_after,now); }
+                video_permitted=false; publish_video(false);
                 continue;
             }
             // Never wait for the cross-partition lock while holding main_mutex.
@@ -557,6 +587,8 @@ public:
             }
             const auto level=demo_garbage_level(target,end-start);
             if (demo_garbage_.exchange(level)!=level) main_condition.notify_one();
+            video_permitted=true;
+            publish_video(true);
         }
     }
 
@@ -939,7 +971,23 @@ public:
         app->send(its_response);
     }
 
-    void on_message_video_active(const std::shared_ptr<vsomeip::message> &_request) {
+    void on_video_control(const std::shared_ptr<vsomeip::message> &request) {
+        if (request->get_client()!=MULTIMEDIA_CLIENT_ID) {
+            vsomeip_identity::denied("VIDEO",request->get_client(),MULTIMEDIA_CLIENT_ID); return;
+        }
+        const auto payload=request->get_payload();
+        mm_stream::Command command;
+        if (!payload || !mm_stream::decode(payload->get_data(),payload->get_length(),command)) return;
+        auto bytes=command.action==mm_stream::Action::List ?
+            mm_stream::encode(video_server_.catalog(command)) :
+            mm_stream::encode(video_server_.command(command,demo_cpu::Clock::now()));
+        if (bytes.empty()) return;
+        auto reply=vsomeip::runtime::get()->create_response(request);
+        auto data=vsomeip::runtime::get()->create_payload(); data->set_data(bytes); reply->set_payload(data);
+        app->send(reply);
+    }
+
+    void on_message_camera_active(const std::shared_ptr<vsomeip::message> &_request) {
         const auto payload = _request->get_payload();
         if (!payload || payload->get_length() != 4)
             return;
@@ -948,8 +996,8 @@ public:
             return;
         {
             std::lock_guard<std::mutex> lock(main_mutex);
-            media_active_ = value == 1;
-            media_reported_at_ = std::chrono::steady_clock::now();
+            camera_active_ = value == 1;
+            camera_reported_at_ = std::chrono::steady_clock::now();
             main_condition.notify_one();
         }
         app->send(response(_request, value));
@@ -963,6 +1011,7 @@ public:
         if (!demo_modes::decode_mode(payload_get_arg(payload), mode))
             return;
         std::lock_guard<std::mutex> lock(main_mutex);
+        video_fast_.store(mode==demo_modes::EngineMode::Fast);
         engine_mode_seen_ = true;
         engine_mode_received_at_ = std::chrono::steady_clock::now();
         volume_policy_.set_mode(mode);
@@ -1055,12 +1104,14 @@ private:
     bool next_playing;
     bool engine_mode_seen_ = false;
     std::chrono::steady_clock::time_point engine_mode_received_at_{};
-    bool media_active_ = false;
-    std::chrono::steady_clock::time_point media_reported_at_{};
+    bool camera_active_ = false;
+    std::chrono::steady_clock::time_point camera_reported_at_{};
 
     const demo_cpu::Config cpu_config_;
     demo_tuning::Runtime tuning_;
     demo_mutex::Lock shared_mutex_;
+    mm_stream::Server video_server_{mm_video::media_directory()};
+    std::atomic<bool> video_fast_{false};
     std::mutex cpu_sleep_mutex_,cpu_metrics_mutex_;
     std::condition_variable cpu_condition_;
     demo_cpu::Window cpu_window_;

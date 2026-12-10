@@ -26,8 +26,12 @@
 #define RADIO_GET_VOLUME_METHOD_ID 3
 #define RADIO_CHANGE_VOLUME_METHOD_ID 4
 #define RADIO_SWITCH_STATION_METHOD_ID 5
-// Client reports actual moving-image presentation (1 Hz lease).
-#define RADIO_SET_VIDEO_ACTIVE_METHOD_ID 6
+// Client reports actual rear-camera presentation (1 Hz lease).
+#define RADIO_SET_CAMERA_ACTIVE_METHOD_ID 6
+// Server-owned video catalog, playback control and frame stream.
+#define RADIO_VIDEO_CONTROL_METHOD_ID 7
+#define RADIO_VIDEO_FRAME_EVENT_ID 0x8006
+#define RADIO_VIDEO_EVENTGROUP_ID 0x400a
 
 #define RADIO_EVENTGROUP_ID 0x4001
 

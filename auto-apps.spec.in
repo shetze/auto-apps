@@ -54,6 +54,7 @@ semodule_package -o auto-apps.pp -m auto-apps.mod -f auto-apps.fc
 install -d -m 0700 %{buildroot}%{_sysconfdir}/auto-apps
 install -m 0600 config/controller-password.hash %{buildroot}%{_sysconfdir}/auto-apps/controller-password.hash
 install -m 0600 config/defaults %{buildroot}%{_sysconfdir}/auto-apps/defaults
+install -m 0600 config/bare-metal %{buildroot}%{_sysconfdir}/auto-apps/bare-metal
 
 # Install SELinux policy
 mkdir -p %{buildroot}%{_datadir}/selinux/packages/automotive
@@ -120,6 +121,7 @@ fi
 %dir %attr(0700,root,root) %{_sysconfdir}/auto-apps
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/auto-apps/controller-password.hash
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/auto-apps/defaults
+%config(noreplace) %attr(0600,root,root) %{_sysconfdir}/auto-apps/bare-metal
 %{_bindir}/radio
 %{_bindir}/auto-apps-profile-config
 %{_prefix}/lib/systemd/system-generators/auto-apps-profile-generator

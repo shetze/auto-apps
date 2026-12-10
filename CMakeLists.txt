@@ -32,16 +32,18 @@ set(CMAKE_CXX_STANDARD 14)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_executable(multimedia-service mm-service.cpp vsomeip-identity.hpp services.hpp demo-health.hpp mm-demo-health.hpp demo-modes.hpp radio-stations.cpp)
-target_link_libraries(multimedia-service  vsomeip3 ${Boost_LIBRARIES} pthread)
+add_executable(multimedia-service mm-service.cpp vsomeip-identity.hpp services.hpp demo-health.hpp mm-demo-health.hpp demo-modes.hpp radio-stations.cpp
+               mm-video.cpp mm-video.hpp mm-video-server.cpp mm-video-server.hpp mm-video-protocol.hpp)
+target_include_directories(multimedia-service PRIVATE ${LIBCACA_INCLUDE_DIR})
+target_compile_definitions(multimedia-service PRIVATE
+    MM_DEFAULT_VIDEO_DIR=\"${CMAKE_INSTALL_FULL_DATADIR}/auto-apps/animations\")
+target_link_libraries(multimedia-service  vsomeip3 ${Boost_LIBRARIES} ${LIBCACA_LIBRARY} pthread)
 
-add_executable(multimedia-client mm-client.cpp controller-auth.cpp controller-auth.hpp mm-video.cpp mm-video.hpp vsomeip-identity.hpp
+add_executable(multimedia-client mm-client.cpp controller-auth.cpp controller-auth.hpp mm-video-client.hpp mm-video-protocol.hpp vsomeip-identity.hpp
                mm-client-state.hpp controller-dirty-state.hpp demo-health.hpp demo-modes.hpp services.hpp
                sensors-protocol.hpp sensors-client-state.hpp)
-target_include_directories(multimedia-client PRIVATE ${CURSES_INCLUDE_DIRS} ${LIBCACA_INCLUDE_DIR})
-target_compile_definitions(multimedia-client PRIVATE
-    MM_DEFAULT_VIDEO_DIR=\"${CMAKE_INSTALL_FULL_DATADIR}/auto-apps/animations\")
-target_link_libraries(multimedia-client  vsomeip3 ${Boost_LIBRARIES} ${CURSES_LIBRARIES} ${LIBCACA_LIBRARY} OpenSSL::Crypto)
+target_include_directories(multimedia-client PRIVATE ${CURSES_INCLUDE_DIRS})
+target_link_libraries(multimedia-client  vsomeip3 ${Boost_LIBRARIES} ${CURSES_LIBRARIES} OpenSSL::Crypto)
 
 add_executable(auto-apps-profile-config auto-apps-profile-config.cpp demo-profiles.hpp demo-profile-store.hpp demo-shared-mutex.hpp)
 target_link_libraries(auto-apps-profile-config pthread)
@@ -161,6 +163,15 @@ if(BUILD_TESTING)
     target_compile_definitions(mm-video-test PRIVATE
         VIDEO_DEMO_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/animations/city-traffic.ansi\")
     add_test(NAME mm-video-test COMMAND mm-video-test)
+    add_executable(mm-video-stream-test tests/mm-video-stream-test.cpp mm-video-client.hpp mm-video-protocol.hpp)
+    target_include_directories(mm-video-stream-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(mm-video-stream-test pthread)
+    add_test(NAME mm-video-stream-test COMMAND mm-video-stream-test)
+    add_executable(mm-video-server-test tests/mm-video-server-test.cpp mm-video.cpp mm-video-server.cpp)
+    target_include_directories(mm-video-server-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${LIBCACA_INCLUDE_DIR})
+    target_link_libraries(mm-video-server-test ${LIBCACA_LIBRARY} pthread)
+    add_test(NAME mm-video-server-test COMMAND mm-video-server-test)
+
     add_executable(sensors-health-test tests/sensors-health-test.cpp sensors-health.hpp demo-health.hpp)
     target_include_directories(sensors-health-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME sensors-health-test COMMAND sensors-health-test)

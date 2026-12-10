@@ -17,7 +17,7 @@
         <mxCell id="5" value="«component» Sensors · 0x1003&lt;br&gt;Reverse camera simulation&lt;br&gt;Ultrasonic + health" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#DCEAF7;strokeColor=#173D5D;fontSize=16;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
           <mxGeometry x="550" y="125" width="280" height="130" as="geometry" />
         </mxCell>
-        <mxCell id="6" value="«component» Multimedia · 0x1000&lt;br&gt;Radio / volume / playback lease&lt;br&gt;Synthetic CPU + RAM" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#DDF1EC;strokeColor=#21665A;fontSize=16;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+        <mxCell id="6" value="«component» Multimedia · 0x1000&lt;br&gt;Radio / volume / video source&lt;br&gt;CPU + RAM / libcaca decode" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#DDF1EC;strokeColor=#21665A;fontSize=16;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
           <mxGeometry x="1045" y="125" width="280" height="130" as="geometry" />
         </mxCell>
         <mxCell id="7" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.4230769230769231;exitPerimeter=0;entryX=0.0;entryY=0.4230769230769231;entryPerimeter=0;" edge="1" parent="1" source="4" target="5">
@@ -111,7 +111,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="24" value="radio methods&lt;br&gt;&amp;amp; metadata&lt;br&gt;video lease" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=12;fontColor=#567080;" vertex="1" parent="1">
+        <mxCell id="24" value="radio / camera lease&lt;br&gt;video control&lt;br&gt;VFR1 frames" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=12;fontColor=#567080;" vertex="1" parent="1">
           <mxGeometry x="1230.88" y="253.04" width="98.24000000000001" height="47.92" as="geometry" />
         </mxCell>
         <mxCell id="25" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.30344827586206896;exitPerimeter=0;entryX=0.0;entryY=0.30344827586206896;entryPerimeter=0;" edge="1" parent="1" source="11" target="12">

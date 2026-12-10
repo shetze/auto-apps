@@ -1,7 +1,7 @@
 # Video library
 
-The multimedia-client lists the regular media files in the repository’s `animations/` directory and the
-subdirectories that contain frames. The installed library is `/usr/share/auto-apps/animations` in the RPM.
+The multimedia-service scans the installed media library for regular files and
+subdirectories containing frames. The client requests its catalog via SOME/IP. The installed library is `/usr/share/auto-apps/animations` in the RPM.
 Only the media directory and its immediate subdirectories are scanned (symlinks
 are ignored).
 
@@ -15,8 +15,9 @@ Supported input files are:
 - A subdirectory containing `0000.ansi`, `0001.ansi`, ... (or any supported
   extension) is played in lexicographical filename order. Use zero-padding.
 
-libcaca handles decoding and colours; ncursesw renders the decoded characters
-without invoking another terminal display driver. Video starts at 10 FPS and
+Server-side libcaca handles decoding and colours; the client renders received
+Unicode code points and ANSI colour IDs directly with ncursesw, without local
+media access or another terminal display driver. Video starts at 10 FPS and
 loops indefinitely. Optional FPS sidecars allow 1 through 60 FPS:
 
 - `city-traffic.ansi.fps` (plain text with `10`) next to a standalone file.
@@ -33,3 +34,48 @@ row; smaller frames are centred below that row.
 
 Durdraw's native `.dur` is not a libcaca format. Export it to ANSI or to a
 sequence of ANSI frames before placing it here.
+
+## Server-owned playback and interference
+
+`V` requests the catalog from the Multimedia service (`0x1000`, method `0x0007`).
+Select a name with Enter. The service looks up that basename in its configured
+library, decodes the selected asset into server RAM and owns its looping media
+clock. The client never sends a filesystem path. The file loader retains its
+existing 64 MiB total input, 4096-frame and 16M total-cell limits; each wire
+frame is bounded to 131072 cells and dimensions of at most 4096 characters.
+
+The Multimedia CPU worker publishes reliable `VFR1` events (`0x8006`, group
+`0x400a`) with Unicode cells and ANSI colours. `10 FPS` is the nominal rate
+of the bundled animations, not a guarantee under resource contention. The
+worker handles due video frames after a successful synthetic CPU cycle and
+in the slack before the next release, checking for due work at intervals of
+up to 8 ms. A blocked worker cannot send frames. A timed-out shared-mutex
+cycle suppresses frame generation until the next successful/idle cycle.
+When late, the media clock advances to the current frame and skips obsolete
+frames instead of producing a burst. High sidecar FPS can therefore be
+reduced by the CPU budget, scheduler, transport and terminal rendering.
+The client retains only the newest frame and does not synthesize missing
+frames. After a receive gap exceeding `max(500 ms, 2 frame periods)`, the UI
+replaces the old image with `VIDEO STREAM STALLED` until a fresh frame arrives.
+An initial wait without any frame is also marked stalled after two seconds.
+Transport buffering can add latency; this is not a hard real-time transport.
+
+The server uses a single leased stream for the fixed Multimedia client identity.
+Run/Pause renew the lease once per second; Stop and a three-second lease expiry
+end the stream. The worker releases decoded media when it next observes that
+state (a blocked worker may delay cleanup). Pause excludes time spent under
+Fast/camera/Controller overlays from the media clock; Resume requires frames
+associated with the new control serial. The client hides video during those
+overlays, and the producer independently suppresses frames while its last
+known Engine mode is Fast. The camera itself remains a separate Sensors event
+stream with its own presentation lease. No real automotive safety guarantee
+is claimed.
+
+To observe interference, hold the Engine in Parking and play a bundled video.
+Keep automatic load adjustment off, then compare the same playback with
+Multimedia CPU contention and both shared mutex modes enabled. Observe gaps
+and the stall message together with CPU/Mutex diagnostics. With synthetic CPU
+budget zero the video still plays; the synthetic shared-mutex guard is then
+not acquired. Radio and camera controls retain their existing behavior.
+See [SHARED-MUTEX.md](SHARED-MUTEX.md) for controlled experiments and
+[PROTOCOLS.md](PROTOCOLS.md) for the wire layouts.

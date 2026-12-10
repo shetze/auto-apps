@@ -28,7 +28,7 @@ Run `python3 tests/ci/test_clone_task.py` for offline checkout tests.
 | Task | Purpose |
 | --- | --- |
 | clone-repo | Fetch the event commit, full history and tags (release calculation in Makefile.rpm). |
-| build-rpm | Verify exact Git SHA, clean tracked sources and ARM64; build and run CTest; build RPM and SELinux subpackage in a fresh checkout; compile CI-only read-only SOME/IP probe; record matching RPM NVRs, source RPM and binary SHA256 digests. |
+| build-rpm | Verify exact Git SHA, clean tracked sources and ARM64; build and run CTest; build RPM and SELinux subpackage in a fresh checkout; compile CI-only Controller and video SOME/IP probes; record matching RPM NVRs, source RPM and binary SHA256 digests. |
 | build-container | Build the application OCI image directly with Buildah from `.ci-artifacts/app-context`, push a per-run tag to the internal OpenShift registry, return the actual pushed digest. |
 | setup-jmp | Create a run-specific Jumpstarter client and a scoped Kubernetes Secret. |
 | build-images | Create a run-specific CAIB workspace and RPM repository; consume the Buildah image digest; generate a CI-only AIB manifest using pinned RPM versions in root and QM and the immutable app image; stage byte-exact validation files via relative `source_path`; build ARM64 QEMU qcow2. |
@@ -696,12 +696,17 @@ The guest checks, as root on the demo QEMU target:
   Engine and Multimedia must report the effective CPU affinity and timing
   parameters from the staged profile (factory CPU 1, mask `0x2`). The read-only probe must
   also receive the Engine mode `Parking=3` and parking hold `ON=1` after QM
-  starts. It does not release the hold.
+  starts. It does not release the hold;
+- after the Controller probe exits, the video probe runs inside the actual QM
+  Multimedia container using the same fixed UI identity. It checks the remote
+  catalog, starts `city-traffic.ansi`, receives at least three distinct valid
+  VFR1 frames (100×30, nominal 10 FPS) and confirms Stop. It does not read media
+  files, release Engine Parking, or change tuning/resources.
 
 Profile schema, storage, acknowledgement and systemd generator tests are
-part of CTest. The probe uses the unused Multimedia client identity (0x1002) in this headless
-CI run. The protocol probe does not issue SET commands or change SELinux or
-resource settings. The preceding controlled cold-start test intentionally
+part of CTest. Both probes use the otherwise unused Multimedia client identity (0x1002) in this headless
+CI run. Neither protocol probe issues tuning SET commands or changes SELinux or
+resource settings. The video probe temporarily starts and stops playback. The preceding controlled cold-start test intentionally
 stops/starts QM and the three Root client units and must only be run on a
 fresh disposable CI guest. The serial guest test timeout is 660 seconds and
 the outer validation shell timeout is 1100 seconds (including up to 60 seconds

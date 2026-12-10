@@ -129,6 +129,8 @@ int main() {
     assert(!client.mode_stale);
     client.parking_hold_event(true);
     assert(client.parking_hold_seen && client.parking_hold_enabled);
+    assert(client.parking_label(false)=="S:STOP REQ");
+    assert(client.parking_label(true)=="S:WAIT");
     assert(client.can_toggle_parking(false, false, false)); // basic radio
     assert(client.can_toggle_parking(true, false, false));  // monitor
     assert(client.can_toggle_parking(true, true, false));   // monitor overlay
@@ -139,13 +141,17 @@ int main() {
     assert(!client.fast_or_last_known_fast());
     client.parking_hold_event(false);
     assert(!client.parking_hold_enabled);
+    assert(client.parking_label(false)=="S:DEPART");
     assert(client.can_toggle_parking(false, false, false)); // enable hold again
     assert(!client.fast_or_last_known_fast());
     client.mode_event(EngineMode::Reverse, now + 7s);
     assert(client.direction == mm_ui::Direction::Reverse);
+    assert(client.parking_label(false)=="S:CONTINUE");
+    assert(client.parking_label(false,true)=="S:---");
     client.engine_availability(false);
     assert(client.direction == mm_ui::Direction::Unknown);
     assert(!client.parking_hold_seen);
+    assert(client.parking_label(false)=="S:--");
     assert(!client.can_toggle_parking(false, false, false));
 
     std::cout << "60-second parking cycle, hold/release, CPU load, UI and volume passed\n";

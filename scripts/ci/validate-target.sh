@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs ONLY on the freshly flashed disposable AutoSD CI guest as root.
-# Exercises a controlled QM outage/cold client startup before the read-only
-# SOME/IP probe. No SET operations, policy changes or cgroup writes.
+# Exercises a controlled QM outage/cold client startup before the SOME/IP
+# probes (read-only Controller and temporary video playback). No tuning SET
+# operations, policy changes or cgroup writes.
 set -euo pipefail
 # Read-only RPM and policy checks are defined before main so the regression
 # suite can exercise them with mock commands, without a running guest.
@@ -538,6 +539,9 @@ timeout 180 podman run --rm --pull=never --network none \
     -e SOCKET_PATH=/run/vsomeip/vsomeip-0 \
     -e VSOMEIP_CONFIGURATION=/usr/share/auto-apps/vsomeip-ipc.json \
     --entrypoint /usr/local/bin/auto-apps-ci-controller-probe localhost/auto-apps
+# The controller probe has exited and released the fixed UI identity. Test
+# the real playback interface in the same QM container as the production UI.
+timeout 40 qmc exec podman exec systemd-multimedia /usr/local/bin/auto-apps-ci-video-probe
 # The actual protocol exchange above must have been reached by the same
 # Root clients that started without a router, not by replacement processes.
 for unit in engine.service sensors.service controller.service; do
