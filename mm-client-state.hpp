@@ -53,6 +53,20 @@ struct HealthAxis {
     Evidence source = Evidence::None;
 };
 
+// Source counters remain cumulative. A local reset establishes the reference
+// point for the current radio-client measurement, not a remote SET.
+struct OverrunCounter {
+    bool seen=false;
+    std::uint32_t total=0, baseline=0, sequence=0;
+    void observe(std::uint32_t value, std::uint32_t seq) {
+        // A provider restart (or counter wrap) starts a new source epoch.
+        if (seen && (value<total || seq<sequence)) baseline=0;
+        seen=true; total=value; sequence=seq;
+    }
+    void reset() { if (seen) baseline=total; }
+    std::uint32_t value() const { return total-baseline; }
+};
+
 struct ServiceStatus {
     Availability availability = Availability::Unknown;
     Communication communication = Communication::Unknown;
@@ -60,6 +74,7 @@ struct ServiceStatus {
     HealthAxis ram;
     CpuMetrics cpu_metrics;
     RamMetrics ram_metrics;
+    OverrunCounter overruns;
     bool has_message = false;
     std::chrono::steady_clock::time_point last_message{};
 
@@ -326,6 +341,19 @@ struct ClientState {
         }
     }
 
+    unsigned reset_monitor_overruns(std::chrono::steady_clock::time_point now) {
+        unsigned reset=0;
+        auto one=[&](ServiceStatus &service, bool seen, std::chrono::steady_clock::time_point at) {
+            if (seen && now-at<=std::chrono::seconds(4) &&
+                service.availability==Availability::Available && service.cpu_metrics.available &&
+                service.overruns.seen) { service.overruns.reset(); ++reset; }
+        };
+        one(radio,radio_health_seen,radio_health_at);
+        one(engine,engine_health_seen,engine_health_at);
+        one(sensors,sensors_health_seen,sensors_health_at);
+        ++generation; return reset;
+    }
+
     void cpu_health_event(ServiceKind service, Health value, const CpuMetrics &metrics) {
         (service == ServiceKind::Radio ? radio :
             service == ServiceKind::Engine ? engine : sensors).update_cpu(value, metrics);
@@ -506,6 +534,7 @@ private:
             cpu_metrics.off_cpu_ms = message.cpu_off_ms;
             cpu_metrics.deadline_overrun_ms = message.cpu_overrun_ms;
             cpu_metrics.deadline_misses = message.cpu_deadline_misses;
+            service.overruns.observe(message.cpu_deadline_misses,message.sequence);
         }
         RamMetrics ram_metrics;
         ram_metrics.available = message.ram_metrics_valid;

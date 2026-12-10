@@ -140,7 +140,8 @@ def run(revision, driver, boot_timeout, test_timeout, validation_script, metadat
             break
         validate_guest(console, revision, hashes, test_timeout)
         console.sendline('exit')
-    print('AUTO_APPS_CI_VALIDATION_PASSED', flush=True)
+    # Isolate the host-side marker from the last guest prompt/control sequence.
+    print('\nAUTO_APPS_CI_VALIDATION_PASSED', flush=True)
 
 
 def main():

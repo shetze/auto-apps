@@ -21,6 +21,7 @@ public:
     const std::vector<std::string>& names()const{return names_;}
     std::size_t selected()const{return selected_;}
     const std::string &message()const{return message_;}
+    std::uint64_t persisted_generation()const{return persisted_generation_;}
     std::string progress()const{return std::to_string(applied_)+" / "+std::to_string(commands_.size());}
     void begin_save(){reset();mode_=Mode::Name;message_="Enter a profile name (defaults applies at next boot).";}
     void begin_load(Time now,std::uint32_t &serial,const SendProfile &send){reset();request(Operation::List,"",Mode::Listing,now,serial,send);}
@@ -40,7 +41,7 @@ public:
         if(!open()||p.serial!=pending_.serial||p.op!=pending_.op||p.name!=pending_.name||
            (mode_!=Mode::Listing&&mode_!=Mode::Loading&&mode_!=Mode::Saving))return false;
         if(p.status!=controller::Status::Ok){finish(std::string("Profile request failed: ")+controller::status_name(p.status));return true;}
-        if(mode_==Mode::Saving){finish("Saved /etc/auto-apps/"+p.name+(p.name=="defaults"?" (active at next boot).":""));return true;}
+        if(mode_==Mode::Saving){++persisted_generation_;finish("Saved /etc/auto-apps/"+p.name+(p.name=="defaults"?" (active at next boot).":""));return true;}
         if(mode_==Mode::Listing){
             if(!demo_profiles::list_names(p.data,names_)){finish("Invalid profile list.");return true;}
             mode_=Mode::Select;selected_=0;message_=names_.empty()?"No profiles stored.":"Select a profile; Enter loads it.";return true;
@@ -50,7 +51,7 @@ public:
             finish("Cannot load: invalid profile, startup-only settings differ, or current resources unavailable.");return true;
         }
         mode_=Mode::Applying;applied_=0;name_=p.name;
-        if(commands_.empty())finish("Profile already active: "+name_);
+        if(commands_.empty()){++persisted_generation_;finish("Profile already active: "+name_);}
         else next(now,serial,send);
         return true;
     }
@@ -64,7 +65,7 @@ public:
                 finish("Profile partially applied ("+progress()+"): "+controller::status_name(a.status)+" or read-back mismatch.");return true;
             }
             ++applied_;
-            if(applied_==commands_.size())finish("Loaded profile "+name_+" ("+progress()+" confirmed).");
+            if(applied_==commands_.size()){++persisted_generation_;finish("Loaded profile "+name_+" ("+progress()+" confirmed).");}
             else next(now,serial,send);
             return true;
         }
@@ -83,6 +84,7 @@ private:
         deadline_=now+std::chrono::seconds(15);message_="Applying profile: "+progress();send(pending_command_);
     }
     Mode mode_=Mode::Closed;
+    std::uint64_t persisted_generation_=0;
     std::string name_,message_;
     std::vector<std::string> names_;
     std::vector<controller::Command> commands_;

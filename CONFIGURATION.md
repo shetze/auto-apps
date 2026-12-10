@@ -35,9 +35,11 @@ contention profile. Choose CPU masks supported by the target before boot.
 ## Interactive profiles
 
 Run `radio` on Root. Open the hidden Controller shortcut `C`, authenticate
-once with the local demo PIN, then press `T` to unlock tuning. The `C` status
-indicator becomes visible after authentication (green), and yellow once
-session tuning is granted.
+with the local demo PIN, then press `T` and confirm the same PIN to unlock
+tuning. Both grants last for the client process. The `C` status indicator is
+green after view authentication, yellow after tuning authentication, and red
+(`C*`) for confirmed unsaved client changes. A successful save or complete
+load clears the unsaved indicator; failed or incomplete operations do not.
 
 - `W`: enter a name, then Enter to save/replace. Save uses confirmed current
   values for all 24 tuning knobs and the active boot-only settings. Stale or
@@ -49,6 +51,8 @@ session tuning is granted.
   roll back already confirmed changes; an in-flight command may still finish.
   If a startup-only value differs, live load is rejected before any SET.
   Copy the file to `defaults` as Root and reboot to apply those settings.
+- `R`: reset the local monitor overrun measurement for services with fresh
+  telemetry. This is not a profile setting and does not clear source counters.
 - `Esc`: cancel a dialog or stop further profile commands.
 
 Names use 1–48 ASCII letters/digits, underscores and hyphens; the first

@@ -123,15 +123,17 @@ systemd-multimedia multimedia-client` directly.
 
 `C` is a hidden Controller shortcut until the first successful local PIN
 (default demo PIN `1234`). The status line then shows a green `C`. Press `T`
-to unlock live tuning without a second password; `C` becomes yellow for
-that client session. In tuning mode, press `W` to save a named profile or `L`
-to browse and load one. Save under the name `defaults` to use the settings at
-next system boot. See [CONFIGURATION.md](CONFIGURATION.md) for all settings,
+and confirm the same PIN again to unlock live tuning. The `C` is yellow
+while tuning is unlocked, and red (`C*`) after confirmed unsaved changes.
+In tuning mode, press `W` to save a named profile or `L` to browse and load
+one; a successful save or complete load clears the unsaved indicator.
+Press `R` to reset the local interference-monitor overrun counters. Save
+under the name `defaults` to use the settings at next system boot. See [CONFIGURATION.md](CONFIGURATION.md) for all settings,
 profile storage and bounds.
 
-Closing the view or entering diagnostics preserves the local session grant.
+Closing the view or entering diagnostics preserves both local session grants.
 Loss of fresh Controller data disables SET actions until it is available again;
-exit the radio client to end the grant. The public default PIN is demo-only.
+exit the radio client to end both grants. The public default PIN is demo-only.
 This is a local console lock, not SOME/IP authentication. See [CONTROLLER.md](CONTROLLER.md)
 for native configuration, verifier storage, container-recreation persistence and
 security limitations. Client builds require `openssl-devel`.
@@ -271,9 +273,14 @@ and changes colour when tuning is granted. Password and profile dialogs own
 their keyboard input. The compact monitor uses fixed-width
 value columns for **Multimedia / Engine / Sensors**, independent of terminal
 width. It reports the sensors worker's health and performance alongside its
-camera state and (when fresh) all four ultrasonic distances. At least 70x17
-terminal characters are needed for the first table rows; 70x23 displays the
-complete table and explanation. If engine mode updates stop for over four
+camera state and (when fresh) all four ultrasonic distances. `Overrun events`
+shows each service's reported work-overrun count (Sensors: frame-deadline
+misses), since its start or the last local reset. `R` in unlocked Controller
+tuning resets the displayed measurement baseline for services with fresh
+telemetry. Source counters, health, and automatic regulation are not reset;
+unknown or stale measurements show `--`. At least 70x17 terminal characters
+are needed for the first table rows; 70x24 displays the complete table and
+explanation. If engine mode updates stop for over four
 seconds, the last known mode remains visible marked `stale` rather than
 flashing `? DIR`. A stale Reverse state does not automatically activate a
 camera, and a stale Fast state does not unblock video.

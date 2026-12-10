@@ -620,6 +620,14 @@ executing the guest validator:
 - only then execute the verified guest script. Separate random result markers
   distinguish actual command status from the echo of serial input.
 
+The host-side success marker is emitted on a separate line. The outer task
+requires successful exit statuses from both the Jumpstarter transport and
+`tee`, plus a standalone phase marker in the captured log. The marker checker
+accepts CRLF and the terminal's bracketed-paste mode transitions at the line
+boundaries, but rejects command echoes, prompt text and substrings. Only then
+is `validated-revision` written. Transport/log capture errors and missing
+markers are reported separately.
+
 Clock synchronization is scoped to the disposable test guest. It assumes
 an accurate pipeline-node clock and requires neither RTC nor guest NTP; it
 never writes a hardware clock. Correct time is required for RPM signature

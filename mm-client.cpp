@@ -36,6 +36,7 @@
 #include "demo-modes.hpp"
 #include "controller-ui-state.hpp"
 #include "controller-profile-ui.hpp"
+#include "controller-dirty-state.hpp"
 #include "controller-auth.hpp"
 #include "fast-warning.hpp"
 
@@ -63,6 +64,7 @@ std::mutex sensors_mutex;
 sensors::ClientView sensor_view;
 std::mutex controller_mutex;
 controller::Snapshot controller_state;
+controller_ui::DirtyState controller_changes;
 demo_profiles::Packet controller_profile_reply;
 bool controller_profile_seen = false;
 bool controller_online = false;
@@ -209,6 +211,7 @@ void on_controller_status(const std::shared_ptr<vsomeip::message> &msg) {
     if (!payload || !controller::decode_snapshot(payload->get_data(), payload->get_length(), snapshot))
         return;
     std::lock_guard<std::mutex> lock(controller_mutex);
+    controller_changes.observe(snapshot.last);
     controller_state = snapshot;
     controller_seen = true;
     controller_received_at = std::chrono::steady_clock::now();
@@ -219,9 +222,21 @@ void on_controller_response(const std::shared_ptr<vsomeip::message> &msg) {
     if (!payload || !controller::decode(payload->get_data(), payload->get_length(), answer))
         return;
     std::lock_guard<std::mutex> lock(controller_mutex);
-    controller_state.last = answer;
+    controller_changes.observe(answer);
+    // An immediate PENDING reply may arrive after the final status event.
+    if (!(answer.status==controller::Status::Pending &&
+          controller_state.last.serial==answer.serial &&
+          controller_state.last.status!=controller::Status::Pending))
+        controller_state.last = answer;
 }
 void send_controller_tune(controller::Command cmd) {
+    {
+        std::lock_guard<std::mutex> lock(controller_mutex);
+        if (!controller_online || !controller_seen || !controller_state.tuning_enabled ||
+            std::chrono::steady_clock::now()-controller_received_at>std::chrono::seconds(4) ||
+            !controller_changes.begin(cmd, controller_state, controller_ui::DirtyState::Clock::now()))
+            return;
+    }
     auto request = vsomeip::runtime::get()->create_request();
     request->set_service(CONTROLLER_SERVICE_ID);
     request->set_instance(CONTROLLER_INSTANCE_ID);
@@ -370,7 +385,8 @@ enum ColorPair {
     PairMagenta = 4,
     PairMuted = 5,
     PairHeading = 6,
-    PairVideoFirst = 7
+    PairControllerTuning = 7,
+    PairVideoFirst = 8
 };
 
 int palette_color(TextColor color) {
@@ -427,6 +443,10 @@ public:
             init_pair(PairMagenta, COLOR_MAGENTA, background);
             init_pair(PairMuted, COLOR_CYAN, background);
             init_pair(PairHeading, COLOR_WHITE, background);
+            // Dedicated, non-video pair. xterm-compatible palettes expose
+            // bright yellow as index 11; use standard yellow on 8-colour terminals.
+            if (init_pair(PairControllerTuning, COLORS >= 16 ? 11 : COLOR_YELLOW, background) == ERR)
+                init_pair(PairControllerTuning, COLOR_YELLOW, COLOR_BLACK);
             colors_ = true;
         }
         if (redirect_logs) redirect_console_logs();
@@ -459,8 +479,9 @@ public:
         return get_wch(&key);
     }
 
-    void set_controller_indicator(bool authenticated, bool tuning) {
-        controller_authenticated_ = authenticated; controller_tuning_ = tuning;
+    bool set_controller_indicator(controller_auth::Indicator indicator) {
+        const bool changed=controller_indicator_!=indicator;
+        controller_indicator_=indicator; return changed;
     }
 
     void set_input_timeout(int milliseconds) const {
@@ -661,10 +682,10 @@ private:
             column < 0 || column >= video_cols_)
             return;
         int attrs = attribute(color, bold, reverse);
-        wattron(video_window_, attrs);
+        wattrset(video_window_, attrs);
         const std::string clean = printable(text);
         mvwaddnstr(video_window_, row, column, clean.c_str(), video_cols_ - column);
-        wattroff(video_window_, attrs);
+        wattrset(video_window_, A_NORMAL);
     }
 
     void draw_video_library(const mm_video::Player &player, int rows, int cols) const {
@@ -835,9 +856,9 @@ private:
                     ? base_pair : palette_color(glyph.color);
             const int attr = attribute(color, bold || glyph.color != TextColor::Default, reverse);
             wchar_t character[2] = {glyph.value, L'\0'};
-            attron(attr);
+            wattrset(stdscr, attr);
             mvaddnwstr(row, x, character, 1);
-            attroff(attr);
+            wattrset(stdscr, A_NORMAL);
             x += char_width;
         }
     }
@@ -898,8 +919,11 @@ private:
         }
         sep();
         token(parking_label(s, pending), pending || s.parking_hold_enabled ? PairWarning : PairMuted, true);
-        if (controller_authenticated_) {
-            sep(); token("C", controller_tuning_ ? PairWarning : PairGood, true);
+        using Indicator=controller_auth::Indicator;
+        if (controller_indicator_ != Indicator::Hidden) {
+            sep(); token(controller_indicator_ == Indicator::Unsaved ? "C*" : "C",
+                         controller_indicator_ == Indicator::Unsaved ? PairError :
+                         controller_indicator_ == Indicator::Tuning ? PairControllerTuning : PairGood, true);
         }
         sep();
         draw_service_status(token, "R", s.radio);
@@ -1010,6 +1034,11 @@ private:
         return out.str();
     }
 
+    static std::string overrun_text(const ServiceStatus &service) {
+        return service.availability==Availability::Available && service.cpu_metrics.available &&
+               service.overruns.seen ? std::to_string(service.overruns.value()) : "--";
+    }
+
     static std::string ram_text(const ServiceStatus &service) {
         if (!service.ram_metrics.available)
             return "--";
@@ -1069,13 +1098,15 @@ private:
              cpu_text(s.sensors, true));
         line(14, "Overrun", cpu_text(s.radio, false), cpu_text(s.engine, false),
              cpu_text(s.sensors, false));
-        line(15, "Allocated RAM", ram_text(s.radio), ram_text(s.engine),
+        line(15, "Overrun events", overrun_text(s.radio), overrun_text(s.engine),
+             overrun_text(s.sensors));
+        line(16, "Allocated RAM", ram_text(s.radio), ram_text(s.engine),
              ram_text(s.sensors));
-        line(16, "Last event", age_text(s.radio), age_text(s.engine), age_text(s.sensors));
-        line(17, "Health age", health_age_text(s.radio_health_seen, s.radio_health_at),
+        line(17, "Last event", age_text(s.radio), age_text(s.engine), age_text(s.sensors));
+        line(18, "Health age", health_age_text(s.radio_health_seen, s.radio_health_at),
              health_age_text(s.engine_health_seen, s.engine_health_at),
              health_age_text(s.sensors_health_seen, s.sensors_health_at));
-        line(18, "Health seq", s.radio_health_seen ? std::to_string(s.radio_health_sequence) : "--",
+        line(19, "Health seq", s.radio_health_seen ? std::to_string(s.radio_health_sequence) : "--",
              s.engine_health_seen ? std::to_string(s.engine_health_sequence) : "--",
              s.sensors_health_seen ? std::to_string(s.sensors_health_sequence) : "--");
         std::string direction = direction_text(s.direction);
@@ -1091,7 +1122,7 @@ private:
         case sensors::CameraState::Fault: camera = "FAULT"; break;
         case sensors::CameraState::Unknown: break;
         }
-        line(19, "Mode / Camera", "--", direction, camera);
+        line(20, "Mode / Camera", "--", direction, camera);
         std::string distances = "--";
         if (const auto *echoes = view.fresh_ultrasonic(now)) {
             std::ostringstream out;
@@ -1105,9 +1136,9 @@ private:
             }
             distances = out.str();
         }
-        line(20, "Ultrasonic (m)", "--", "--", distances);
-        if (rows > 22)
-            draw_text(22, 1, cols - 2,
+        line(21, "Ultrasonic (m)", "--", "--", distances);
+        if (rows > 23)
+            draw_text(23, 1, cols - 2,
                       "Sensors: actual worker CPU, camera frame buffers (not RSS); (demo) = metadata", PairMuted);
     }
 
@@ -1176,8 +1207,8 @@ public:
                    tune_mode ? "TUNING UNLOCKED" : "TUNING LOCKED"),
                   online && fresh ? PairGood : PairError);
         draw_text(2, 2, width - 4,
-                  diagnostics ? "C Close  D Back to resource view  Esc Back" :
-                  (tune_mode ? "C Close D Diag +/- Change Enter Apply W Save L Load" :
+                  diagnostics ? (tune_mode ? "C Close D Back Esc Back R Reset monitor counters" : "C Close  D Back to resource view  Esc Back") :
+                  (tune_mode ? "C Close D Diag +/- Change Enter Apply W Save L Load R Reset" :
                    "C Close  D CPU diagnostics  T Unlock tuning  Arrows Select"), PairMuted);
         const int xs[4] = {23, 37, 51, 65};
         draw_text(4, 2, 20, "RESOURCE / STATUS", PairMuted);
@@ -1216,7 +1247,8 @@ public:
             row(19,"Skipped / total",[&](const auto &d){return value(d.skipped)+"/"+value(d.skipped_total);});
             row(20,"Phase late max ms",[&](const auto &d){return value(d.phase_late_ms);});
             row(21,"Guest steal %",[&](const auto &d){return decimal(d.steal,100);});
-            draw_text(height-1,2,width-4,"CPU metrics: synthetic worker, work-only off-CPU; -- = not measured",PairMuted);
+            draw_text(height-1,2,width-4,profile_message.empty() ?
+                      "CPU metrics: source totals; work-only off-CPU; -- = not measured" : profile_message,PairMuted);
             refresh(); return;
         }
         auto summary_line = [&](int line, const std::string &label,
@@ -1309,7 +1341,7 @@ public:
     }
 
 private:
-    bool controller_authenticated_ = false, controller_tuning_ = false;
+    controller_auth::Indicator controller_indicator_=controller_auth::Indicator::Hidden;
     WINDOW *video_window_ = nullptr;
     int video_rows_ = 0;
     int video_cols_ = 0;
@@ -1470,6 +1502,8 @@ int main(int argc, char **argv) {
         std::uint32_t controller_serial = static_cast<std::uint32_t>(
             std::chrono::steady_clock::now().time_since_epoch().count()) & 0x3fffffffu;
         controller_ui::Profiles profiles;
+        std::uint64_t persisted_generation=0;
+        std::string tuning_message;
         std::uint32_t controller_rendered_sequence = 0;
         bool parking_pending = false;
         bool parking_target = false;
@@ -1509,6 +1543,15 @@ int main(int argc, char **argv) {
             wint_t key = 0;
             const int result = terminal.read_key(key);
             const bool tuning_available = controller_gate.visible() && controller_tuning_available();
+            bool command_pending;
+            {
+                std::lock_guard<std::mutex> lock(controller_mutex);
+                if (controller_changes.expire(input_now)) {
+                    tuning_message="SET confirmation timed out; inspect live values before saving.";
+                    redraw=true;
+                }
+                command_pending=controller_changes.pending();
+            }
             // Keep the session grant across transient disconnects; never submit
             // a stale edit. Fresh server telemetry is still required for SET.
             if (!tuning_available && profiles.open()) { profiles.unavailable(); redraw=true; }
@@ -1522,6 +1565,9 @@ int main(int argc, char **argv) {
             if (result == KEY_CODE_YES && key == KEY_RESIZE) {
                 redraw = true;
             } else if (controller_gate.prompting()) {
+                if (controller_gate.challenge()==controller_auth::Challenge::Tune && !tuning_available) {
+                    controller_gate.cancel(); flushinp(); redraw=true; continue;
+                }
                 const auto auth_now = controller_auth::Clock::now();
                 if (result == OK && key == 27) {
                     controller_gate.cancel();
@@ -1529,7 +1575,7 @@ int main(int argc, char **argv) {
                     redraw = true;
                 } else if (controller_gate.configured() && !controller_gate.cooling_down(auth_now)) {
                     if (password_enter(result, key)) {
-                        const auto decision = controller_gate.submit(auth_now);
+                        const auto decision = controller_gate.submit(auth_now, tuning_available);
                         // Drop queued input from the challenge, not controller shortcuts.
                         flushinp();
                         if (decision == controller_auth::Result::Success) {
@@ -1567,6 +1613,11 @@ int main(int argc, char **argv) {
                 if (result == OK && (key == L'd' || key == L'D')) {
                     controller_diagnostics=!controller_diagnostics;
                     controller_editing=false; controller_proposed=0; redraw=true;
+                } else if (controller_gate.can_tune(tuning_available) && result==OK && (key==L'r'||key==L'R')) {
+                    unsigned reset=0;
+                    update_state([&](ClientState &s){ reset=s.reset_monitor_overruns(input_now); });
+                    tuning_message="Monitor overrun counters reset for "+std::to_string(reset)+"/3 services (local measurement).";
+                    controller_editing=false; controller_proposed=0; redraw=true;
                 } else if (controller_diagnostics) {
                     if (result == OK && key == 27) { controller_diagnostics=false; redraw=true; }
                 } else if (result == OK && (key == L't' || key == L'T')) {
@@ -1574,8 +1625,12 @@ int main(int argc, char **argv) {
                     controller_editing = false; controller_proposed = 0; redraw = true;
                 } else if (controller_gate.can_tune(tuning_available) && result==OK && (key==L'w'||key==L'W'||key==L'l'||key==L'L')) {
                     controller_editing=false; controller_proposed=0;
-                    if(key==L'w'||key==L'W') profiles.begin_save();
-                    else profiles.begin_load(input_now,controller_serial,send_controller_profile);
+                    if (command_pending) tuning_message="Wait for SET confirmation before saving or loading.";
+                    else {
+                        tuning_message.clear();
+                        if(key==L'w'||key==L'W') profiles.begin_save();
+                        else profiles.begin_load(input_now,controller_serial,send_controller_profile);
+                    }
                     redraw=true;
                 } else if ((result == KEY_CODE_YES && key == KEY_UP) ||
                            (result == OK && key == L'k')) {
@@ -1623,7 +1678,10 @@ int main(int argc, char **argv) {
                     cmd.knob = row.knob;
                     cmd.value = controller_proposed;
                     cmd.status = controller::Status::Pending;
-                    if (controller::valid(cmd) && controller_tuning_available()) send_controller_tune(cmd);
+                    if (command_pending) tuning_message="Wait for SET confirmation.";
+                    else if (controller::valid(cmd) && controller_tuning_available()) {
+                        tuning_message.clear(); send_controller_tune(cmd);
+                    }
                     controller_editing = false; redraw = true;
                 }
             } else if (result == OK && (key == L's' || key == L'S')) {
@@ -1748,7 +1806,9 @@ int main(int argc, char **argv) {
                 last_media_active = moving_media;
                 last_media_report = now;
             }
-            terminal.set_controller_indicator(controller_gate.authenticated(), controller_gate.tuning_granted());
+            bool dirty;
+            { std::lock_guard<std::mutex> lock(controller_mutex); dirty=controller_changes.dirty(); }
+            redraw |= terminal.set_controller_indicator(controller_gate.indicator(dirty));
             if (controller_gate.prompting()) {
                 if (redraw || now - last_rendered >= std::chrono::seconds(1)) {
                     const bool cooling = controller_gate.cooling_down(now);
@@ -1759,8 +1819,10 @@ int main(int argc, char **argv) {
                         std::to_string(controller_gate.retry_seconds(now)) + "s";
                     else if (controller_gate.input().invalid()) message = "Invalid/too long input; clear and try again";
                     else if (controller_gate.failed()) message = "Access denied. Try again";
-                    else message = "Enter your controller PIN / password";
-                    terminal.render_password("CONTROLLER ACCESS",
+                    else message = controller_gate.challenge()==controller_auth::Challenge::Tune ?
+                        "Confirm PIN / password to unlock tuning" : "Enter your controller PIN / password";
+                    terminal.render_password(controller_gate.challenge()==controller_auth::Challenge::Tune ?
+                        "CONTROLLER TUNING ACCESS" : "CONTROLLER ACCESS",
                         controller_gate.input(), message, configured && !cooling);
                     last_rendered = now; redraw = false;
                 }
@@ -1784,6 +1846,11 @@ int main(int argc, char **argv) {
                     if(reply_seen) redraw|=profiles.receive(profile_reply,demo_profiles::active(),ctrl,now,controller_serial,send_controller_tune);
                     redraw|=profiles.tick(ctrl,now,controller_serial,send_controller_tune);
                 }
+                if (profiles.persisted_generation()!=persisted_generation) {
+                    persisted_generation=profiles.persisted_generation();
+                    std::lock_guard<std::mutex> lock(controller_mutex);
+                    controller_changes.persisted(); redraw=true;
+                }
                 if(profiles.open()) {
                     if(redraw||now-last_rendered>=std::chrono::seconds(1)){
                         terminal.render_profiles(profiles);last_rendered=now;redraw=false;
@@ -1792,7 +1859,8 @@ int main(int argc, char **argv) {
                     ctrl.sequence != controller_rendered_sequence) {
                     terminal.render_controller(ctrl, online, fresh,
                         controller_gate.can_tune(online && fresh && ctrl.tuning_enabled), controller_selected,
-                        controller_editing, controller_proposed,controller_diagnostics,profiles.message());
+                        controller_editing, controller_proposed,controller_diagnostics,
+                        tuning_message.empty()?profiles.message():tuning_message);
                     controller_rendered_sequence = ctrl.sequence;
                     last_rendered = now; redraw = false;
                 }

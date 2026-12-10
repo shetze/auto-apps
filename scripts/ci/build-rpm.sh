@@ -11,6 +11,7 @@ done
 python3 -c 'import yaml' # configuration tests must not be silently skipped
 python3 tests/ci/test_render_manifest.py
 python3 tests/ci/test_boot_test.py
+python3 tests/ci/test_validation_marker.py
 python3 tests/ci/test_qmc_target_validation.py
 python3 tests/ci/test_selinux_packaging.py
 python3 tests/ci/test_buildah_pipeline.py

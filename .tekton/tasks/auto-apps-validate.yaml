@@ -53,6 +53,7 @@ spec:
       # Verify prerequisites before acquiring a lease or flashing a device.
       test -s scripts/ci/validate-target.sh
       test -s .ci-artifacts/metadata.json
+      test -s scripts/ci/check-validation-marker.py
       args=()
       for label in "$@"; do args+=(-l "$label"); done
       echo "Acquiring Jumpstarter lease using client $CLIENT_NAME"
@@ -64,7 +65,7 @@ spec:
       echo "Acquired lease $lease"
       # HOME is isolated, as in the example: use the exporter's scoped OCI pull
       # credentials, rather than forwarding this pod's unrelated Tekton pull auth.
-      timeout --kill-after=15 650 jmp shell --client-config "$JMP_CLIENT_CONFIG" --lease "$lease" <<EOF | tee .ci-artifacts/flash.log
+      if timeout --kill-after=15 650 jmp shell --client-config "$JMP_CLIENT_CONFIG" --lease "$lease" <<EOF | tee .ci-artifacts/flash.log
       set -e
       j --help
       j "$CONSOLE_DRIVER" pipe --help
@@ -73,16 +74,31 @@ spec:
       echo AUTO_APPS_CI_FLASHED
       exit
       EOF
-      tr -d '\r' < .ci-artifacts/flash.log | grep -x 'AUTO_APPS_CI_FLASHED'
+      then
+          echo 'CI: flash transport exited successfully'
+      else
+          codes=("${PIPESTATUS[@]}")
+          echo "CI: flash transport/log capture failed (jmp/timeout=${codes[0]}, tee=${codes[1]})" >&2
+          exit 1
+      fi
+      python3 scripts/ci/check-validation-marker.py flash .ci-artifacts/flash.log
       # Verify actual guest exit status, not merely a successful jmp shell.
       # Bound the complete serial operation independently of per-expect deadlines.
-      timeout --kill-after=15 1100 jmp shell --client-config "$JMP_CLIENT_CONFIG" --lease "$lease" <<EOF | tee .ci-artifacts/validation.log
+      if timeout --kill-after=15 1100 jmp shell --client-config "$JMP_CLIENT_CONFIG" --lease "$lease" <<EOF | tee .ci-artifacts/validation.log
       set -e
       python3 tests/ci/boot_test.py --revision $REVISION --console-driver $CONSOLE_DRIVER --validation-script scripts/ci/validate-target.sh --metadata .ci-artifacts/metadata.json
       exit
       EOF
-      tr -d '\r' < .ci-artifacts/validation.log | grep -x 'AUTO_APPS_CI_VALIDATION_PASSED'
+      then
+          echo 'CI: validation transport exited successfully'
+      else
+          codes=("${PIPESTATUS[@]}")
+          echo "CI: validation transport/log capture failed (jmp/timeout=${codes[0]}, tee=${codes[1]})" >&2
+          exit 1
+      fi
+      python3 scripts/ci/check-validation-marker.py validation .ci-artifacts/validation.log
       printf '%s' "$REVISION" > "$(results.validated-revision.path)"
+      echo "CI: validated-revision result written: $REVISION"
     env:
     - name: RUN_NAME
       value: $(params.run-name)

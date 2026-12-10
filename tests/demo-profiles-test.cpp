@@ -56,6 +56,7 @@ int main(int argc,char **argv) {
     ui.confirm(now,serial,send);assert(pending.op==Operation::Save&&pending.name=="test");
     reply=pending;reply.status=Status::Ok;
     assert(ui.receive(reply,c,state,now,serial,tune)&&!ui.open());
+    assert(ui.persisted_generation()==1);
     ui.begin_load(now,serial,send);reply=pending;reply.status=Status::Ok;reply.data="defaults\ntest\n";
     assert(ui.receive(reply,c,state,now,serial,tune));ui.move(1);ui.confirm(now,serial,send);
     assert(pending.name=="test" && pending.op==Operation::Load);
@@ -66,12 +67,14 @@ int main(int argc,char **argv) {
     state.last=pending_cmd;state.last.status=Status::Failed;
     assert(ui.tick(state,now,serial,tune)&&!ui.open()&&sent==2);
     assert(ui.message().find("partially applied")!=std::string::npos);
+    assert(ui.persisted_generation()==1);
     state.last.status=Status::Ok;
     ui.begin_load(now,serial,send);reply=pending;reply.status=Status::Ok;reply.data="test\n";
     assert(ui.receive(reply,c,state,now,serial,tune));ui.confirm(now,serial,send);
     reply=pending;reply.status=Status::Ok;reply.data=serialize(wanted);assert(ui.receive(reply,c,state,now,serial,tune));
     while(ui.open()){state.last=pending_cmd;state.last.status=Status::Ok;assert(ui.tick(state,now,serial,tune));}
     assert(ui.message().find("Loaded profile test")!=std::string::npos);
+    assert(ui.persisted_generation()==2);
     // Root-only filesystem store. No arbitrary names or symlinks.
     if(geteuid()==0){
         char tmp[]="/tmp/auto-apps-profile-test-XXXXXX";assert(mkdtemp(tmp));

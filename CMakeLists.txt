@@ -36,7 +36,7 @@ add_executable(multimedia-service mm-service.cpp vsomeip-identity.hpp services.h
 target_link_libraries(multimedia-service  vsomeip3 ${Boost_LIBRARIES})
 
 add_executable(multimedia-client mm-client.cpp controller-auth.cpp controller-auth.hpp mm-video.cpp mm-video.hpp vsomeip-identity.hpp
-               mm-client-state.hpp demo-health.hpp demo-modes.hpp services.hpp
+               mm-client-state.hpp controller-dirty-state.hpp demo-health.hpp demo-modes.hpp services.hpp
                sensors-protocol.hpp sensors-client-state.hpp)
 target_include_directories(multimedia-client PRIVATE ${CURSES_INCLUDE_DIRS} ${LIBCACA_INCLUDE_DIR})
 target_compile_definitions(multimedia-client PRIVATE
@@ -139,6 +139,9 @@ if(BUILD_TESTING)
     target_include_directories(controller-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(controller-test pthread)
     add_test(NAME controller-test COMMAND controller-test)
+    add_executable(controller-session-test tests/controller-session-test.cpp controller-dirty-state.hpp mm-client-state.hpp)
+    target_include_directories(controller-session-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME controller-session-test COMMAND controller-session-test)
     add_executable(demo-profiles-test tests/demo-profiles-test.cpp)
     target_include_directories(demo-profiles-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME demo-profiles-test COMMAND demo-profiles-test ${CMAKE_CURRENT_SOURCE_DIR}/config/defaults)

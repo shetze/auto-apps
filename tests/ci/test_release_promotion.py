@@ -50,7 +50,7 @@ class PipelineContract(unittest.TestCase):
         self.assertIn('export HOME=$(mktemp -d)', script)
         self.assertIn('test -s "$JMP_CLIENT_CONFIG"', script)
         self.assertIn('validated-revision', [r['name'] for r in validate['results']])
-        self.assertLess(script.index("grep -x 'AUTO_APPS_CI_VALIDATION_PASSED'"), script.index('$(results.validated-revision.path)'))
+        self.assertLess(script.index("check-validation-marker.py validation .ci-artifacts/validation.log"), script.index('$(results.validated-revision.path)'))
         cleanup = load('.tekton/tasks/auto-apps-cleanup.yaml')['spec']['steps'][0]['script']
         self.assertIn('jmp delete leases --client-config "$JMP_CLIENT_CONFIG" "$lease"', cleanup)
 

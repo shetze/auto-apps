@@ -157,8 +157,8 @@ void Gate::begin_open() {
     input_.clear(); failed_ = false; challenge_ = Challenge::Open;
 }
 void Gate::begin_tune(bool available) {
-    if (!authenticated_ || !visible_ || prompting() || !available) return;
-    tuning_ = true;
+    if (!authenticated_ || !visible_ || prompting() || !available || tuning_) return;
+    input_.clear(); failed_ = false; challenge_ = Challenge::Tune;
 }
 void Gate::cancel() {
     input_.clear(); failed_ = false; challenge_ = Challenge::None;
@@ -166,8 +166,11 @@ void Gate::cancel() {
 void Gate::close() {
     cancel(); visible_ = false;
 }
-Result Gate::submit(Clock::time_point now) {
+Result Gate::submit(Clock::time_point now, bool available) {
     if (!prompting()) return Result::Unavailable;
+    if (challenge_ == Challenge::Tune && (!visible_ || !authenticated_ || !available)) {
+        cancel(); return Result::Unavailable;
+    }
     if (!configured()) { input_.clear(); return Result::NotConfigured; }
     if (cooling_down(now)) { input_.clear(); return Result::RetryLater; }
     const bool accepted = verifier_.verify(input_);
@@ -177,8 +180,8 @@ Result Gate::submit(Clock::time_point now) {
         retry_at_ = now + std::chrono::seconds(2);
         return Result::Rejected;
     }
-    authenticated_ = true;
-    visible_ = true;
+    if (challenge_ == Challenge::Tune) tuning_ = true;
+    else { authenticated_ = true; visible_ = true; }
     cancel();
     return Result::Success;
 }

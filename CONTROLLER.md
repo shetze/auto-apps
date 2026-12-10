@@ -177,10 +177,13 @@ requires OpenSSL development headers (`openssl-devel` on AutoSD/Fedora).
   radio-client process. Escape cancels the prompt without opening the view.
   Subsequent opens in the same process need no password. The `C` shortcut is
   not advertised in the radio status line before authentication; it appears
-  green after authentication and yellow once the session has unlocked tuning.
-- `T`: while in the resource view, enable `[EDIT]` without a second password
-  check. This requires a connected, fresh Controller with server tuning
-  enabled. The tuning grant lasts until the radio client exits (`Q`); pressing
+  green after view authentication, yellow after tuning authentication, and red
+  (`C*`) when the session has confirmed unsaved changes.
+- `T`: while in the resource view, open a separate masked confirmation prompt
+  for the same PIN/password before first enabling `[EDIT]`. This requires a
+  connected, fresh Controller with server tuning enabled, both when opening
+  the prompt and when accepting it. Cancel or an incorrect PIN leaves tuning
+  locked. The tuning grant lasts until the radio client exits (`Q`); pressing
   `T` again is idempotent and does not lock the session.
 - In a prompt, use Enter to confirm, Backspace to delete, Ctrl+U to clear and
   Escape to cancel. All ordinary keys (including `C`, `T`, `Q`, `+` and `-`)
@@ -201,7 +204,17 @@ requires OpenSSL development headers (`openssl-devel` on AutoSD/Fedora).
   The name and selection dialogs are modal; Escape cancels. See
   [CONFIGURATION.md](CONFIGURATION.md) for profile schema and application
   semantics. Loading requires compatible startup-only fields and sends
-  one confirmed live SET at a time; it is not an atomic transaction.
+  one confirmed live SET at a time; it is not an atomic transaction. A
+  successful save or complete load clears the session's unsaved indicator.
+  Failed, cancelled or incomplete operations do not clear it. A confirmed
+  SET that changes a value marks the setting unsaved; reverting it to its
+  pre-edit value clears that setting's flag. Proposals, failed commands and
+  automatic CPU mitigation alone do not set the flag. The indicator tracks
+  confirmed client-initiated changes, not other clients or external changes.
+- `R`: in unlocked tuning (resource or diagnostic view), reset the local
+  interference-monitor overrun measurement for all services with fresh CPU
+  telemetry. The result states how many of the three services were reset.
+  This is a measurement action, not a profile setting or a remote SET.
 
 Confirmation is asynchronous; `APPLIED` appears only after a matching
 service/helper response. Closing the view or exiting the client does not undo
@@ -296,8 +309,14 @@ uses `/proc/thread-self/schedstat` during work; max is the greatest cumulative
 runqueue wait of one completed job, **not** the maximum single descheduling
 interval. It is unknown if schedstats is unavailable. Guest steal is an
 aggregate `/proc/stat` delta; zero does not establish host isolation.
-Counters are local to the service lifetime. The displayed work-miss rate
-is based on observed windows (up to 60 seconds; at least 10 seconds coverage),
+Source counters are cumulative over the service lifetime. The `Overrun events`
+row in the interference monitor shows the work-overrun count for Engine and
+Multimedia, and the frame-deadline miss count for Sensors. `R` establishes a
+local zero reference for the current client without clearing source counters,
+health, the miss-rate window, or automatic mitigation. A detected provider
+counter/sequence restart starts a new measurement epoch; a mere disconnect
+preserves the reference. The diagnostics page continues to show source totals.
+The displayed work-miss rate is based on observed windows (up to 60 seconds; at least 10 seconds coverage),
 not on a single instantaneous health flag.
 
 ### Two-vCPU virtual baseline

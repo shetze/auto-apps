@@ -98,6 +98,7 @@ int main(int argc, char **argv) {
 
     Gate gate(parsed);
     CHECK(!gate.visible() && !gate.tuning() && !gate.prompting());
+    CHECK(gate.indicator(false) == Indicator::Hidden);
     gate.begin_tune(true); // cannot tune before view authentication
     CHECK(!gate.tuning() && !gate.prompting());
     gate.begin_open();
@@ -119,8 +120,28 @@ int main(int argc, char **argv) {
     CHECK(!gate.visible() && !gate.tuning());
     gate.begin_open(); // already authenticated; no second password
     CHECK(gate.visible() && !gate.tuning() && !gate.prompting());
+    CHECK(gate.indicator(false) == Indicator::View);
     gate.begin_tune(true);
+    CHECK(gate.visible() && !gate.tuning() && gate.challenge() == Challenge::Tune);
+    CHECK(gate.indicator(false) == Indicator::View);
+    type(gate.input(), "incorrect");
+    CHECK(gate.submit(now, true) == Result::Rejected);
+    CHECK(!gate.tuning() && gate.failed());
+    gate.cancel(); gate.begin_tune(true);
+    type(gate.input(), "C+tQ- 9261");
+    CHECK(gate.submit(now, true) == Result::RetryLater);
+    now += std::chrono::seconds(2);
+    type(gate.input(), "C+tQ- 9261");
+    CHECK(gate.submit(now, false) == Result::Unavailable); // permission lost
+    CHECK(!gate.tuning() && !gate.prompting() && gate.visible());
+    gate.begin_tune(true); gate.cancel();
+    CHECK(!gate.tuning() && !gate.prompting());
+    gate.begin_tune(true);
+    type(gate.input(), "C+tQ- 9261");
+    CHECK(gate.submit(now, true) == Result::Success);
     CHECK(gate.visible() && gate.tuning() && !gate.prompting());
+    CHECK(gate.indicator(false) == Indicator::Tuning);
+    CHECK(gate.indicator(true) == Indicator::Unsaved);
     gate.begin_tune(true); // T is idempotent after session tuning is enabled
     CHECK(gate.tuning());
     gate.begin_tune(false); // availability is checked independently by UI
@@ -143,6 +164,9 @@ int main(int argc, char **argv) {
     type(factory_session.input(), "1234");
     CHECK(factory_session.submit(now) == Result::Success);
     factory_session.begin_tune(true);
+    CHECK(factory_session.challenge() == Challenge::Tune && !factory_session.tuning());
+    type(factory_session.input(), "1234");
+    CHECK(factory_session.submit(now, true) == Result::Success);
     CHECK(factory_session.tuning() && !factory_session.prompting());
     std::cout << "controller authentication tests passed\n";
 }
