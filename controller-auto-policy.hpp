@@ -68,7 +68,7 @@ public:
 
     Decision health(const demo_health::Message &data, Clock::time_point now,
                     bool enabled, bool online, bool value_ready) {
-        // v1 off-CPU includes intentional sleep. Only distinct v2 windows
+        // Basic off-CPU metrics include intentional sleep. Only distinct CPU windows
         // with completed jobs can drive the regulator; forced RAM/phase
         // notifications repeating a window must never count again.
         if (pending_ != Action::None || manual_pending_ || !enabled || !online ||

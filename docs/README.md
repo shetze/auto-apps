@@ -5,7 +5,8 @@ typical automotive applications use SOME/IP to talk to each
 other. These apps work both natively and in a container.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for deployment, components, sequences,
-state machines and editable draw.io diagrams. Commands and relative file paths
+state machines and editable draw.io diagrams, and [PROTOCOLS.md](PROTOCOLS.md)
+for service IDs, message layouts and validation rules. Commands and relative file paths
 in this guide assume the repository root unless stated otherwise.
 
 ## QM runtime (AutoSD 10)
@@ -155,9 +156,11 @@ It never automatically changes actual cgroup limits or real-time scheduling.
 Disabling the switch leaves the confirmed current budget in place. Save the
 profile as `defaults` if the chosen switch position should survive a reboot.
 
-The Controller status wire format is **ATC6**. Engine and Multimedia publish
-`demo_health` v3 windows with shared-mutex metrics; Sensors publishes v1. Deploy matching applications
-and native resource agents together. Press `D` in the Controller view
+The Controller publishes **ATS1** status snapshots. All three workload services
+use the fixed **ATH1** health payload; Sensors reports basic health, while Engine
+and Multimedia also report CPU windows and shared-mutex metrics when valid.
+Magic values identify message types, not layout versions. Deploy matching applications
+and native resource agents together; see [PROTOCOLS.md](PROTOCOLS.md). Press `D` in the Controller view
 to cycle CPU diagnostics, shared-mutex diagnostics and the resource view. See **[CONTROLLER.md](CONTROLLER.md)** for
 architecture, tuning controls, security
 boundaries, target-system checks, and integration limitations. This is a
@@ -250,9 +253,8 @@ This independent simulation service listens to engine direction and generates
 rear-view camera frames plus four ultrasonic distances over local SOME/IP IPC.
 It requires no actual camera or ultrasonic hardware. It additionally publishes
 an independent **1 Hz health heartbeat** (`0x8004`, eventgroup `0x4009`) using
-the 48-byte `demo_health` v1 protocol. The shared decoder also
-accepts the Engine/Multimedia 116-byte v2 diagnostic windows and 160-byte v3
-windows including shared-mutex diagnostics. The metrics
+the same 164-byte `ATH1` format as Engine and Multimedia. Sensors leaves
+the synthetic CPU-window and shared-mutex validity fields unset. The metrics
 come from the actual sensors worker thread (thread CPU time, elapsed time,
 frame deadline misses and retained camera payload buffer capacity); this is
 not whole-process RSS. An optional synthetic sensors CPU/RAM/MUTEX
@@ -371,7 +373,7 @@ restored. While reverse is active, `V` may close an open video library and `M`
 may collapse an open monitor; `X` cannot dismiss the automatic camera overlay.
 `Q` still exits. The simple radio display never forces the camera open.
 
-Four versioned, independent SOME/IP field/eventgroups are provided by service
+Four independent SOME/IP fields/eventgroups are provided by service
 `0x1003`, instance `0x0001`:
 
 | Event | Eventgroup | Meaning / wire format |
@@ -379,7 +381,7 @@ Four versioned, independent SOME/IP field/eventgroups are provided by service
 | `0x8001` | `0x4005` | `CAM1`: camera frame with width, height, epoch, sequence, printable ASCII/color cells |
 | `0x8002` | `0x4006` | `ULT1`: four ultrasonic distances in mm, validity mask, epoch, sequence |
 | `0x8003` | `0x4007` | `CST1`: inactive/active/fault, epoch and sequence (1 Hz heartbeat) |
-| `0x8004` | `0x4009` | `demo_health` v1: CPU/RAM health, real sensors-worker CPU share, frame overrun, buffer bytes, health sequence (1 Hz) |
+| `0x8004` | `0x4009` | `ATH1`: CPU/RAM health, real sensors-worker CPU share, frame overrun, buffer bytes, health sequence (1 Hz) |
 
 **Transport:** Applications use the shared Unix-domain SOME/IP IPC route
 (`/usr/share/auto-apps/vsomeip-ipc.json`); the sensor service is not exposed as
@@ -436,7 +438,7 @@ Root systemd creates and listens on
 `auto-apps-controller-host-agent.socket`.  QM systemd separately creates
 `/run/auto-apps-qm-agent/qm.sock` through
 `auto-apps-qm-resource-agent.socket`.  Both are **AF_UNIX SOCK_SEQPACKET**
-listeners (28-byte ATC1 commands and 12/40-byte ATR1 read requests/replies), mode `0600` in
+listeners (24-byte ATC1 commands and 12/40-byte ATR1 read requests/replies), mode `0600` in
 private directories.  The shared `controller-host-agent` binary consumes
 systemd's single inherited FD (fd 3) and never calls `bind()`, `chmod()` or
 `unlink()` on these sockets. It validates `LISTEN_PID`, `LISTEN_FDS`, socket

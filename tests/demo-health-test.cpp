@@ -29,8 +29,8 @@ int main() {
 
     auto wire = demo_health::encode(outgoing);
     assert(wire.size() == demo_health::kPayloadSize);
-    assert(wire[0] == demo_health::kVersion);
-    assert(wire[4] == 1 && wire[5] == 2 && wire[6] == 3 && wire[7] == 4);
+    assert(demo_health::kPayloadSize == 164 && demo_health::read_u32(wire.data()) == 0x41544831u);
+    assert(wire[8] == 1 && wire[9] == 2 && wire[10] == 3 && wire[11] == 4);
     demo_health::Message incoming;
     assert(demo_health::decode(wire.data(), wire.size(), incoming));
     assert(incoming.sequence == outgoing.sequence);
@@ -42,14 +42,27 @@ int main() {
     assert(incoming.ram_allocation_failures == 3);
     assert(!demo_health::decode(wire.data(), wire.size() - 1, incoming));
     assert(!demo_health::decode(nullptr, wire.size(), incoming));
-    wire[0] = 2;
-    assert(!demo_health::decode(wire.data(), wire.size(), incoming));
-    wire[0] = demo_health::kVersion;
-    wire[1] = 99;
-    assert(!demo_health::decode(wire.data(), wire.size(), incoming));
-    wire[1] = static_cast<std::uint8_t>(outgoing.cpu);
-    wire[3] = 0x80;
-    assert(!demo_health::decode(wire.data(), wire.size(), incoming));
+    assert(!incoming.window_valid && !incoming.shared_mutex.valid);
+    assert(demo_health::encode(incoming) == wire);
+    for (auto size : {48u,116u,160u}) {
+        std::vector<std::uint8_t> obsolete(size,0);
+        obsolete[0] = size == 48 ? 1 : size == 116 ? 2 : 3;
+        assert(!demo_health::decode(obsolete.data(),obsolete.size(),incoming));
+    }
+    auto extra = wire; extra.push_back(0);
+    assert(!demo_health::decode(extra.data(),extra.size(),incoming));
+    auto invalid = wire; invalid[0] = 0;
+    assert(!demo_health::decode(invalid.data(),invalid.size(),incoming));
+    invalid = wire; invalid[4] = 99;
+    assert(!demo_health::decode(invalid.data(),invalid.size(),incoming));
+    invalid = wire; invalid[6] = 0x80;
+    assert(!demo_health::decode(invalid.data(),invalid.size(),incoming));
+    invalid = wire; invalid[6] |= demo_health::kCpuActive;
+    assert(!demo_health::decode(invalid.data(),invalid.size(),incoming));
+    invalid = wire; invalid[6] |= demo_health::kWindowValid;
+    assert(!demo_health::decode(invalid.data(),invalid.size(),incoming));
+    invalid = wire; invalid[7] = 1;
+    assert(!demo_health::decode(invalid.data(),invalid.size(),incoming));
 
     mm_ui::ClientState client;
     client.engine_availability(true);

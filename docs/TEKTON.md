@@ -672,7 +672,7 @@ The guest checks, as root on the demo QEMU target:
   the profile (one percentage point memory tolerance), kernel `memory.max`, and no
   independent finite qmc payload memory cap; log the actual cgroup and slice;
   identical shared-mutex device/inode in Root and both application containers,
-  and valid mapping telemetry plus the configured initial modes in ATC6 snapshots;
+  and valid mapping telemetry plus the configured initial modes in ATS1 snapshots;
 - a single QM `routingmanagerd` process, with both Root routing units masked
   and inactive, and no Root client dependency on QM or those units;
 - controlled cold client startup on the **disposable CI guest**: stop QM,

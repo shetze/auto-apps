@@ -92,11 +92,11 @@ void test_good_activation() {
         std::uint8_t raw[64];
         const auto read_bytes = recv(peer, raw, sizeof raw, 0);
         controller::Command command;
-        if (read_bytes != 28 || !controller::decode(raw, 28, command)) _exit(4);
+        if (read_bytes != static_cast<ssize_t>(controller::kCommandBytes) || !controller::decode(raw, static_cast<std::size_t>(read_bytes), command)) _exit(4);
         command.status = controller::Status::Ok;
         command.value = 11;
         const auto reply = controller::encode(command);
-        if (send(peer, reply.data(), reply.size(), MSG_NOSIGNAL) != 28) _exit(5);
+        if (send(peer, reply.data(), reply.size(), MSG_NOSIGNAL) != static_cast<ssize_t>(controller::kCommandBytes)) _exit(5);
         close(peer);
         close(fd);
         // Unlike the legacy helper, the activated process leaves the inode

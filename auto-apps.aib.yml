@@ -166,7 +166,7 @@ content:
         [Install]
         WantedBy=sockets.target
     # The Root systemd manager owns the private resource-helper listening
-    # socket.  The 28-byte protocol uses SOCK_SEQPACKET, NOT SOCK_STREAM.
+    # socket.  The 24-byte command protocol uses SOCK_SEQPACKET, NOT SOCK_STREAM.
     - path: /usr/lib/systemd/system/auto-apps-controller-host-agent.socket
       text: |
         [Unit]

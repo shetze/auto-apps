@@ -4,7 +4,8 @@
 helpers, the SOME/IP applications, and their configuration and verification
 paths. This is an implementation description, not a normative safety concept.
 For day-to-day operations see [Demo overview](README.md), [Controller](CONTROLLER.md),
-[Configuration](CONFIGURATION.md), [SELinux packaging](SELINUX-PACKAGING.md)
+[Configuration](CONFIGURATION.md), [Protocols](PROTOCOLS.md),
+[SELinux packaging](SELINUX-PACKAGING.md)
 and [CI/CD](TEKTON.md).
 
 The diagrams are UML deployment, component, sequence and state-machine views.
@@ -271,8 +272,9 @@ busy-loop iteration counts. It records work execution, off-CPU time while
 work is outstanding, release delay, runqueue timing where available, work
 misses, cycle misses and skipped releases. It aggregates windows without
 counting intentional periodic sleep as work interference. `demo-health.hpp`
-encodes health v3 for Engine and Multimedia (v2 CPU windows plus shared-mutex
-metrics); Sensors retains v1. Decoders also accept the earlier v1/v2 formats.
+encodes a single fixed ATH1 health payload for all three workload services.
+Engine and Multimedia report valid CPU windows and shared-mutex metrics when
+available; Sensors reports basic worker health without those measurements.
 A forced report may repeat the same window sequence, so duplicated windows
 are not independent observations. Kernel diagnostics (for example scheduler
 statistics and guest steal) can be unavailable.
@@ -306,10 +308,16 @@ from crossing a lost routing session.
 
 | Contract | Implementation / purpose |
 | --- | --- |
-| `ATC1` | Fixed 28-byte network-order command with serial, target, knob, value, status. Controller/AutoLoad (target 4, knob 8, 0/1) remains local. SharedMutex (knob 9, 0/1/2) is supported only by Engine and Multimedia. Existing knob IDs are preserved. |
+| `ATC1` | Fixed 24-byte network-order command with serial, target, knob, value, status. Controller/AutoLoad (target 4, knob 8, 0/1) remains local. SharedMutex (knob 9, 0/1/2) is supported only by Engine and Multimedia. Existing knob IDs are preserved. |
 | `ATR1` | Read-only batch resource query and reply (three knobs and effective parent CPU mask), used for periodic observation. |
-| `ATC6` | Status snapshot (1 Hz); extends ATC5 with a shared-mutex knob/status and separate metrics per resource node. New decoder accepts ATC3/ATC4/ATC5 with missing fields unknown. Old clients cannot decode ATC6. |
+| `ATS1` | Fixed 984-byte status snapshot (1 Hz); four complete resource nodes with CPU and shared-mutex diagnostics, last command, and automatic policy state. |
+| `ATH1` | Fixed 164-byte workload health payload; validity bits distinguish measured from unavailable data. |
 | `ATP1` | Bounded List/Load/Save profile packet, name and canonical numeric data. Root helper validates and stores files. |
+
+The type identifiers are stable labels, not layout versions. There is one
+current layout per message type; deploy matched peers without a compatibility
+decoder. The complete wire layouts and SOME/IP IDs are in
+[PROTOCOLS.md](PROTOCOLS.md).
 
 The authenticated console uses `ATC1` via Controller. Controller validates
 client ID, server tuning permission, serial, target and bounds; accepted
@@ -461,7 +469,7 @@ older standalone Quadlets as a replacement for the AIB composition.
 The Tekton pipeline in `.tekton/` builds and verifies the RPMs and container
 image, prepares and validates the target through Jumpstarter, and publishes
 only accepted artifacts according to [TEKTON.md](TEKTON.md). The read-only
-CI controller probe observes distinct fresh ATC6 snapshots and verifies the
+CI controller probe observes distinct fresh ATS1 snapshots and verifies the
 initial Engine Parking/hold state, actual Engine CPU budget, policy switch
 and resource settings against the staged profile, including both shared-mutex
 modes and successful mappings. `scripts/ci/validate-target.sh`

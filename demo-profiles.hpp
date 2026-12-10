@@ -157,7 +157,7 @@ inline bool snapshot_values(const controller::Snapshot &s, Config &c) {
     if(!copy.valid()) return false;
     c=copy; return true;
 }
-// One additional bounded, versioned request/reply protocol. Names cannot be
+// One additional bounded, type-tagged request/reply protocol. Names cannot be
 // paths. Save payload is a canonical numeric profile, never executable text.
 enum class Operation : std::uint32_t { List=1, Load=2, Save=3 };
 struct Packet {

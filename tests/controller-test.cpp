@@ -13,7 +13,12 @@ int main() {
     Command set{15, Target::Qm, Knob::MemoryMax, 40, Status::Pending};
     assert(valid(set));
     auto raw = encode(set);
+    const Bytes expected_command{0x41,0x54,0x43,0x31, 0,0,0,15, 0,0,0,0,
+                                 0,0,0,1, 0,0,0,40, 0,0,0,5};
+    assert(raw == expected_command && raw.size() == kCommandBytes);
     Command got;
+    auto obsolete_command=raw; obsolete_command.insert(obsolete_command.begin()+4,{0,0,0,1});
+    assert(!decode(obsolete_command.data(),obsolete_command.size(),got));
     assert(decode(raw.data(),raw.size(),got));
     assert(got.serial == 15 && got.value == 40 && got.target == Target::Qm);
     set.value = 41; assert(!valid(set));
@@ -69,13 +74,29 @@ int main() {
     assert(decode_snapshot(bytes.data(), bytes.size(), decoded));
     assert(decoded.sequence == 128 && decoded.tuning_enabled == 1 && decoded.auto_enabled==1);
     assert(decoded.nodes[1].values[index(Knob::SharedMutex)]==2 && decoded.nodes[1].shared_mutex.contentions==18);
-    auto v5=bytes; v5.resize(kV5SnapshotBytes);v5[3]=0x35;
-    Snapshot previous;assert(decode_snapshot(v5.data(),v5.size(),previous) && previous.nodes[1].values[7]==0xffffffffu && !previous.nodes[1].shared_mutex.valid);
-    auto bad_mutex=bytes;bad_mutex[kV5SnapshotBytes+3]=3;
-    assert(!decode_snapshot(bad_mutex.data(),bad_mutex.size(),previous));
-    auto legacy=bytes; legacy.resize(kV4SnapshotBytes); legacy[3]=0x34;
-    Snapshot old; assert(decode_snapshot(legacy.data(),legacy.size(),old) && old.auto_enabled==0xffffffffu);
-    auto corrupt=bytes; corrupt[kV5SnapshotBytes-1]=2;
+    assert(kNodeBytes == 228 && kSnapshotBytes == 984);
+    assert(get(bytes.data()) == 0x41545331u && get(bytes.data()+4) == 128);
+    assert(get(bytes.data()+8+4*kNodeBytes) == kMagic);
+    assert(encode(decoded) == bytes);
+    Snapshot old;
+    // Reject obsolete message types, even with the current exact length.
+    for (auto digit : {0x33,0x34,0x35,0x36}) {
+        auto obsolete=bytes; obsolete[2]='C'; obsolete[3]=digit;
+        assert(!decode_snapshot(obsolete.data(),obsolete.size(),old));
+    }
+    assert(!decode_snapshot(nullptr,bytes.size(),old));
+    assert(!decode_snapshot(bytes.data(),bytes.size()-1,old));
+    auto extra=bytes; extra.push_back(0);
+    assert(!decode_snapshot(extra.data(),extra.size(),old));
+    auto bad_mutex=bytes; bad_mutex[8+ kNodeBytes + (3+7)*4+3]=3;
+    assert(!decode_snapshot(bad_mutex.data(),bad_mutex.size(),old));
+    auto bad_metrics=bytes; bad_metrics[8+kNodeBytes+(kNodeBytes-demo_mutex::kWords*4)+3]=2;
+    assert(!decode_snapshot(bad_metrics.data(),bad_metrics.size(),old));
+    auto bad_status=bytes; bad_status[8+(3+8)*4+3]=9;
+    assert(!decode_snapshot(bad_status.data(),bad_status.size(),old));
+    auto bad_command=bytes; bad_command[8+kNodeCount*kNodeBytes]=0;
+    assert(!decode_snapshot(bad_command.data(),bad_command.size(),old));
+    auto corrupt=bytes; corrupt.back()=2;
     assert(!decode_snapshot(corrupt.data(),corrupt.size(),old));
     s.last={17,Target::Controller,Knob::AutoLoad,0,Status::Ok}; s.auto_enabled=0;
     auto switched=encode(s);
@@ -125,7 +146,7 @@ int main() {
     assert(controller_ui::format(Knob::CpuWeight, 0, Target::Qm) == "idle");
     assert(controller_ui::format(Knob::CpuWeight, 0xfffffffeu, Target::Engine) == "default (100)");
     assert(controller_ui::with_status(Knob::DemoCpu, 0xffffffffu, Target::Engine, Status::Timeout) == "-- (TIMEOUT)");
-    bytes[kV5SnapshotBytes-5] = 9; // arbitrary auto_last_to is still valid
+    bytes[kSnapshotBytes-5] = 9; // arbitrary auto_last_to is still valid
     assert(decode_snapshot(bytes.data(), bytes.size(), decoded));
     bytes[0] = 3;
     assert(!decode_snapshot(bytes.data(), bytes.size(), decoded));

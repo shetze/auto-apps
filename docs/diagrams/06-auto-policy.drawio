@@ -17,7 +17,7 @@
         <mxCell id="5" value="OFF (factory default)&lt;br&gt;Monitoring + manual tuning continue&lt;br&gt;No automatic SET or recovery" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#F0F3F6;strokeColor=#567080;fontSize=16;fontColor=#263746;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="60" y="215" width="315" height="120" as="geometry" />
         </mxCell>
-        <mxCell id="6" value="ON / Observe&lt;br&gt;Fresh valid v2 windows + known CPU GET&lt;br&gt;No conflicting CPU SET; RAM normal" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#DDF1EC;strokeColor=#21665A;fontSize=16;fontColor=#263746;fontStyle=1;" vertex="1" parent="1">
+        <mxCell id="6" value="ON / Observe&lt;br&gt;Fresh valid CPU windows + known CPU GET&lt;br&gt;No conflicting CPU SET; RAM normal" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#DDF1EC;strokeColor=#21665A;fontSize=16;fontColor=#263746;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="490" y="215" width="375" height="120" as="geometry" />
         </mxCell>
         <mxCell id="7" value="ON / Await confirmation&lt;br&gt;One automatic SET in flight&lt;br&gt;Reject switch while pending" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#FFF0D0;strokeColor=#94621B;fontSize=16;fontColor=#263746;fontStyle=1;" vertex="1" parent="1">

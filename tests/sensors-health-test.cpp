@@ -27,7 +27,10 @@ int main() {
     assert(second.cpu == demo_health::Level::Degraded);
     demo_health::Message decoded;
     const auto wire = demo_health::encode(second);
+    assert(wire.size() == demo_health::kPayloadSize);
     assert(demo_health::decode(wire.data(), wire.size(), decoded));
+    assert(decoded.cpu_metrics_valid && decoded.ram_metrics_valid);
+    assert(!decoded.window_valid && !decoded.cpu_active && !decoded.shared_mutex.valid);
     assert(decoded.cpu_deadline_misses == 2);
     assert(decoded.ram_allocated_bytes == 8200);
     const auto third = tracker.sample(t + 3s, 1250000000ULL, 0);

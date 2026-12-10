@@ -39,5 +39,5 @@ int main() {
     assert(advance_release(release,t+25ms,100ms)==0 && release==t+100ms);
     assert(skip_before(release,t+351ms,100ms)==2 && release==t+300ms);
     assert(advance_release(release,t+401ms,100ms)==0 && release==t+400ms);
-    std::cout << "fixed releases, duty cycle, aggregation, independent deadlines, disable/re-enable, v2 wire: PASS\n";
+    std::cout << "fixed releases, duty cycle, aggregation, independent deadlines, disable/re-enable, ATH1 wire: PASS\n";
 }

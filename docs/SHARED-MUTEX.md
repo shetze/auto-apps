@@ -189,3 +189,7 @@ identity, live SELinux rules, telemetry and configured initial modes under
 Enforcing without changing the boot configuration. The interactive A/B
 experiment above is still required to characterize the deployed system;
 unit tests are not evidence of target scheduling or a safety qualification.
+
+The shared-mutex metrics are carried in the fixed `ATH1` health payload and
+the `ATS1` Controller status snapshot. See [PROTOCOLS.md](PROTOCOLS.md) for
+the field order, units and validity rules.

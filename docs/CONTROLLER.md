@@ -13,7 +13,7 @@ outside a trusted, isolated demonstration setup.
 | Process/unit | Placement | Responsibility |
 | --- | --- | --- |
 | `routingmanagerd.service` (Quadlet) | QM `qm_container_ipc_t` container | Sole SOME/IP routing host; creates shared `vsomeip-0` |
-| `controller.service` (Quadlet) | Root `ipc_t` container | SOME/IP health, bounded tuning decisions, 1 Hz `ATC6` snapshots |
+| `controller.service` (Quadlet) | Root `ipc_t` container | SOME/IP health, bounded tuning decisions, 1 Hz `ATS1` snapshots |
 | `auto-apps-controller-host-agent.socket` + `.service` | Root systemd socket + native helper | Read/adjust only `qm.service`, `engine.service`, `sensors.service` |
 | `controller-qm-agent.service` (Quadlet) | QM `qm_container_ipc_t` container | SOME/IP endpoint `0x1005` for multimedia cgroup requests |
 | `auto-apps-qm-resource-agent.socket` + `.service` | QM systemd socket + native helper | Read/adjust only `multimedia.service` |
@@ -74,7 +74,7 @@ of falling back to a second bind or unlinking a foreign path.
 
 Both native helpers use `Type=notify`, signalling `READY=1` after the inherited
 listener is validated. The corresponding Quadlet is ordered after the helper;
-resource tuning uses the fixed 28-byte ATC1 command protocol; the read-only
+resource tuning uses the fixed 24-byte ATC1 command protocol; the read-only
 ATR1 query is 12 bytes, with a 40-byte response. The QM socket unit owns the
 private `/run/auto-apps-qm-agent` directory. Only the QM proxy mounts the
 QM-local socket directory read-only. The Root controller mounts its own
@@ -267,15 +267,16 @@ be investigated.
 The CI target validator checks the unit and kernel memory limit and rejects an
 additional finite OCI payload memory cap.
 
-The Controller snapshot protocol is **ATC6**, extending ATC5 with the
-shared-mutex mode/status and metrics while retaining automatic policy state,
-parent masks and CPU diagnostics. Tuning commands still use the fixed 28-byte
-`ATC1` protocol. Controller/AutoLoad remains local (knob 8); Engine and
-Multimedia/SharedMutex use knob 9 (0–2) through their existing workload method.
-New clients can read ATC3/ATC4/ATC5; absent fields are unknown. Old clients
-cannot decode ATC6. The
-read-only `ATR1` request/response bundles the three resource values, individual
-statuses and the parent mask. Deploy matching Controller, proxy and helpers.
+The Controller snapshot protocol is **ATS1** (984 bytes), with complete
+resource nodes including shared-mutex mode/status and metrics, parent masks,
+CPU diagnostics and automatic policy state. Tuning commands use the fixed
+24-byte `ATC1` protocol, without a separate version field. Controller/AutoLoad
+remains local (knob 8); Engine and Multimedia/SharedMutex use knob 9 (0–2)
+through their existing workload method. The read-only `ATR1` request/response
+bundles the three resource values, individual statuses and the parent mask.
+Deploy matching Controller, proxy, native helpers and workload services;
+there is no legacy wire-format decoder. See [PROTOCOLS.md](PROTOCOLS.md)
+for exact binary layouts and the message-type identifiers.
 
 CPU-budget changes use 5 ms increments. Engine/Multimedia requests greater
 than the configured period are rejected by the target service. Affinity
@@ -300,8 +301,9 @@ Press `D` inside the Controller to cycle resource → CPU diagnostics → shared
 separate CPU and RAM states, the configured period/deadline, completed jobs,
 worker CPU utilization, work-only off-CPU time, cumulative and windowed work
 and cycle misses, skipped releases, lateness of releases/Engine phase changes,
-and the measured miss rate. Engine/Multimedia health uses `demo_health` v3 (v2 CPU windows plus mutex metrics);
-Sensors uses v1 and does not provide these synthetic-job diagnostics.
+and the measured miss rate. All workload services use `ATH1` health telemetry. Engine and Multimedia
+provide CPU windows and shared-mutex diagnostics; Sensors leaves those
+validity fields unset and does not provide these synthetic-job diagnostics.
 
 Work interference uses the threshold (`target CPU ms * 1.10 +
 10 ms`). Cycle deadlines instead measure completion relative to the anchored

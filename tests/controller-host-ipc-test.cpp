@@ -23,15 +23,15 @@ int main() {
     std::thread agent([&] {
         const int client = accept(listener, nullptr, nullptr);
         assert(client >= 0);
-        std::uint8_t bytes[28];
-        assert(recv(client, bytes, sizeof bytes, 0) == 28);
+        std::uint8_t bytes[controller::kCommandBytes];
+        assert(recv(client, bytes, sizeof bytes, 0) == static_cast<ssize_t>(controller::kCommandBytes));
         controller::Command cmd;
         assert(controller::decode(bytes, sizeof bytes, cmd));
         assert(cmd.target == controller::Target::Qm);
         cmd.value = 40;
         cmd.status = controller::Status::Ok;
         const auto response = controller::encode(cmd);
-        assert(send(client, response.data(), response.size(), 0) == 28);
+        assert(send(client, response.data(), response.size(), 0) == static_cast<ssize_t>(controller::kCommandBytes));
         close(client);
     });
     controller::Command request;

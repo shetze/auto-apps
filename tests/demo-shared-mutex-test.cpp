@@ -57,14 +57,14 @@ int main() {
     {Lock::Guard g(parent,Blocking,no_cancel);assert(g);assert(parent.snapshot().activity==2);std::this_thread::sleep_for(milliseconds(5));}
     m=parent.snapshot();assert(m.recoveries==1&&m.errors==0&&m.max_hold_ms>=4);
     {Lock::Guard g(parent,Timed,no_cancel);assert(g);}
-    // Telemetry versioning and malformed extension rejection.
+    // Fixed telemetry layout and malformed metric rejection.
     demo_health::Message h;h.window_valid=true;h.cpu_period_ms=100;h.cycle_deadline_ms=100;h.shared_mutex=m;
     auto bytes=demo_health::encode(h);demo_health::Message decoded;
-    assert(bytes.size()==demo_health::kMutexPayloadSize&&demo_health::decode(bytes.data(),bytes.size(),decoded));
+    assert(bytes.size()==demo_health::kPayloadSize&&demo_health::decode(bytes.data(),bytes.size(),decoded));
     assert(decoded.shared_mutex.recoveries==1&&decoded.shared_mutex.timeouts==1);
-    bytes[demo_health::kWindowPayloadSize+3]=2;assert(!demo_health::decode(bytes.data(),bytes.size(),decoded));
+    bytes[demo_health::kMutexOffset+3]=2;assert(!demo_health::decode(bytes.data(),bytes.size(),decoded));
     h.shared_mutex={};bytes=demo_health::encode(h);
-    assert(bytes.size()==demo_health::kWindowPayloadSize&&demo_health::decode(bytes.data(),bytes.size(),decoded)&&!decoded.shared_mutex.valid);
+    assert(bytes.size()==demo_health::kPayloadSize&&demo_health::decode(bytes.data(),bytes.size(),decoded)&&!decoded.shared_mutex.valid);
     unlink(path.c_str());rmdir(dir);
     std::cout<<"Shared mutex: cross-process exclusion, timeout, cancellation, recovery, telemetry passed\n";
 }

@@ -209,7 +209,7 @@
             <mxPoint x="110" y="902" as="targetPoint" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="49" value="ATC5 snapshot: final serial / status / value (all alternatives)" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+        <mxCell id="49" value="ATS1 snapshot: final serial / status / value (all alternatives)" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
           <mxGeometry x="13.869999999999976" y="879.07" width="456.26000000000005" height="19.86" as="geometry" />
         </mxCell>
       </root>

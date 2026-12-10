@@ -100,8 +100,7 @@ void serve(int peer, bool tuning, Scope scope) {
         return;
     }
     controller::Command command;
-    if (length_read != 28 ||
-        !controller::decode(raw, static_cast<std::size_t>(length_read), command))
+    if (!controller::decode(raw, static_cast<std::size_t>(length_read), command))
         return;
     command = handle(command, tuning, scope);
     const auto reply = controller::encode(command);

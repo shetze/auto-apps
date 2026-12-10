@@ -6,7 +6,7 @@
 #include <limits>
 #include <vector>
 
-// Versioned, bounded, endian-independent on-wire formats.  The camera stream
+// Type-tagged, bounded, endian-independent on-wire formats.  The camera stream
 // contains simple printable ASCII cells with libcaca-compatible 4-bit ANSI
 // foreground/background colours; it does not carry terminal escape codes.
 // All multi-byte integers are network-order (big-endian).

@@ -1,5 +1,5 @@
 // Read-only SOME/IP client for CI. Use the same application identity and
-// ATC6 and Engine mode/hold fields as multimedia-client. Never issue SET.
+// ATS1 and Engine mode/hold fields as multimedia-client. Never issue SET.
 #include "services.hpp"
 #include "demo-modes.hpp"
 #include "demo-profiles.hpp"

@@ -1,6 +1,6 @@
 #pragma once
 // Auto-apps demo controller protocol. All fields are network-order u32.
-// Fixed-size, versioned and bounded so SOME/IP callbacks never interpret text
+// Fixed-size, type-tagged and bounded so SOME/IP callbacks never interpret text
 // as commands or filesystem paths.
 #include "demo-mutex-metrics.hpp"
 #include <array>
@@ -11,7 +11,7 @@
 namespace controller {
 using Bytes = std::vector<std::uint8_t>;
 constexpr std::uint32_t kMagic = 0x41544331u; // ATC1
-constexpr std::uint32_t kVersion = 1;
+constexpr std::size_t kCommandBytes = 6 * 4;
 constexpr std::size_t kNodeCount = 4;
 enum class Target : std::uint32_t { Qm = 0, Engine = 1, Multimedia = 2, Sensors = 3, Controller = 4 };
 enum class Knob : std::uint32_t {
@@ -43,20 +43,20 @@ inline std::uint32_t get(const std::uint8_t *p) {
 }
 inline Bytes encode(const Command &c) {
     Bytes b;
-    put(b, kMagic); put(b, kVersion); put(b, c.serial);
+    put(b, kMagic); put(b, c.serial);
     put(b, static_cast<std::uint32_t>(c.target));
     put(b, static_cast<std::uint32_t>(c.knob));
     put(b, c.value); put(b, static_cast<std::uint32_t>(c.status));
     return b;
 }
 inline bool decode(const std::uint8_t *p, std::size_t n, Command &c) {
-    if (!p || n != 28 || get(p) != kMagic || get(p + 4) != kVersion ||
-        get(p + 12) > 4 || get(p + 16) < 1 || get(p + 16) > 9 ||
-        (get(p + 12) == 4) != (get(p + 16) == 8) ||
-        get(p + 24) > 8) return false;
-    c.serial = get(p + 8); c.target = static_cast<Target>(get(p + 12));
-    c.knob = static_cast<Knob>(get(p + 16)); c.value = get(p + 20);
-    c.status = static_cast<Status>(get(p + 24));
+    if (!p || n != kCommandBytes || get(p) != kMagic ||
+        get(p + 8) > 4 || get(p + 12) < 1 || get(p + 12) > 9 ||
+        (get(p + 8) == 4) != (get(p + 12) == 8) ||
+        get(p + 20) > 8) return false;
+    c.serial = get(p + 4); c.target = static_cast<Target>(get(p + 8));
+    c.knob = static_cast<Knob>(get(p + 12)); c.value = get(p + 16);
+    c.status = static_cast<Status>(get(p + 20));
     return true;
 }
 inline bool valid(const Command &c) {
@@ -118,7 +118,7 @@ inline bool decode_resource_reply(const std::uint8_t *p, std::size_t n, Resource
     r = out; return true;
 }
 // All values are windowed observations, except the explicitly cumulative
-// counters. UINT32_MAX means unavailable. Sensors retain legacy telemetry.
+// counters. UINT32_MAX means unavailable. Sensors do not provide synthetic CPU windows.
 struct CpuDiagnostics {
     std::uint32_t cpu_level=0, ram_level=0, window_valid=0, active=0;
     std::uint32_t window_ms=0, period_ms=0, deadline_ms=0, samples=0;
@@ -166,7 +166,7 @@ struct Snapshot {
     Command last{};
     std::uint32_t automatic = 0; // successful auto intervention count
     std::uint32_t tuning_enabled = 0;
-    // Snapshot v3 adds closed-loop mitigation provenance. Baseline/current
+    // Closed-loop mitigation provenance. Baseline/current
     // are synthetic Multimedia CPU milliseconds; 0xffffffff means unknown.
     std::uint32_t auto_restores = 0;
     std::uint32_t auto_baseline = 0xffffffffu;
@@ -175,97 +175,62 @@ struct Snapshot {
     std::uint32_t auto_last_reason = 0;  // see controller_auto::Reason
     std::uint32_t auto_last_from = 0xffffffffu;
     std::uint32_t auto_last_to = 0xffffffffu;
-    std::uint32_t auto_enabled = 0; // 0 off, 1 on, UINT32_MAX for legacy snapshots
+    std::uint32_t auto_enabled = 0; // 0 off, 1 on
 };
-// ATC5 appends the independent policy switch to ATC4. ATC6 appends shared
-// mutex fields. The ATC1 command layout is unchanged; Controller/AutoLoad
-// remains controller-local. Older snapshots leave absent fields unknown.
-constexpr std::uint32_t kLegacySnapshotMagic=0x41544333u;
-constexpr std::size_t kLegacySnapshotBytes=8+kNodeCount*68+28+8+28;
-constexpr std::uint32_t kV4SnapshotMagic = 0x41544334u; // ATC4
-constexpr std::size_t kV4SnapshotBytes = kLegacySnapshotBytes+kNodeCount*(4+kCpuDiagnosticWords*4);
-constexpr std::uint32_t kV5SnapshotMagic = 0x41544335u;
-constexpr std::size_t kV5SnapshotBytes = kV4SnapshotBytes+4;
-// ATC6 preserves the entire ATC5 prefix, then adds a knob slot and mutex metrics per node.
-constexpr std::uint32_t kSnapshotMagic = 0x41544336u;
-constexpr std::size_t kSnapshotBytes = kV5SnapshotBytes+kNodeCount*(2+demo_mutex::kWords)*4;
+// Type identifiers are stable, not layout versions. All peers use the same
+// schema. Keep each complete node together instead of historical extensions.
+constexpr std::uint32_t kSnapshotMagic = 0x41545331u; // ATS1
+constexpr std::size_t kNodeBytes = (3 + 8 + 8 + 1 + kCpuDiagnosticWords + demo_mutex::kWords) * 4;
+constexpr std::size_t kSnapshotBytes = 8 + kNodeCount * kNodeBytes + kCommandBytes + 10 * 4;
 inline Bytes encode(const Snapshot &s) {
     Bytes b; b.reserve(kSnapshotBytes);
     put(b, kSnapshotMagic); put(b, s.sequence);
     for (const auto &n : s.nodes) {
         put(b, n.available); put(b, n.health); put(b, n.age_ms);
-        for (unsigned k=0;k<7;++k) put(b,n.values[k]);
-        for (unsigned k=0;k<7;++k) put(b,static_cast<std::uint32_t>(n.statuses[k]));
-        put(b,n.parent_mask); put_diagnostics(b,n.cpu);
+        for (auto v : n.values) put(b, v);
+        for (auto status : n.statuses) put(b, static_cast<std::uint32_t>(status));
+        put(b, n.parent_mask); put_diagnostics(b, n.cpu);
+        const auto &m = n.shared_mutex;
+        for (auto v : {m.valid,m.available,m.activity,m.wait_ms,m.max_wait_ms,m.hold_ms,m.max_hold_ms,
+                       m.contentions,m.timeouts,m.recoveries,m.errors}) put(b, v);
     }
     const auto last = encode(s.last);
     b.insert(b.end(), last.begin(), last.end());
-    put(b, s.automatic); put(b, s.tuning_enabled);
-    put(b, s.auto_restores); put(b, s.auto_baseline);
-    put(b, s.auto_current); put(b, s.auto_pending);
-    put(b, s.auto_last_reason); put(b, s.auto_last_from); put(b, s.auto_last_to);
-    put(b,s.auto_enabled);
-    for (const auto &n:s.nodes) {
-        put(b,n.values[7]); put(b,static_cast<std::uint32_t>(n.statuses[7]));
-        const auto &m=n.shared_mutex;
-        for(auto v:{m.valid,m.available,m.activity,m.wait_ms,m.max_wait_ms,m.hold_ms,m.max_hold_ms,
-                    m.contentions,m.timeouts,m.recoveries,m.errors}) put(b,v);
-    }
+    for (auto v : {s.automatic,s.tuning_enabled,s.auto_restores,s.auto_baseline,s.auto_current,
+                   s.auto_pending,s.auto_last_reason,s.auto_last_from,s.auto_last_to,s.auto_enabled}) put(b, v);
     return b;
 }
 inline bool decode_snapshot(const std::uint8_t *p, std::size_t size, Snapshot &s) {
-    if (!p || size < 8) return false;
-    const bool v6 = size == kSnapshotBytes && get(p) == kSnapshotMagic;
-    const bool v5 = v6 || (size == kV5SnapshotBytes && get(p) == kV5SnapshotMagic);
-    const bool extended = v5 || (size == kV4SnapshotBytes && get(p) == kV4SnapshotMagic);
-    if (!extended && !(size == kLegacySnapshotBytes && get(p)==kLegacySnapshotMagic)) return false;
+    if (!p || size != kSnapshotBytes || get(p) != kSnapshotMagic) return false;
     Snapshot parsed;
     parsed.sequence = get(p + 4);
     std::size_t pos = 8;
+    auto next = [&]() { const auto v = get(p + pos); pos += 4; return v; };
     for (auto &n : parsed.nodes) {
-        n.available = get(p + pos); pos += 4;
-        n.health = get(p + pos); pos += 4;
-        n.age_ms = get(p + pos); pos += 4;
+        n.available = next(); n.health = next(); n.age_ms = next();
         if (n.available > 1 || n.health > 4) return false;
-        for (unsigned k=0;k<7;++k) { n.values[k] = get(p + pos); pos += 4; }
-        for (unsigned k=0;k<7;++k) {
-            auto &status=n.statuses[k];
-            const auto raw = get(p + pos); pos += 4;
+        for (auto &v : n.values) v = next();
+        if (n.values[7] > 2 && n.values[7] != 0xffffffffu) return false;
+        for (auto &status : n.statuses) {
+            const auto raw = next();
             if (raw > static_cast<std::uint32_t>(Status::Timeout)) return false;
             status = static_cast<Status>(raw);
         }
-        if (extended) {
-            n.parent_mask=get(p+pos); pos+=4;
-            if (!get_diagnostics(p+pos,n.cpu)) return false;
-            pos+=kCpuDiagnosticWords*4;
-        }
+        n.parent_mask = next();
+        if (!get_diagnostics(p + pos, n.cpu)) return false;
+        pos += kCpuDiagnosticWords * 4;
+        auto &m = n.shared_mutex;
+        for (auto *v : {&m.valid,&m.available,&m.activity,&m.wait_ms,&m.max_wait_ms,&m.hold_ms,&m.max_hold_ms,
+                        &m.contentions,&m.timeouts,&m.recoveries,&m.errors}) *v = next();
+        if (m.valid > 1 || m.available > 1 || m.activity > 2) return false;
     }
-    if (!decode(p + pos, 28, parsed.last)) return false;
-    pos += 28;
-    parsed.automatic = get(p + pos); pos += 4;
-    parsed.tuning_enabled = get(p + pos); pos += 4;
-    parsed.auto_restores = get(p + pos); pos += 4;
-    parsed.auto_baseline = get(p + pos); pos += 4;
-    parsed.auto_current = get(p + pos); pos += 4;
-    parsed.auto_pending = get(p + pos); pos += 4;
-    parsed.auto_last_reason = get(p + pos); pos += 4;
-    parsed.auto_last_from = get(p + pos); pos += 4;
-    parsed.auto_last_to = get(p + pos); pos += 4;
-    parsed.auto_enabled = v5 ? get(p+pos) : 0xffffffffu;
-    if (parsed.auto_pending > 2 || parsed.auto_last_reason > 5 ||
-        parsed.tuning_enabled > 1 || (v5 && parsed.auto_enabled > 1)) return false;
-    if(v6) {
-        pos+=4;
-        for(auto &n:parsed.nodes) {
-            n.values[7]=get(p+pos);pos+=4;auto status=get(p+pos);pos+=4;
-            if((n.values[7]>2 && n.values[7]!=0xffffffffu) || status>8) return false;
-            n.statuses[7]=static_cast<Status>(status);
-            auto &m=n.shared_mutex;
-            for(auto *v:{&m.valid,&m.available,&m.activity,&m.wait_ms,&m.max_wait_ms,&m.hold_ms,&m.max_hold_ms,
-                         &m.contentions,&m.timeouts,&m.recoveries,&m.errors}) {*v=get(p+pos);pos+=4;}
-            if(m.valid>1 || m.available>1 || m.activity>2) return false;
-        }
-    }
+    if (!decode(p + pos, kCommandBytes, parsed.last)) return false;
+    pos += kCommandBytes;
+    for (auto *v : {&parsed.automatic,&parsed.tuning_enabled,&parsed.auto_restores,&parsed.auto_baseline,
+                    &parsed.auto_current,&parsed.auto_pending,&parsed.auto_last_reason,&parsed.auto_last_from,
+                    &parsed.auto_last_to,&parsed.auto_enabled}) *v = next();
+    if (pos != size || parsed.auto_pending > 2 || parsed.auto_last_reason > 5 ||
+        parsed.tuning_enabled > 1 || parsed.auto_enabled > 1) return false;
     s = parsed; return true;
 }
 // AutoLoad is controller-local; the eighth resource slot belongs to SharedMutex.

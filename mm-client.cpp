@@ -1250,11 +1250,11 @@ public:
                 std::ostringstream out; out << std::fixed << std::setprecision(1) << double(v)/divisor; return out.str();
             };
             auto level=[](std::uint32_t l) { return l==3?"FAILED":l==2?"DEGRADED":l==1?"NORMAL":"UNKNOWN"; };
-            auto row=[&](int line,const char *label,const auto &format,bool legacy=false) {
+            auto row=[&](int line,const char *label,const auto &format,bool basic_health=false) {
                 draw_text(line,2,20,label,PairMuted);
                 for (unsigned j=0;j<4;++j) {
                     const auto &n=view.nodes[j]; const auto &d=n.cpu;
-                    const bool valid=online && fresh && n.available && n.health!=4 && j!=0 && (legacy || d.window_valid);
+                    const bool valid=online && fresh && n.available && n.health!=4 && j!=0 && (basic_health || d.window_valid);
                     draw_text(line,xs[j],13,valid?format(d):"--");
                 }
             };
