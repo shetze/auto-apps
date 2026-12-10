@@ -9,6 +9,7 @@
 #include "demo-health.hpp"
 #include "controller-auto-policy.hpp"
 #include "demo-tuning.hpp"
+#include "demo-profiles.hpp"
 #include "controller-host-ipc.hpp"
 #include <vsomeip/vsomeip.hpp>
 #include <array>
@@ -39,12 +40,10 @@ class Controller {
 public:
     Controller()
       : app_(vsomeip::runtime::get()->create_application("Controller")),
-        enabled_(std::getenv("AUTO_APPS_CONTROLLER_TUNING") &&
-                 std::string(std::getenv("AUTO_APPS_CONTROLLER_TUNING")) == "1") {
+        enabled_(demo_profiles::active().tuning_enabled != 0) {
         state_.tuning_enabled = enabled_ ? 1u : 0u;
         state_.last.status = controller::Status::Unknown;
-        auto_policy_.configured_baseline(demo_tuning::from_env(
-                "AUTO_APPS_MM_CPU_BASELINE_MS", 0, 2000));
+        auto_policy_.configured_baseline(demo_profiles::active().get(controller::Target::Multimedia,controller::Knob::DemoCpu));
     }
     bool init() {
         if (!app_ || !vsomeip_identity::init(app_, CONTROLLER_SERVICE_ID)) return false;
@@ -90,6 +89,9 @@ public:
                 [this](const std::shared_ptr<vsomeip::message> &request) {
                     handle_client_request(request);
                 });
+        app_->register_message_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
+                CONTROLLER_PROFILE_METHOD_ID,
+                [this](const std::shared_ptr<vsomeip::message> &request) { handle_profile(request); });
         app_->offer_event(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
                 CONTROLLER_STATUS_EVENT_ID,
                 std::set<vsomeip::eventgroup_t>{CONTROLLER_EVENTGROUP_ID},
@@ -238,6 +240,37 @@ private:
                 cv_.notify_all();
             }
         }
+    }
+    void handle_profile(const std::shared_ptr<vsomeip::message> &request) {
+        using namespace demo_profiles;
+        Packet in;
+        auto p=request->get_payload();
+        if(!p||!decode(p->get_data(),p->get_length(),in)) return;
+        Packet out=in; out.data.clear(); out.status=Status::Denied;
+        if(request->get_client()==MULTIMEDIA_CLIENT_ID && enabled_ &&
+           in.status==Status::Pending && in.data.empty()) {
+            bool ready=false;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                ready=registered_ && state_.last.status!=Status::Pending && !pending_auto_serial_;
+                if(ready && in.op==Operation::Save) {
+                    Config current=active();
+                    ready=snapshot_values(state_,current);
+                    if(ready) in.data=serialize(current);
+                }
+            }
+            if(ready) {
+                controller::Bytes result;
+                std::lock_guard<std::mutex> lock(root_resources_mutex_);
+                if(!controller_host_ipc::exchange(encode(in), result, controller_host_ipc::kSocket, 6000, kMaxPacket) ||
+                   !decode(result.data(),result.size(),out) || out.serial!=in.serial || out.op!=in.op || out.name!=in.name) {
+                    out=in; out.data.clear(); out.status=Status::Unavailable;
+                }
+            } else out.status=Status::Unavailable;
+        }
+        auto reply=vsomeip::runtime::get()->create_response(request);
+        auto data=vsomeip::runtime::get()->create_payload();
+        data->set_data(encode(out)); reply->set_payload(data); app_->send(reply);
     }
     void handle_client_request(const std::shared_ptr<vsomeip::message> &request) {
         controller::Command cmd;
@@ -519,7 +552,7 @@ private:
     }
     void observe_systemd() {
         const auto interval = std::chrono::seconds(std::max(5u,
-            demo_tuning::from_env("AUTO_APPS_RESOURCE_POLL_SECONDS",15,300)));
+            demo_profiles::active().poll_seconds));
         std::unique_lock<std::mutex> lock(mutex_);
         // Root resource observation uses the private local helper, not SOME/IP.
         std::cerr << "CONTROLLER: local resource observation started\n";

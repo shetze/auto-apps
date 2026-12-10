@@ -33,46 +33,10 @@ using namespace std::literals::chrono_literals;
 #include "mm-demo-health.hpp"
 #include "demo-modes.hpp"
 #include "demo-tuning.hpp"
+#include "demo-profiles.hpp"
 #include "demo-cpu.hpp"
 
 namespace {
-
-// Configure the size of the resident memory working set used by the RAM demo.
-// Supported units are K, M, and G (binary multiples), e.g. 512M or 8G.
-// An unset or zero value disables the RAM demo.
-std::uint64_t demo_ram_size_bytes() {
-    const char *value = std::getenv("RADIO_DEMO_RAM_SIZE");
-    if (value == nullptr || *value == '\0')
-        return 0;
-
-    char *end = nullptr;
-    errno = 0;
-    const unsigned long long count = std::strtoull(value, &end, 10);
-    bool valid = value[0] != '-' && value[0] != '+' && end != value && errno == 0;
-    std::uint64_t multiplier = 1;
-    if (valid && *end != '\0') {
-        const char unit = static_cast<char>(std::toupper(static_cast<unsigned char>(*end++)));
-        if (unit == 'K')
-            multiplier = 1024ULL;
-        else if (unit == 'M')
-            multiplier = 1024ULL * 1024ULL;
-        else if (unit == 'G')
-            multiplier = 1024ULL * 1024ULL * 1024ULL;
-        else
-            valid = false;
-        if (*end == 'B' || *end == 'b')
-            ++end;
-        if (*end != '\0')
-            valid = false;
-    }
-    if (!valid || count > std::numeric_limits<std::uint64_t>::max() / multiplier
-            || count * multiplier > std::numeric_limits<std::size_t>::max()) {
-        std::cerr << "RADIO: Invalid RADIO_DEMO_RAM_SIZE (use e.g. 512M or 8G): "
-                  << value << std::endl;
-        return 0;
-    }
-    return static_cast<std::uint64_t>(count) * multiplier;
-}
 
 constexpr std::uint64_t demo_ram_headroom_bytes = 256ULL * 1024ULL * 1024ULL;
 constexpr std::size_t demo_ram_chunk_bytes = 16ULL * 1024ULL * 1024ULL;
@@ -340,10 +304,10 @@ public:
             volume_policy_(50),
             next_radio_station(0),
             next_playing(false),
-            cpu_config_(demo_cpu::Config::read("RADIO_DEMO_PERIOD_MS","RADIO_DEMO_DEADLINE_MS")),
-            tuning_({cpu_config_.budget("RADIO_DEMO_CPU_MS"),
-                     demo_tuning::to_mib(demo_ram_size_bytes()),
-                     demo_tuning::from_env("RADIO_DEMO_HOLD_MUTEX", 0, 1), 0},cpu_config_.period_ms),
+            cpu_config_{demo_profiles::active().multimedia_period,demo_profiles::active().multimedia_deadline},
+            tuning_({demo_profiles::active().get(controller::Target::Multimedia,controller::Knob::DemoCpu),
+                     demo_profiles::active().get(controller::Target::Multimedia,controller::Knob::DemoRam),
+                     demo_profiles::active().get(controller::Target::Multimedia,controller::Knob::DemoMutex),0},cpu_config_.period_ms),
             cpu_window_(cpu_config_) {
     }
 
@@ -518,8 +482,7 @@ public:
         } else if (command.status == controller::Status::Pending) {
             command.status = controller::valid(command)
                 ? tuning_.apply(command.knob, command.value, cpu_thread.native_handle(),
-                    (std::getenv("AUTO_APPS_ALLOW_RT") != nullptr &&
-                     std::string(std::getenv("AUTO_APPS_ALLOW_RT")) == "1"))
+                    false)
                 : controller::Status::Invalid;
             if (command.status == controller::Status::Ok)
                 main_condition.notify_all();
@@ -590,7 +553,7 @@ public:
         const auto initial_settings=tuning_.read();
         unsigned garbage_level = 0;
         bool garbage_level_changed = false;
-        std::uint64_t demo_ram_bytes = demo_ram_size_bytes();
+        std::uint64_t demo_ram_bytes = std::uint64_t(tuning_.read().ram_mib)*1048576ULL;
         demo_ram_buffer ram_working_set;
         demo_ram_warning_state ram_warning;
         bool ram_warning_displayed = false;
@@ -612,7 +575,7 @@ public:
                       << demo_ram_bytes / (1024ULL * 1024ULL)
                       << " MiB per song, 256 MiB safety headroom)" << std::endl;
         } else {
-            std::cout << "RADIO: RAM demo disabled; set RADIO_DEMO_RAM_SIZE=8G "
+            std::cout << "RADIO: RAM demo disabled; set multimedia.ram_mib in the boot profile "
                       << "to enable per-song allocation" << std::endl;
         }
 
@@ -676,7 +639,7 @@ public:
                 std::chrono::steady_clock::now() - engine_mode_received_at_ >
                     std::chrono::seconds(4)) {
                 engine_mode_seen_ = false;
-                volume_policy_.set_mode(demo_modes::EngineMode::Drive);
+                volume_policy_.set_mode(demo_modes::EngineMode::Slow);
             }
 
             const uint32_t wanted_volume = volume_policy_.current();
@@ -1004,7 +967,7 @@ public:
         engine_available = _is_available;
         if (!_is_available) {
             engine_mode_seen_ = false;
-            volume_policy_.set_mode(demo_modes::EngineMode::Drive);
+            volume_policy_.set_mode(demo_modes::EngineMode::Slow);
             main_condition.notify_one();
         }
     }
@@ -1052,7 +1015,7 @@ private:
         // Once the four-mode field arrives it is the single authority.
         if (!engine_mode_seen_) {
             volume_policy_.set_mode(new_reversed ? demo_modes::EngineMode::Reverse
-                                                : demo_modes::EngineMode::Drive);
+                                                : demo_modes::EngineMode::Slow);
             main_condition.notify_one();
         }
     }

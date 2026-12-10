@@ -7,6 +7,7 @@
 #include "controller-systemd-socket.hpp"
 #include "controller-systemd.hpp"
 #include "controller-agent-scope.hpp"
+#include "demo-profile-store.hpp"
 #include <atomic>
 #include <cerrno>
 #include <csignal>
@@ -66,8 +67,18 @@ void serve(int peer, bool tuning, Scope scope) {
     }
     pollfd pfd{peer, POLLIN, 0};
     if (poll(&pfd, 1, 3000) != 1 || !(pfd.revents & POLLIN)) return;
-    std::uint8_t raw[64]{};
-    const ssize_t length_read = recv(peer, raw, sizeof raw, 0);
+    std::uint8_t raw[demo_profiles::kMaxPacket]{};
+    const ssize_t length_read = recv(peer, raw, sizeof raw, MSG_TRUNC);
+    if(length_read<=0 || length_read>=static_cast<ssize_t>(sizeof raw)) return;
+    demo_profiles::Packet profile;
+    if(demo_profiles::decode(raw,static_cast<std::size_t>(length_read),profile)) {
+        demo_profiles::Packet reply=profile; reply.data.clear(); reply.status=controller::Status::Denied;
+        if(scope==Scope::Root && tuning) reply=demo_profiles::storage(profile);
+        const auto bytes=demo_profiles::encode(reply);
+        if(send(peer,bytes.data(),bytes.size(),MSG_NOSIGNAL)!=static_cast<ssize_t>(bytes.size()))
+            std::cerr<<"HOST-AGENT: profile response could not be delivered\n";
+        return;
+    }
     controller::ResourceQuery query;
     if (length_read == 12 && controller::decode_resource_query(raw,12,query)) {
         controller::ResourceReply result;
@@ -99,17 +110,12 @@ void serve(int peer, bool tuning, Scope scope) {
         std::cerr << "HOST-AGENT: response could not be delivered\n";
 }
 }
-int main() {
-    const bool tuning = std::getenv("AUTO_APPS_HOST_AGENT_TUNING") &&
-        std::strcmp(std::getenv("AUTO_APPS_HOST_AGENT_TUNING"), "1") == 0;
-    const char *scope_env = std::getenv("AUTO_APPS_AGENT_SCOPE");
-    if (scope_env && std::strcmp(scope_env, "qm") != 0 &&
-        std::strcmp(scope_env, "root") != 0) {
-        std::cerr << "RESOURCE-AGENT: invalid scope\n";
-        return 1;
+int main(int argc,char **argv) {
+    if(argc!=2 || (std::string(argv[1])!="--root" && std::string(argv[1])!="--qm")) {
+        std::cerr<<"RESOURCE-AGENT: expected --root or --qm\n"; return 1;
     }
-    const Scope scope = scope_env && std::strcmp(scope_env, "qm") == 0
-                          ? Scope::Qm : Scope::Root;
+    const Scope scope=std::string(argv[1])=="--qm"?Scope::Qm:Scope::Root;
+    const bool tuning=demo_profiles::active().tuning_enabled!=0;
     const char *socket_path = scope == Scope::Qm
         ? controller_host_ipc::kQmSocket : controller_host_ipc::kSocket;
     const char *descriptor_name = scope == Scope::Qm

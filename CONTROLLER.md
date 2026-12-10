@@ -22,9 +22,9 @@ Neither SOME/IP container has a host systemd bus mounted. The two native
 helpers use the same restricted `controller-host-agent` binary, in different
 systemd namespaces and explicitly separate scopes:
 
-- Root helper: default `AUTO_APPS_AGENT_SCOPE=root`; private `SOCK_SEQPACKET`
+- Root helper: argument `--root`; private `SOCK_SEQPACKET`
   socket `/run/ipc/auto-apps-controller/host.sock`.
-- QM helper: `AUTO_APPS_AGENT_SCOPE=qm`; private `SOCK_SEQPACKET` socket
+- QM helper: argument `--qm`; private `SOCK_SEQPACKET` socket
   `/run/auto-apps-qm-agent/qm.sock`.
 
 Both allow only three specific cgroup knobs (MemoryMax, CPUWeight, AllowedCPUs),
@@ -98,6 +98,18 @@ to permissive or grant broad privileges for diagnosis. Socket inode
 labels and `SO_PEERCRED` UID=0 checks remain security boundaries requiring
 on-target validation.
 
+## Profile storage boundary
+
+The Root native helper accepts bounded List/Load/Save profile requests from
+Controller on the existing private socket. It stores only validated numeric
+profiles under `/etc/auto-apps/<name>` with Root ownership and mode 0600.
+The Controller supplies a fresh, confirmed snapshot for Save. The QM helper
+rejects profile requests. No writable Root directory is mounted into QM.
+At boot the Root staging service publishes a read-only snapshot under
+`/run/auto-apps-config`; the Root and QM generators use it for cgroup limits.
+The local console PIN and application-ID checks are demonstration controls,
+not cryptographic authorization for a hostile SOME/IP peer.
+
 ## Monitor and manual tuning
 
 ### Configure the local PIN/password
@@ -147,17 +159,9 @@ podman cp "$HOME/.config/auto-apps/controller-password.hash" \
 podman exec systemd-multimedia chmod 600 /etc/auto-apps/controller-password.hash
 ```
 
-For native execution or a separately provisioned persistent configuration,
-`AUTO_APPS_CONTROLLER_PASSWORD_FILE` may point to a different regular file.
-Its parent must already exist (except for the default `/etc/auto-apps` path).
-For example, as an unprivileged user:
-
-```sh
-mkdir -p -m 700 "$HOME/.config/auto-apps"
-export AUTO_APPS_CONTROLLER_PASSWORD_FILE="$HOME/.config/auto-apps/controller-password.hash"
-multimedia-client --set-controller-password
-multimedia-client
-```
+The verifier path is fixed in each client filesystem. For native use,
+provision the private `/etc/auto-apps` directory with appropriate ownership
+and permissions and run `multimedia-client --set-controller-password`.
 
 The verifier is loaded when the client starts. After changing it, restart the
 client. Missing, malformed, symlinked, non-regular or group/other-accessible
@@ -171,7 +175,9 @@ requires OpenSSL development headers (`openssl-devel` on AutoSD/Fedora).
 - `C`: on first access, open the masked PIN/password prompt. Successful
   confirmation opens the Controller in `[VIEW]` mode and authenticates this
   radio-client process. Escape cancels the prompt without opening the view.
-  Subsequent opens in the same process need no password.
+  Subsequent opens in the same process need no password. The `C` shortcut is
+  not advertised in the radio status line before authentication; it appears
+  green after authentication and yellow once the session has unlocked tuning.
 - `T`: while in the resource view, enable `[EDIT]` without a second password
   check. This requires a connected, fresh Controller with server tuning
   enabled. The tuning grant lasts until the radio client exits (`Q`); pressing
@@ -188,6 +194,14 @@ requires OpenSSL development headers (`openssl-devel` on AutoSD/Fedora).
   Losing fresh telemetry or server tuning permission disables all SET actions
   and discards any pending edit; the grant resumes when availability returns.
   Only a new radio-client process requires authentication again.
+
+- In `[EDIT]`, `W` opens the profile name dialog; Enter saves or replaces
+  the named file on Root. `L` lists valid stored profiles; use Up/Down and
+  Enter to apply one. Save as `defaults` to select the next boot settings.
+  The name and selection dialogs are modal; Escape cancels. See
+  [CONFIGURATION.md](CONFIGURATION.md) for profile schema and application
+  semantics. Loading requires compatible startup-only fields and sends
+  one confirmed live SET at a time; it is not an atomic transaction.
 
 Confirmation is asynchronous; `APPLIED` appears only after a matching
 service/helper response. Closing the view or exiting the client does not undo
@@ -222,8 +236,9 @@ The Root helper targets `qm.service` through systemd and discovers its actual
 `ControlGroup` dynamically (including its parent effective CPU mask). The QM
 helper targets its local `multimedia.service`.
 
-The manifest sets `MemoryMax=40%` and `CPUWeight=idle` in
-`/etc/systemd/system/qm.service.d/60-auto-apps-resources.conf`. The controller
+The supplied profile sets `qm.memory_max=40` and `qm.cpu_weight=0` (idle).
+A systemd generator emits these settings into `qm.service.d/90-auto-apps-profile.conf`
+in the generator output directory. The controller
 reads/tunes the service limit, not a separate qmc JSON `memory-max` limit.
 A qmc-compatible AIB must not emit outer Quadlets or an independent finite
 payload cap. The default limit covers the launcher and its entire QM subtree.
@@ -248,7 +263,7 @@ without granting CPUs outside the partition.
 
 ### Polling and diagnostics
 
-`AUTO_APPS_RESOURCE_POLL_SECONDS` defaults to 15 (range 5–300 seconds).
+`controller.poll_seconds` defaults to 15 (range 5–300 seconds).
 Each round issues one batched resource request per target (three Root, one QM).
 The native agents reuse a partition-local private systemd D-Bus connection
 and read the unit's properties and effective cpuset. No systemd bus is mounted
@@ -287,26 +302,23 @@ not on a single instantaneous health flag.
 
 ### Two-vCPU virtual baseline
 
-The supplied AIB defaults are Engine 50 ms and Multimedia 25 ms, with a
-100 ms period and 100 ms synthetic cycle deadline for each. The independent
-periods/deadlines can be changed through `ENGINE_DEMO_PERIOD_MS`,
-`ENGINE_DEMO_DEADLINE_MS`, `RADIO_DEMO_PERIOD_MS`, `RADIO_DEMO_DEADLINE_MS`.
-Periods are 5–2000 ms; deadlines are 1 ms through the period. CPU budget
-zero disables synthetic CPU work; nonzero peak budget must fit the period.
-Drive/Reverse/Parking and radio-only use half the peak; Fast and moving
-video use the full peak. The supplied Multimedia mutex defaults to FREE
-for a stable baseline, but HELD remains available for deliberate interference.
-RT scheduling remains opt-in and is not automatically enabled.
+The supplied `/etc/auto-apps/defaults` profile specifies Engine 50 ms and
+Multimedia 25 ms peak CPU budget with 100 ms period/deadline. Use the profile
+keys `engine.period_ms`, `engine.deadline_ms`, `multimedia.period_ms` and
+`multimedia.deadline_ms` to configure the startup timing. Periods are 5–2000 ms;
+deadlines are 1 ms through the period. CPU budget zero disables synthetic CPU
+work; nonzero peak budget must fit the period. Slow/Reverse/Halt/Parking and
+radio-only use half the peak; Fast and moving video use the respective full
+peak. The Multimedia mutex defaults to FREE; HELD simulates interference.
+RT scheduling is opt-in (`engine.allow_rt`); the initial priority is zero.
 
-The default two-vCPU demo deliberately places **Engine and Multimedia on
-CPU 1 (`0x2`)** using `AllowedCPUs=1` in each application Quadlet's `[Service]`
-section. CPU 1 must be online and available to both partitions. The outer QM
-service, routing manager, Sensors and Controller are not pinned by this default.
-For the isolation comparison, leave Engine at `0x2` and change Multimedia to
-`0x1` in the Controller (QM must allow CPU 0). Both CPU budgets can be changed
-for different clusters; deployment tests validate the configured ranges and
-require the initial Multimedia controller baseline to match the initial RADIO
-CPU budget instead of fixing a specific budget. An additional A/B test may
+Engine and Multimedia deliberately share CPU 1 (`0x2`) in the factory
+profile. The generated systemd drop-ins express this as `AllowedCPUs=1`.
+CPU 1 must be online and available to both partitions. QM as a whole,
+Sensors and Controller are unrestricted by default. Change Multimedia to
+`0x1` in the Controller for an isolation comparison (QM must allow CPU 0).
+Both workloads can be adjusted for different clusters and saved as named
+profiles; `defaults` is applied on the next boot. An additional A/B test may
 pin the Controller and Root agent to CPU 0 using the following guest-side
 commands:
 
@@ -329,7 +341,7 @@ The Controller may adjust **only the Multimedia service's synthetic CPU-work
 budget**. Never Engine workload, QM MemoryMax, CPUWeight, affinity, RAM,
 mutex or RT scheduling automatically. It requires:
 
-1. Opt-in `AUTO_APPS_CONTROLLER_TUNING=1` and a confirmed, current Multimedia
+1. Opt-in `controller.tuning_enabled=1` and a confirmed, current Multimedia
    CPU budget from the SOME/IP GET method.
 2. Five consecutive distinct valid v2 windows with completed jobs and a measured
    *work-interference threshold violation* (not just `DEGRADED` due to RAM/mutex problems).
@@ -342,12 +354,11 @@ Each reduction halves the current budget down to a minimum of **5 ms**, one
 step per acknowledgement. A timeout invalidates the assumed current budget,
 forces a new GET, and backs off instead of repeating writes blindly.
 
-The policy captures the baseline from the first confirmed GET. Optionally
-`AUTO_APPS_MM_CPU_BASELINE_MS=25` defines the desired initial target, even
-if the running Multimedia budget is below the desired target at Controller startup.
-The supplied AIB manifest uses this value, matching
-`RADIO_DEMO_CPU_MS=25`. A successful **manual** Multimedia CPU change becomes
-the new baseline and cancels the current recovery interval.
+The active profile's `multimedia.cpu_ms` sets the initial recovery baseline.
+A successful manual Multimedia CPU change (including loading a profile)
+becomes the new baseline and cancels the current recovery interval. Saving
+a profile captures the confirmed current budget, including any automatic
+reduction, rather than a hidden pre-reduction value.
 
 When CPU **and available RAM health** remain normal and no window contains
 work misses, cycle misses or skipped releases for **90 consecutive seconds**, the Controller restores at most
@@ -405,10 +416,11 @@ successful helper start still do not guarantee SELinux permits the
 resource path remains unavailable. Verify read-only resource values before
 any manual tuning operation.
 
-The QM native helper's write gate is `AUTO_APPS_HOST_AGENT_TUNING`; set to
-`0` to disable QM-side systemd writes. The Root helper has the same separate
-gate; both are explicitly `1` in this **demo** manifest. `SCHED_FIFO` stays
-service-specific and requires additional explicit authorization.
+The boot profile's `controller.tuning_enabled` gates both native resource
+helpers and the Controller's writes, including profile storage. The shipped
+demo enables it. A disabled gate permits observation but not SET or profile
+operations. `SCHED_FIFO` also requires the service-specific authorization
+and Linux capability.
 
 ## Validation limits
 

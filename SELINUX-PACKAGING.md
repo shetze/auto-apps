@@ -50,10 +50,14 @@ permissions; unavailable procfs access fails validation.
 - Final erase is handled in `%preun` rather than `%postun`, while the policy
   dependencies and utilities are still installed. It removes only the
   priority-200 copy, skips removal on upgrade, and is idempotent if the copy
-  is absent. A live kernel reload is attempted after removal. No custom
-  file-context declarations exist in this TE-only module, so there is no
-  module-specific labeling to undo on erase. Local modules are preserved.
-- The auto-apps module is TE-only and adds no file-context or varrun mappings.
+  is absent. A live kernel reload is attempted after removal. Local modules are preserved. The runtime snapshot directory is ephemeral
+  and recreated at boot.
+- The module packages `auto-apps.fc`, which assigns `auto_apps_config_t` to
+  `/run/auto-apps-config` and descendants. Only the read-only numeric boot
+  snapshot is shared; the dedicated type grants read/traverse access to
+  `ipc_t`, `qm_t` and `qm_container_ipc_t`, not write access. Root applies
+  the context with `restorecon` when staging the boot profile. The writable
+  Root `/etc/auto-apps` directory is not shared with application containers.
 
 The explicit commands are intentional: RPM macro expansions can vary across
 policy packages and releases; a failed policy installation must not be hidden.

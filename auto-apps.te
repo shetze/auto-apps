@@ -1,13 +1,14 @@
-module auto-apps 1.2;
+module auto-apps 1.3;
 
 require {
+        attribute file_type;
         type qm_t;
         type ipc_var_run_t;
         type ipc_t;
         type vsomeip_var_run_t;
         type qm_file_t;
         type qm_container_ipc_t;
-        class dir { add_name getattr read relabelfrom remove_name search write };
+        class dir { add_name getattr open read relabelfrom remove_name search write };
         class file { create getattr lock open read unlink write };
         class sock_file { create getattr open read setattr unlink write };
         class unix_stream_socket connectto;
@@ -43,3 +44,10 @@ type_transition qm_container_ipc_t qm_file_t:file vsomeip_var_run_t "vsomeip.lck
 # The QM/IPC base policy already permits creating sockets in ipc_var_run_t.
 # Do not grant generic file access to the shared IPC tree or additional
 # permissions to the private Root and QM resource-agent sockets.
+
+# Only the read-only, numeric boot snapshot is shared with QM. No writable
+# profile store, password verifier or arbitrary Root /etc files are mounted.
+type auto_apps_config_t;
+typeattribute auto_apps_config_t file_type;
+allow { ipc_t qm_t qm_container_ipc_t } auto_apps_config_t:dir { getattr open read search };
+allow { ipc_t qm_t qm_container_ipc_t } auto_apps_config_t:file { getattr open read };

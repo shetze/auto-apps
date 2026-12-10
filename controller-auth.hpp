@@ -60,6 +60,8 @@ class Gate {
 public:
     explicit Gate(Verifier verifier) : verifier_(verifier) {}
     bool visible() const { return visible_; }
+    bool authenticated() const { return authenticated_; }
+    bool tuning_granted() const { return authenticated_ && tuning_; }
     // Session grant survives view close; commands still require visible UI and live service.
     bool tuning() const { return visible_ && tuning_; }
     bool can_tune(bool available) const { return tuning() && available; }

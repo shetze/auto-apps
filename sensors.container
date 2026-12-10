@@ -1,7 +1,7 @@
 [Unit]
 Description=Simulated rear camera and ultrasonic sensor service
-Requires=systemd-tmpfiles-setup.service
-After=systemd-tmpfiles-setup.service
+Requires=systemd-tmpfiles-setup.service auto-apps-config.service
+After=systemd-tmpfiles-setup.service auto-apps-config.service
 
 [Container]
 Image=localhost/auto-apps
@@ -12,6 +12,7 @@ Environment=VSOMEIP_CONFIGURATION=/usr/share/auto-apps/vsomeip-ipc.json
 SecurityLabelType=ipc_t
 Volume=/run/vsomeip:/run/vsomeip
 Volume=/run/dlt:/run/dlt
+Volume=/run/auto-apps-config:/run/auto-apps-config:ro
 Exec=/usr/bin/sensors-service
 
 [Service]

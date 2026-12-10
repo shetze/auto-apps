@@ -1,0 +1,13 @@
+[Unit]
+Description=Stage the Root-owned Auto Apps boot profile
+DefaultDependencies=no
+Requires=systemd-tmpfiles-setup.service
+After=systemd-tmpfiles-setup.service
+RequiresMountsFor=/etc/auto-apps
+Before=qm.service engine.service sensors.service controller.service auto-apps-controller-host-agent.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/auto-apps-profile-config stage
+ExecStartPost=/usr/sbin/restorecon -RF /run/auto-apps-config
+RemainAfterExit=yes

@@ -110,6 +110,11 @@ content:
               "source": "/run/dlt",
               "destination": "/run/dlt",
               "options": ["rbind", "rw"]
+            },
+            {
+              "source": "/run/auto-apps-config",
+              "destination": "/run/auto-apps-config",
+              "options": ["rbind", "ro"]
             }
           ]
         }
@@ -118,16 +123,8 @@ content:
     - path: /etc/systemd/system/qm.service.d/50-auto-apps-ipc.conf
       text: |
         [Unit]
-        Requires=systemd-tmpfiles-setup.service dlt.socket
-        After=systemd-tmpfiles-setup.service dlt.socket
-    # Apply the limit to the entire qm.service cgroup (including its payload),
-    # not a second, independent qmc memory-max limit. The controller tunes this
-    # same systemd property.
-    - path: /etc/systemd/system/qm.service.d/60-auto-apps-resources.conf
-      text: |
-        [Service]
-        MemoryMax=40%
-        CPUWeight=idle
+        Requires=systemd-tmpfiles-setup.service dlt.socket auto-apps-config.service
+        After=systemd-tmpfiles-setup.service dlt.socket auto-apps-config.service
     - path: /usr/lib/systemd/system/dlt.service
       text: |
         [Unit]
@@ -213,8 +210,8 @@ content:
         [Unit]
         Description=engine service container (asil-to-qm)
         # Only the host IPC directories are a startup prerequisite.
-        Requires=systemd-tmpfiles-setup.service
-        After=systemd-tmpfiles-setup.service
+        Requires=systemd-tmpfiles-setup.service auto-apps-config.service
+        After=systemd-tmpfiles-setup.service auto-apps-config.service
 
         [Container]
         Image=localhost/auto-apps
@@ -223,21 +220,14 @@ content:
         Network=none
         Environment=SOCKET_PATH=/run/vsomeip/vsomeip-0
         Environment=VSOMEIP_CONFIGURATION=/usr/share/auto-apps/vsomeip-ipc.json
-        Environment=ENGINE_DEMO_CPU_MS=50
-        Environment=ENGINE_DEMO_PERIOD_MS=100
-        Environment=ENGINE_DEMO_DEADLINE_MS=100
-        Environment=ENGINE_DEMO_HOLD_MUTEX=0
-        Environment=ENGINE_DEMO_RAM_SIZE=10M
-        Environment=AUTO_APPS_ALLOW_RT=1
         Volume=/run/vsomeip/:/run/vsomeip/
         Volume=/run/dlt/:/run/dlt/
         AddCapability=CAP_SYS_NICE
         SecurityLabelType=ipc_t
+        Volume=/run/auto-apps-config:/run/auto-apps-config:ro
         Exec=/usr/bin/engine-service
 
         [Service]
-        # Default demo contention: Engine and Multimedia share CPU 1 (mask 0x2).
-        AllowedCPUs=1
         Restart=always
         RestartSec=3
         Type=notify
@@ -248,21 +238,20 @@ content:
       text: |
         [Unit]
         Description=Auto Apps restricted root systemd resource agent (DEMO)
-        Requires=auto-apps-controller-host-agent.socket
-        After=auto-apps-controller-host-agent.socket
+        Requires=auto-apps-controller-host-agent.socket auto-apps-config.service
+        After=auto-apps-controller-host-agent.socket auto-apps-config.service
 
         [Service]
         Type=notify
         NotifyAccess=main
-        Environment=AUTO_APPS_AGENT_SCOPE=root
-        Environment=AUTO_APPS_HOST_AGENT_TUNING=1
-        ExecStart=/usr/bin/controller-host-agent
+        ExecStart=/usr/bin/controller-host-agent --root
         Restart=on-failure
         RestartSec=3
         NoNewPrivileges=yes
         PrivateTmp=yes
         ProtectHome=yes
         ProtectSystem=strict
+        ReadWritePaths=/etc/auto-apps
 
         [Install]
         WantedBy=multi-user.target
@@ -270,8 +259,8 @@ content:
       text: |
         [Unit]
         Description=Auto Apps SOME/IP resource controller (root, ipc_t)
-        Requires=auto-apps-controller-host-agent.service systemd-tmpfiles-setup.service
-        After=systemd-tmpfiles-setup.service auto-apps-controller-host-agent.service
+        Requires=auto-apps-controller-host-agent.service systemd-tmpfiles-setup.service auto-apps-config.service
+        After=systemd-tmpfiles-setup.service auto-apps-controller-host-agent.service auto-apps-config.service
 
         [Container]
         Image=localhost/auto-apps
@@ -280,13 +269,11 @@ content:
         Network=none
         Environment=SOCKET_PATH=/run/vsomeip/vsomeip-0
         Environment=VSOMEIP_CONFIGURATION=/usr/share/auto-apps/vsomeip-ipc.json
-        Environment=AUTO_APPS_CONTROLLER_TUNING=1
-        Environment=AUTO_APPS_MM_CPU_BASELINE_MS=25
-        Environment=AUTO_APPS_RESOURCE_POLL_SECONDS=15
         Volume=/run/vsomeip/:/run/vsomeip/
         Volume=/run/dlt/:/run/dlt/
         Volume=/run/ipc/auto-apps-controller:/run/ipc/auto-apps-controller:ro
         SecurityLabelType=ipc_t
+        Volume=/run/auto-apps-config:/run/auto-apps-config:ro
         Exec=/usr/bin/controller-service
 
         [Service]
@@ -300,8 +287,8 @@ content:
         [Unit]
         Description=simulated rear camera and ultrasonic sensors (Root)
         # Only the host IPC directories are a startup prerequisite.
-        Requires=systemd-tmpfiles-setup.service
-        After=systemd-tmpfiles-setup.service
+        Requires=systemd-tmpfiles-setup.service auto-apps-config.service
+        After=systemd-tmpfiles-setup.service auto-apps-config.service
 
         [Container]
         Image=localhost/auto-apps
@@ -313,6 +300,7 @@ content:
         Volume=/run/dlt/:/run/dlt/
         Volume=/run/ipc/:/run/ipc/
         SecurityLabelType=ipc_t
+        Volume=/run/auto-apps-config:/run/auto-apps-config:ro
         Exec=/usr/bin/sensors-service
 
         [Service]
@@ -433,7 +421,7 @@ content:
 
 
 qm:
-  # Outer QM resource settings are in qm.service.d above.
+  # The native profile generator configures cgroups before services start.
   content:
     repos:
       - id: epel
@@ -461,6 +449,9 @@ qm:
         tag: latest
         name: localhost/auto-apps
     add_files:
+      - path: /etc/auto-apps/qm-partition
+        text: |
+          qm
       - path: /etc/containers/systemd/dlt.container
         text: |
           [Unit]
@@ -537,9 +528,7 @@ qm:
           [Service]
           Type=notify
           NotifyAccess=main
-          Environment=AUTO_APPS_AGENT_SCOPE=qm
-          Environment=AUTO_APPS_HOST_AGENT_TUNING=1
-          ExecStart=/usr/bin/controller-host-agent
+          ExecStart=/usr/bin/controller-host-agent --qm
           Restart=on-failure
           RestartSec=3
           NoNewPrivileges=yes
@@ -582,22 +571,16 @@ qm:
           Image=localhost/auto-apps
           Environment=SOCKET_PATH=/run/vsomeip/vsomeip-0
           Environment=VSOMEIP_CONFIGURATION=/usr/share/auto-apps/vsomeip-ipc.json
-          Environment=RADIO_DEMO_CPU_MS=25
-          Environment=RADIO_DEMO_PERIOD_MS=100
-          Environment=RADIO_DEMO_DEADLINE_MS=100
-          Environment=RADIO_DEMO_HOLD_MUTEX=0
-          Environment=RADIO_DEMO_RAM_SIZE=256M
           Volume=/run/vsomeip/:/run/vsomeip/
           Volume=/run/dlt/:/run/dlt/
           Volume=/run/ipc/:/run/ipc/
           SecurityLabelType=qm_container_ipc_t
           # SecurityLabelLevel=s0
           Network=host
+          Volume=/run/auto-apps-config:/run/auto-apps-config:ro
           Exec=/usr/bin/multimedia-service
           
           [Service]
-          # Same CPU as Engine; outer QM remains free to use both vCPUs.
-          AllowedCPUs=1
           Restart=always
           
           [Install]

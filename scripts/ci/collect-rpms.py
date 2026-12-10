@@ -25,8 +25,10 @@ def main(source, out, revision):
     if app[1] != policy[1] or app[3] != policy[3] or app[2] != 'aarch64' or policy[2] != 'noarch':
         raise ValueError(f'RPM version, source or architecture mismatch: {found}')
     metadata = {'revision': revision, 'version_release': app[1], 'source_rpm': app[3], 'packages': {}, 'files': {}}
-    required = {'/usr/bin/' + name for name in ('engine-service', 'multimedia-service', 'multimedia-client', 'sensors-service', 'controller-service', 'controller-qm-agent', 'controller-host-agent')}
-    required.update(('/usr/share/auto-apps/vsomeip-ipc.json', '/usr/share/selinux/packages/automotive/auto-apps.pp'))
+    required = {'/usr/bin/' + name for name in ('engine-service', 'multimedia-service', 'multimedia-client', 'sensors-service', 'controller-service', 'controller-qm-agent', 'controller-host-agent', 'auto-apps-profile-config', 'radio')}
+    required.update(('/usr/share/auto-apps/vsomeip-ipc.json', '/usr/share/selinux/packages/automotive/auto-apps.pp', '/etc/auto-apps/defaults',
+                     '/usr/lib/systemd/system-generators/auto-apps-profile-generator',
+                     '/usr/lib/systemd/system/auto-apps-config.service'))
     for name, (path, vr, arch, srpm) in found.items():
         metadata['packages'][name] = f'{name}-{vr}.{arch}'
         shutil.copy2(path, out / 'repo' / path.name)

@@ -12,77 +12,54 @@ using namespace std::literals::chrono_literals;
 
 int main() {
     using demo_modes::EngineMode;
-    EngineMode decoded = EngineMode::Drive;
-    assert(demo_modes::decode_mode(0, decoded) && decoded == EngineMode::Drive);
+    EngineMode decoded = EngineMode::Slow;
+    assert(demo_modes::decode_mode(0, decoded) && decoded == EngineMode::Slow);
     assert(demo_modes::decode_mode(1, decoded) && decoded == EngineMode::Reverse);
     assert(demo_modes::decode_mode(2, decoded) && decoded == EngineMode::Fast);
     assert(demo_modes::decode_mode(3, decoded) && decoded == EngineMode::Parking);
-    assert(!demo_modes::decode_mode(4, decoded));
+    assert(demo_modes::decode_mode(4, decoded) && decoded == EngineMode::Halt);
+    assert(!demo_modes::decode_mode(5, decoded));
     assert(!demo_modes::decode_mode(0xffffffff, decoded));
-    assert(demo_modes::phase(0).mode == EngineMode::Reverse);
-    assert(demo_modes::phase(1).mode == EngineMode::Drive);
-    assert(demo_modes::phase(2).mode == EngineMode::Fast);
-    assert(demo_modes::phase(3).mode == EngineMode::Drive);
-    assert(demo_modes::phase(4).mode == EngineMode::Parking);
-    assert(demo_modes::phase(5).mode == EngineMode::Reverse);
-    assert(demo_modes::phase(0).duration == 10s);
-    assert(demo_modes::phase(1).duration == 20s);
-    assert(demo_modes::phase(2).duration == 10s);
-    assert(demo_modes::phase(3).duration == 15s);
-    assert(demo_modes::phase(4).duration == 5s);
+    using demo_modes::phase;
+    assert(phase(0).mode == EngineMode::Reverse && phase(0).duration == 10s);
+    assert(phase(1).mode == EngineMode::Slow && phase(1).duration == 15s);
+    assert(phase(2).mode == EngineMode::Fast && phase(2).duration == 15s);
+    assert(phase(3).mode == EngineMode::Slow && phase(3).duration == 15s);
+    assert(phase(4).mode == EngineMode::Halt && phase(4).duration == 5s);
+    assert(phase(0,false).mode == EngineMode::Slow && phase(0,false).duration == 10s);
+    assert(phase(1,false).mode == EngineMode::Fast && phase(1,false).duration == 35s);
+    assert(phase(2,false).mode == EngineMode::Slow && phase(2,false).duration == 10s);
+    assert(phase(3,false).mode == EngineMode::Halt && phase(3,false).duration == 5s);
     assert(demo_modes::kCycleDuration == 60s);
-
-    const auto clock_origin = std::chrono::steady_clock::time_point{} + 100s;
+    const auto t = std::chrono::steady_clock::time_point{} + 100s;
     demo_modes::ParkingCycle cycle;
-    assert(cycle.mode() == EngineMode::Parking && cycle.parked());
-    assert(cycle.parking_hold_requested());
-    assert(cycle.deadline() == demo_modes::ParkingCycle::Time::max());
-    const auto parked_generation = cycle.generation();
-    assert(!cycle.advance(clock_origin + 1000s));
-    assert(!cycle.set_parking_hold(true, clock_origin)); // idempotent ON
-    assert(cycle.mode() == EngineMode::Parking && cycle.parked());
-    assert(cycle.generation() == parked_generation);
-    // Operator release starts a fresh cycle immediately, not at a stale
-    // deadline inherited from boot. Test the original 60-second sequence.
-    assert(cycle.set_parking_hold(false, clock_origin));
-    assert(cycle.mode() == EngineMode::Reverse && !cycle.parked());
-    assert(!cycle.parking_hold_requested());
-    assert(cycle.deadline() == clock_origin + 10s);
-    assert(!cycle.advance(clock_origin + 9s));
-    assert(cycle.advance(clock_origin + 10s) && cycle.mode() == EngineMode::Drive);
-    assert(cycle.advance(clock_origin + 30s) && cycle.mode() == EngineMode::Fast);
-    assert(cycle.advance(clock_origin + 40s) && cycle.mode() == EngineMode::Drive);
-    assert(cycle.advance(clock_origin + 55s) && cycle.mode() == EngineMode::Parking);
-    assert(cycle.advance(clock_origin + 60s) && cycle.mode() == EngineMode::Reverse);
-    assert(cycle.advance(clock_origin + 120s) && cycle.mode() == EngineMode::Reverse);
-    assert(cycle.deadline() == clock_origin + 130s); // no timing drift
-
-    demo_modes::ParkingCycle held;
-    assert(held.set_parking_hold(false, clock_origin));
-    assert(held.set_parking_hold(true, clock_origin + 2s));
-    assert(!held.set_parking_hold(true, clock_origin + 3s)); // idempotent
-    assert(held.advance(clock_origin + 55s));
-    assert(held.mode() == EngineMode::Parking && held.parked());
-    assert(!held.advance(clock_origin + 999s));
-    assert(held.mode() == EngineMode::Parking);
-    assert(held.set_parking_hold(false, clock_origin + 1000s));
-    assert(!held.parked() && held.mode() == EngineMode::Reverse);
-    assert(held.deadline() == clock_origin + 1010s);
-    assert(held.advance(clock_origin + 1010s) && held.mode() == EngineMode::Drive);
-    assert(held.set_parking_hold(true, clock_origin + 1011s));
-    assert(held.set_parking_hold(false, clock_origin + 1012s));
-    assert(held.advance(clock_origin + 1065s) && held.mode() == EngineMode::Reverse);
-    demo_modes::ParkingCycle during_parking;
-    assert(during_parking.set_parking_hold(false, clock_origin));
-    assert(during_parking.advance(clock_origin + 56s));
-    assert(during_parking.set_parking_hold(true, clock_origin + 56s));
-    assert(during_parking.parked());
-    assert(during_parking.set_parking_hold(false, clock_origin + 58s));
-    assert(during_parking.mode() == EngineMode::Reverse);
-    during_parking.reset(); // new engine session must start held again
-    assert(during_parking.mode() == EngineMode::Parking);
-    assert(during_parking.parked() && during_parking.parking_hold_requested());
-    assert(!during_parking.advance(clock_origin + 10000s));
+    assert(cycle.parked() && cycle.mode()==EngineMode::Parking && cycle.parking_hold_requested());
+    assert(!cycle.advance(t+10000s));
+    assert(!cycle.set_parking_hold(true,t));
+    assert(cycle.set_parking_hold(false,t));
+    assert(cycle.mode()==EngineMode::Reverse && cycle.deadline()==t+10s);
+    assert(!cycle.advance(t+9s));
+    for (auto v : {std::make_pair(10s,EngineMode::Slow),std::make_pair(25s,EngineMode::Fast),
+                   std::make_pair(40s,EngineMode::Slow),std::make_pair(55s,EngineMode::Halt),
+                   std::make_pair(60s,EngineMode::Slow),std::make_pair(70s,EngineMode::Fast),
+                   std::make_pair(105s,EngineMode::Slow),std::make_pair(115s,EngineMode::Halt),
+                   std::make_pair(120s,EngineMode::Slow)}) {
+        assert(cycle.advance(t+v.first) && cycle.mode()==v.second && !cycle.parked());
+    }
+    assert(cycle.advance(t+600s) && cycle.mode()==EngineMode::Slow && cycle.deadline()==t+610s);
+    assert(cycle.set_parking_hold(true,t+605s));
+    assert(!cycle.set_parking_hold(true,t+606s));
+    assert(cycle.advance(t+655s) && cycle.parked() && cycle.mode()==EngineMode::Parking);
+    assert(!cycle.advance(t+10000s));
+    assert(cycle.set_parking_hold(false,t+10001s) && cycle.mode()==EngineMode::Reverse);
+    demo_modes::ParkingCycle requested;
+    requested.set_parking_hold(false,t); requested.set_parking_hold(true,t+2s);
+    assert(requested.advance(t+55s) && requested.parked());
+    requested.set_parking_hold(false,t+60s);
+    assert(requested.advance(t+116s) && requested.mode()==EngineMode::Halt);
+    assert(requested.set_parking_hold(true,t+116s) && requested.parked());
+    requested.reset();
+    assert(requested.parked() && requested.parking_hold_requested());
 
     assert(demo_modes::cpu_budget(400, true) == 400ms);
     assert(demo_modes::cpu_budget(400, false) == 200ms);
@@ -98,35 +75,35 @@ int main() {
     assert(volume.current() == 60);
     assert(volume.change(10) == 70);
     assert(volume.base() == 60);
-    volume.set_mode(EngineMode::Drive);
+    volume.set_mode(EngineMode::Slow);
     assert(volume.current() == 60);
     volume.set_mode(EngineMode::Reverse);
     assert(volume.current() == 30);
-    volume.set_mode(EngineMode::Drive);
+    volume.set_mode(EngineMode::Slow);
     assert(volume.current() == 60);
     volume.set_mode(EngineMode::Reverse);
     assert(volume.current() == 30);
     assert(volume.change(10) == 40);
-    volume.set_mode(EngineMode::Drive);
+    volume.set_mode(EngineMode::Slow);
     assert(volume.current() == 40);
     volume.set_mode(EngineMode::Fast);
     assert(volume.current() == 50);
-    volume.set_mode(EngineMode::Drive);
+    volume.set_mode(EngineMode::Slow);
     assert(volume.current() == 40);
     demo_modes::VolumePolicy cap(95);
     cap.set_mode(EngineMode::Fast);
     assert(cap.current() == 100);
-    cap.set_mode(EngineMode::Drive);
+    cap.set_mode(EngineMode::Slow);
     assert(cap.current() == 95);
     cap.change(-200);
     assert(cap.current() == 0);
 
     assert(demo_modes::fast_warning(EngineMode::Fast, true));
     assert(!demo_modes::fast_warning(EngineMode::Fast, false));
-    assert(!demo_modes::fast_warning(EngineMode::Drive, true));
-    assert(demo_modes::media_load(true, false, EngineMode::Drive));
+    assert(!demo_modes::fast_warning(EngineMode::Slow, true));
+    assert(demo_modes::media_load(true, false, EngineMode::Slow));
     assert(demo_modes::media_load(false, true, EngineMode::Reverse));
-    assert(!demo_modes::media_load(false, false, EngineMode::Drive));
+    assert(!demo_modes::media_load(false, false, EngineMode::Slow));
     assert(!demo_modes::media_load(true, false, EngineMode::Fast));
 
     mm_ui::ClientState client;
@@ -147,15 +124,15 @@ int main() {
     assert(client.direction == mm_ui::Direction::Fast);
     assert(client.mode_stale);
     assert(client.fast_or_last_known_fast()); // stale Fast must not re-enable video
-    client.mode_event(EngineMode::Drive, now + 6s);
-    assert(client.direction == mm_ui::Direction::Forward);
+    client.mode_event(EngineMode::Slow, now + 6s);
+    assert(client.direction == mm_ui::Direction::Slow);
     assert(!client.mode_stale);
     client.parking_hold_event(true);
     assert(client.parking_hold_seen && client.parking_hold_enabled);
     assert(client.can_toggle_parking(false, false, false)); // basic radio
     assert(client.can_toggle_parking(true, false, false));  // monitor
     assert(client.can_toggle_parking(true, true, false));   // monitor overlay
-    assert(!client.can_toggle_parking(false, true, false)); // video only
+    assert(client.can_toggle_parking(false, true, false)); // video only
     assert(!client.can_toggle_parking(false, false, true)); // request in flight
     client.mode_event(EngineMode::Parking, now + 7s);
     assert(client.direction == mm_ui::Direction::Parking);

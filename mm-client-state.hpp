@@ -19,7 +19,7 @@ enum class Communication { Unknown, Receiving, Unavailable, Stale };
 enum class ServiceKind { Radio, Engine, Sensors };
 enum class Health { Unknown, Normal, Degraded, Failed };
 enum class Evidence { None, DemoIndicator, Telemetry };
-enum class Direction { Unknown, Forward, Reverse, Fast, Parking };
+enum class Direction { Unknown, Slow, Reverse, Fast, Parking, Halt };
 enum class TextColor { Default, Red, Yellow, Magenta };
 
 inline Health health_from_wire(demo_health::Level value) {
@@ -427,7 +427,7 @@ struct ClientState {
         // four-mode field is first received. Ordering must not erase Fast.
         if (engine.availability == Availability::Unavailable || mode_field_seen)
             return;
-        direction = reversing ? Direction::Reverse : Direction::Forward;
+        direction = reversing ? Direction::Reverse : Direction::Slow;
         last_known_direction = direction;
         engine.observe_message();
         refresh_engine_health(std::chrono::steady_clock::now());
@@ -441,10 +441,11 @@ struct ClientState {
             return;
         Direction next = Direction::Unknown;
         switch (mode) {
-        case demo_modes::EngineMode::Drive: next = Direction::Forward; break;
+        case demo_modes::EngineMode::Slow: next = Direction::Slow; break;
         case demo_modes::EngineMode::Reverse: next = Direction::Reverse; break;
         case demo_modes::EngineMode::Fast: next = Direction::Fast; break;
         case demo_modes::EngineMode::Parking: next = Direction::Parking; break;
+        case demo_modes::EngineMode::Halt: next = Direction::Halt; break;
         }
         const bool changed = direction != next;
         direction = next;
@@ -470,10 +471,11 @@ struct ClientState {
     }
 
     // The basic radio and expanded monitor share the same parking control.
-    // Video-only playback has no parking shortcut. The caller handles modal
+    // Playback and camera share this shortcut. The caller handles modal
     // password/controller input before dispatching ordinary shortcuts.
     bool can_toggle_parking(bool monitor_visible, bool video_visible, bool pending) const {
-        return (monitor_visible || !video_visible) && !pending &&
+        (void)monitor_visible; (void)video_visible;
+        return !pending && !mode_stale &&
                engine.availability == Availability::Available && parking_hold_seen;
     }
 

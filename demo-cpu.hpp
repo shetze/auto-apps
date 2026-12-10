@@ -23,25 +23,8 @@ using Clock = std::chrono::steady_clock;
 using Time = Clock::time_point;
 using Ms = std::chrono::milliseconds;
 inline double ms(Clock::duration d) { return std::chrono::duration<double,std::milli>(d).count(); }
-inline unsigned env(const char *key,unsigned fallback,unsigned lo,unsigned hi) {
-    const char *s = std::getenv(key);
-    if (!s || !*s) return fallback;
-    char *end = nullptr; errno = 0;
-    unsigned long value = std::strtoul(s,&end,10);
-    if (*s < '0' || *s > '9' || !end || *end || errno || value < lo || value > hi) {
-        std::cerr << "CPU demo: invalid " << key << " (expected " << lo << ".." << hi
-                  << "); using " << fallback << '\n';
-        return fallback;
-    }
-    return static_cast<unsigned>(value);
-}
 struct Config {
     unsigned period_ms = 100, deadline_ms = 100;
-    static Config read(const char *period_key,const char *deadline_key) {
-        const auto period = env(period_key,100,5,2000);
-        return {period,env(deadline_key,period,1,period)};
-    }
-    unsigned budget(const char *key) const { return env(key,0,0,period_ms); }
 };
 inline std::uint32_t bounded(double v) {
     if (!(v > 0)) return 0;

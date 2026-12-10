@@ -9,112 +9,97 @@
 // duty cycle and the automatic radio-volume changes.
 namespace demo_modes {
 
-enum class EngineMode : std::uint32_t { Drive = 0, Reverse = 1, Fast = 2, Parking = 3 };
+// Keep existing wire values; Halt is a distinct, transient stop.
+enum class EngineMode : std::uint32_t { Slow = 0, Reverse = 1, Fast = 2, Parking = 3, Halt = 4 };
 
 inline bool decode_mode(std::uint32_t raw, EngineMode &mode) {
-    if (raw > static_cast<std::uint32_t>(EngineMode::Parking))
-        return false;
-    mode = static_cast<EngineMode>(raw);
-    return true;
+    if (raw > static_cast<std::uint32_t>(EngineMode::Halt)) return false;
+    mode = static_cast<EngineMode>(raw); return true;
 }
-
 inline const char *name(EngineMode mode) {
     switch (mode) {
-    case EngineMode::Drive: return "Drive";
+    case EngineMode::Slow: return "Slow";
     case EngineMode::Reverse: return "Reverse";
     case EngineMode::Fast: return "Fast";
     case EngineMode::Parking: return "Parking";
+    case EngineMode::Halt: return "Halt";
     }
     return "Unknown";
 }
-
-struct Phase {
-    EngineMode mode;
-    std::chrono::seconds duration;
-};
-
-// One complete cycle is exactly 60 seconds, starting in Reverse.
-// The two Drive phases intentionally have different durations.
-constexpr std::size_t kPhaseCount = 5;
+struct Phase { EngineMode mode; std::chrono::seconds duration; };
 constexpr std::chrono::seconds kCycleDuration{60};
-inline Phase phase(std::size_t index) {
-    switch (index % kPhaseCount) {
-    case 0: return {EngineMode::Reverse, std::chrono::seconds(10)};
-    case 1: return {EngineMode::Drive, std::chrono::seconds(20)};
-    case 2: return {EngineMode::Fast, std::chrono::seconds(10)};
-    case 3: return {EngineMode::Drive, std::chrono::seconds(15)};
-    default: return {EngineMode::Parking, std::chrono::seconds(5)};
+constexpr std::size_t kPhaseCount = 5;
+inline Phase phase(std::size_t index, bool departing = true) {
+    using S = std::chrono::seconds;
+    if (departing) {
+        switch (index % 5) {
+        case 0: return {EngineMode::Reverse, S(10)};
+        case 1: return {EngineMode::Slow, S(15)};
+        case 2: return {EngineMode::Fast, S(15)};
+        case 3: return {EngineMode::Slow, S(15)};
+        default: return {EngineMode::Halt, S(5)};
+        }
+    }
+    switch (index % 4) {
+    case 0: return {EngineMode::Slow, S(10)};
+    case 1: return {EngineMode::Fast, S(35)};
+    case 2: return {EngineMode::Slow, S(10)};
+    default: return {EngineMode::Halt, S(5)};
     }
 }
 
-// Start held in Parking until the operator explicitly releases the hold.
-// Thereafter monotonic, anchored deadlines prevent CPU/RAM work from
-// extending a phase. A new hold takes effect *at* Parking; releasing it
-// while parked starts a fresh Reverse 10s -> Drive 20s -> ... cycle.
+// A stop request is latched until the next Halt.
+// A departure from Parking always starts the initial reversing cycle;
+// traffic-light cycles never reverse. Deadlines are monotonic and anchored.
 class ParkingCycle {
 public:
     using Clock = std::chrono::steady_clock;
     using Time = Clock::time_point;
-
     ParkingCycle() { reset(); }
-
     void reset() {
-        phase_index_ = kPhaseCount - 1;
-        hold_requested_ = true;
-        held_ = true;
-        deadline_ = Time::max();
-        ++generation_;
+        phase_index_ = 0; departing_ = true; hold_requested_ = held_ = true;
+        deadline_ = Time::max(); ++generation_;
     }
-
     bool advance(Time now) {
-        if (held_)
-            return false;
+        if (held_) return false;
         bool changed = false;
-        // Catch up from delayed callbacks without adding their delay to the
-        // 60-second period. Each iteration advances a positive-duration phase.
         while (now >= deadline_) {
-            phase_index_ = (phase_index_ + 1) % kPhaseCount;
-            ++generation_;
-            changed = true;
-            if (phase_index_ == kPhaseCount - 1 && hold_requested_) {
-                held_ = true;
-                deadline_ = Time::max();
-                break;
+            ++phase_index_; ++generation_; changed = true;
+            if (phase_index_ == (departing_ ? 5u : 4u)) {
+                departing_ = false; phase_index_ = 0;
+                // Skip complete traffic-light cycles after long suspension.
+                if (!hold_requested_ && now - deadline_ >= kCycleDuration)
+                    deadline_ += kCycleDuration * ((now - deadline_) / kCycleDuration);
             }
-            deadline_ += phase(phase_index_).duration;
+            if (mode() == EngineMode::Halt && hold_requested_) {
+                park(); break;
+            }
+            deadline_ += phase(phase_index_, departing_).duration;
         }
         return changed;
     }
-
     bool set_parking_hold(bool requested, Time now) {
-        if (requested == hold_requested_)
-            return false;
+        if (requested == hold_requested_) return false;
         hold_requested_ = requested;
         if (!requested && held_) {
-            held_ = false;
-            phase_index_ = 0; // immediate Reverse when released
-            deadline_ = now + phase(0).duration;
-            ++generation_;
-        } else if (requested && phase_index_ == kPhaseCount - 1) {
-            // The vehicle has already reached Parking: hold immediately.
-            held_ = true;
-            deadline_ = Time::max();
+            held_ = false; departing_ = true; phase_index_ = 0;
+            deadline_ = now + phase(0).duration; ++generation_;
+        } else if (requested && mode() == EngineMode::Halt) {
+            park(); ++generation_;
         }
         return true;
     }
-
-    EngineMode mode() const { return phase(phase_index_).mode; }
+    EngineMode mode() const { return held_ ? EngineMode::Parking : phase(phase_index_, departing_).mode; }
     std::size_t phase_index() const { return phase_index_; }
     Time deadline() const { return deadline_; }
     bool parking_hold_requested() const { return hold_requested_; }
     bool parked() const { return held_; }
     std::uint64_t generation() const { return generation_; }
-
 private:
+    void park() { held_ = true; deadline_ = Time::max(); }
     std::size_t phase_index_ = 0;
     Time deadline_{};
-    bool hold_requested_ = false;
-    bool held_ = false;
+    bool departing_ = true, hold_requested_ = false, held_ = false;
     std::uint64_t generation_ = 0;
 };
 
@@ -162,7 +147,7 @@ public:
 
 private:
     unsigned base_;
-    EngineMode mode_ = EngineMode::Drive;
+    EngineMode mode_ = EngineMode::Slow;
     bool reverse_auto_ = false;
 };
 

@@ -119,8 +119,7 @@ Verifier Verifier::load(const std::string &path) {
     return parse(encoded);
 }
 std::string password_file() {
-    const char *path = std::getenv("AUTO_APPS_CONTROLLER_PASSWORD_FILE");
-    return path && *path ? path : kDefaultFile;
+    return kDefaultFile;
 }
 bool store(const std::string &path, const Verifier &verifier) {
     if (!verifier.configured() || path.empty()) return false;

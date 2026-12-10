@@ -1,0 +1,3 @@
+#!/bin/sh
+# Run the interactive radio client inside its QM application container.
+exec qmc exec -i -t podman exec -i -t systemd-multimedia multimedia-client "$@"

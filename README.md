@@ -8,8 +8,9 @@ other. These apps work both natively and in a container.
 
 AutoSD 10 uses the qmc/crun-based QM implementation. The outer QM container
 is started by `qm.service`. The AIB manifest installs shared IPC mounts under
-`/etc/qmc.conf.d/50-volumes.conf` and service ordering/resource limits under
-`/etc/systemd/system/qm.service.d/`. Inner application containers use
+`/etc/qmc.conf.d/50-volumes.conf` and service ordering under
+`/etc/systemd/system/qm.service.d/`. A native generator reads the Root boot
+profile to produce the resource-limit drop-ins. Inner application containers use
 Podman/Quadlet.
 
 Use a qmc-capable Automotive Image Builder (AIB/CAIB) and QM RPM. The image
@@ -47,8 +48,7 @@ explicitly use the packaged `/usr/share/auto-apps/vsomeip-ipc.json` (local UDS
 routing, no network offers).
 
 Root Engine, Sensors and Controller **must start even when QM is stopped**.
-Their Quadlets wait for host tmpfiles (and Controller's own native Root
-resource helper), never for `qm.service`, `routingmanagerd.service`, the
+Their Quadlets wait for host tmpfiles and the local boot profile (and Controller's own native Root resource helper), never for `qm.service`, `routingmanagerd.service`, the
 routing socket unit, or the existence of `vsomeip-0`. Container readiness is
 conmon readiness, not SOME/IP registration. The application clients use the
 vSomeIP asynchronous registration/reconnection path; they cannot elect
@@ -109,19 +109,25 @@ both partitions keep their own systemd resource authority while the SOME/IP
 services use the established shared UDS route. The applications use the packaged IPC-only configuration rather than the
 global `/etc/vsomeip.json`.
 
-Press `C` in `multimedia-client` for the password-protected Controller monitor
-and enter the demo default PIN `1234` once per radio-client process. Press `T`
-to unlock live tuning without re-entering the PIN. To replace the default PIN,
-configure a local password in the running Multimedia container (or natively
-with the same client).
-From Root, use `qmc exec` to enter QM and then the inner Podman container:
+Run the interactive radio from the AutoSD Root partition:
 
 ```sh
-qmc exec -t podman exec -it systemd-multimedia multimedia-client --set-controller-password
-qmc exec -t podman exec -it systemd-multimedia multimedia-client
+radio
 ```
 
-When already inside QM, run the inner `podman exec -it ...` command directly.
+The RPM installs `/usr/bin/radio`, which invokes `qmc exec -i -t podman exec
+-i -t systemd-multimedia multimedia-client` and forwards its arguments. Run
+`radio --set-controller-password` to replace the demo credential in the
+running Multimedia container. Inside QM, use `podman exec -it
+systemd-multimedia multimedia-client` directly.
+
+`C` is a hidden Controller shortcut until the first successful local PIN
+(default demo PIN `1234`). The status line then shows a green `C`. Press `T`
+to unlock live tuning without a second password; `C` becomes yellow for
+that client session. In tuning mode, press `W` to save a named profile or `L`
+to browse and load one. Save under the name `defaults` to use the settings at
+next system boot. See [CONFIGURATION.md](CONFIGURATION.md) for all settings,
+profile storage and bounds.
 
 Closing the view or entering diagnostics preserves the local session grant.
 Loss of fresh Controller data disables SET actions until it is available again;
@@ -152,45 +158,52 @@ demonstration controller, **not** a safety controller.
 
 ### engine-service
 
-The simulated engine starts in **Parking with the Parking hold ON** and
-remains there indefinitely, even before SOME/IP is available or before a radio
-client connects. Press `P` in the basic radio view or expanded interference
-monitor to release the hold. The engine follows a **60-second cycle** starting in
-Reverse:
+The Engine owns a simulated vehicle state and starts held in **PARK**, even
+when QM is unavailable or no client is connected. Press `S` (Stop/Depart) in
+radio, monitor, video or camera to depart. The first cycle is:
 
-| Phase | Duration | Elapsed time |
+| Phase | Duration | Elapsed |
 | --- | ---: | ---: |
 | Reverse | 10 s | 0–10 s |
-| Forward (Drive) | 20 s | 10–30 s |
-| Fast | 10 s | 30–40 s |
-| Forward (Drive) | 15 s | 40–55 s |
-| Parking | 5 s | 55–60 s |
+| Slow | 15 s | 10–25 s |
+| Fast | 15 s | 25–40 s |
+| Slow | 15 s | 40–55 s |
+| Halt | 5 s | 55–60 s |
 
-The engine transitions back to Reverse after Parking, unless the Parking
-switch was enabled. With `P Parking: [ON]`, the engine **holds indefinitely at
-the next Parking phase**, including when the client disconnects; switching it
-`OFF` while parked starts a fresh **Reverse 10s → Forward 20s** sequence
-immediately. Turning it off before Parking simply lets the current cycle run.
-The engine owns the hold state, not the UI. Restarting Engine restores the
-initial held Parking state; routing reconnects and client exit do not reset it.
-Phase deadlines use a monotonic clock and are anchored to the start of the cycle rather than to completion of
-CPU/RAM demo work, avoiding accumulated timing drift. Very long scheduler or
-memory stalls may still delay the publication of a transition.
+Pressing `S` during travel latches a stop request (`S:STOP REQ`), like a bus
+stop button. At the next Halt, the Engine enters PARK immediately and stays
+there until `S` is pressed again. A request during Halt enters PARK immediately.
+Repeated requests while driving do not cancel the request. Without a stop
+request the five-second Halt is a traffic-light stop, followed by repeating
+60-second cycles without reversing:
 
-The authoritative four-mode SOME/IP field uses event `0x8003` in eventgroup
-`0x4008` of service `0x1001`; values are `Drive=0`, `Reverse=1`, `Fast=2`,
-`Parking=3`. It is sent immediately on changes and refreshed every second.
-The Parking switch uses idempotent method `0x0002` (0=OFF, 1=ON) and status
-field `0x8004` in the same eventgroup. The reverse boolean field (`0x8001`, eventgroup `0x4002`) and `get_reverse`
-method provide the reverse-only interface used by sensors-service. Only Reverse activates the simulated rear camera.
+| Phase | Duration | Elapsed |
+| --- | ---: | ---: |
+| Slow | 10 s | 0–10 s |
+| Fast | 35 s | 10–45 s |
+| Slow | 10 s | 45–55 s |
+| Halt | 5 s | 55–60 s |
 
-With `ENGINE_DEMO_CPU_MS` set to the peak CPU budget per cycle, Drive, Reverse
-and Parking use half the CPU work; Fast uses the full budget. The independent fixed period `ENGINE_DEMO_PERIOD_MS` (100 ms by default)
-and relative cycle deadline `ENGINE_DEMO_DEADLINE_MS` (default: period)
-are not changed by tuning the peak budget. The AIB baseline of 50 ms gives
-25%/50% synthetic single-core demand. Separate control, CPU and RAM workers
-avoid coupling phase timing to synthetic work, except when the deliberate
-mutex interference demo is enabled.
+The Engine retains its state on radio-client exit and SOME/IP reconnect;
+restarting Engine starts a new held PARK session. Deadlines are monotonic and
+anchored, independent of CPU/RAM worker completion. Scheduler stalls can
+still delay transition publication. The 60-second durations apply when the
+vehicle is not held in PARK.
+
+The authoritative mode field is event `0x8003` in eventgroup `0x4008` of
+service `0x1001`: `Slow=0`, `Reverse=1`, `Fast=2`, `Parking=3`, `Halt=4`.
+The idempotent stop/hold method `0x0002` accepts 0 (release) or 1 (request);
+field `0x8004` reports the hold state. Both fields refresh at 1 Hz. The
+reverse boolean field (`0x8001`, eventgroup `0x4002`) and `get_reverse`
+method provide the reverse-only interface used by Sensors. Only Reverse
+activates the simulated rear camera.
+
+`engine.cpu_ms` is the peak CPU-time budget per work cycle in the boot
+profile. Slow, Reverse, Halt and Parking use half the budget; Fast uses the
+full budget. `engine.period_ms` and `engine.deadline_ms` are startup-only
+parameters. The supplied 50/100 ms configuration yields 25%/50% synthetic
+single-core demand. Separate control, CPU and RAM workers avoid coupling
+phase timing to synthetic work except for deliberate mutex interference.
 
 ### multimedia-service
 
@@ -200,11 +213,11 @@ accepts requests to turn on/off, switch channel, and change volume.
 If the engine service is available it subscribes to the direction events:
 Reverse temporarily lowers volume to 30%, and Fast increases the normal
 volume by **10 percentage points** (capped at 100%). Automatic changes do
-not accumulate; on Drive the original base volume is restored. A missing mode
+not accumulate; outside Reverse and Fast the base volume is restored. A missing mode
 heartbeat also retires the volume boost after four seconds. Manual volume
 changes during Reverse become the new base volume.
 
-`RADIO_DEMO_CPU_MS` sets the full CPU-time budget per work cycle. Radio-only
+`multimedia.cpu_ms` sets the full CPU-time budget per work cycle. Radio-only
 playback uses half of this budget, while *actually visible* moving video or
 live rear camera frames use the full budget. The client announces video
 presentation using SOME/IP method `0x0006` (`RADIO_SET_VIDEO_ACTIVE_METHOD_ID`)
@@ -212,8 +225,8 @@ every second. The service drops the video load after three seconds without
 a fresh presentation update. Browsing the video library, a Fast warning and
 unavailable camera frames do not count as video playback. If neither radio
 nor moving video is playing, no synthetic CPU workload is generated.
-`RADIO_DEMO_PERIOD_MS` and `RADIO_DEMO_DEADLINE_MS` configure the independent
-period and deadline in the same way as Engine. The AIB baseline is 25 ms
+`multimedia.period_ms` and `multimedia.deadline_ms` configure the independent
+period and deadline in the same way as Engine. The supplied profile baseline is 25 ms
 per 100 ms period (12.5%/25% demand), with the synthetic mutex FREE.
 Multimedia CPU work runs separately from playback/metadata/RAM operations.
 
@@ -236,26 +249,26 @@ wire format, configuration and safety limitations.
 This is a command line program that displays the current state of the
 multimedia service, as well as allowing you to control radio playback. The keyboard controls
 are displayed on the screen. `V` opens a full-screen local ASCII/ANSI video
-library with a minimum display size of 100x30 characters. Select animations
+library with a minimum terminal size of 100x31 characters (including the status line). Select animations
 with the arrow keys and Enter. Playback loops until `X` returns to the video
 selection; `V` returns directly to radio, and `Q` quits. `ESC` returns to the
 selection while playing and to radio from the selection. With Reverse active, the camera preempts the monitor or video library,
 but not the basic radio view. In **Fast**, an open video library or an active
 animation is replaced by a **static safety notice** (no moving images); the
-animation pauses and resumes at its previous frame when Drive returns.
+animation pauses and resumes at its previous frame when a non-Fast mode returns.
 `X`, `V` or Escape can close the blocked video view. If no video view is open,
 the normal radio display remains visible and the automatic volume boost is
 applied by multimedia-service. The client keeps Fast video blocked if the
 last known Fast field becomes stale rather than assuming driving speed is low.
 
-`P` toggles the Parking hold in the basic radio view and in the expanded
-interference monitor (`M`). The radio view shows `P Parking: [ON]` or `[OFF]`
-on its controls line. The setting is acknowledged by the Engine's SOME/IP
-field; `[WAIT]` indicates an outstanding request (three-second timeout) and
-`[--]` means the state is unavailable or not yet known. Only one request may
-be outstanding. The command is available even if a Reverse camera or Fast
-safety warning overlays the expanded monitor; it is not a video-only or
-Controller shortcut. The compact monitor uses fixed-width
+`S` requests a stop while moving or departs from PARK. The shared status line
+is always present, including at the top of video, rear camera and Fast warning.
+It shows `S:DEPART`, `S:STOP`, `S:STOP REQ`, `S:WAIT` or `S:--`. State changes
+are acknowledged by the Engine field, not displayed optimistically. Only one
+request may be outstanding (three-second timeout). The hidden `C` shortcut
+opens the PIN dialog; after authentication the status indicator is visible
+and changes colour when tuning is granted. Password and profile dialogs own
+their keyboard input. The compact monitor uses fixed-width
 value columns for **Multimedia / Engine / Sensors**, independent of terminal
 width. It reports the sensors worker's health and performance alongside its
 camera state and (when fresh) all four ultrasonic distances. At least 70x17
@@ -289,25 +302,22 @@ libcaca decodes multi-frame `.caca`, modern ANSI/UTF-8 `.ansi` / `.ans`
 sorted ANSI frames. The multimedia-client renders the decoded frames into its own
 full-screen ncursesw window, without starting another terminal application.
 The input size is **not** fixed at 100x30: the terminal must provide at least
-100x30 characters **and** be at least as large as the selected animation's
-native dimensions. Smaller videos are centred. Files are loaded on selection;
+100x31 characters **and** fit the selected animation's native dimensions
+plus one status row. Smaller videos are centred. Files are loaded on selection;
 input size and frame count are bounded.
 
 The default library is `${CMAKE_INSTALL_DATADIR}/auto-apps/animations`
 (e.g. `/usr/share/auto-apps/animations` in an RPM installation). The bundled
 `city-traffic.ansi` is a complete 10-second demo, 100x30, 10 FPS.
 
-To use a different local library, set:
-
-```sh
-export MM_VIDEO_DIR="$HOME/animations"
-multimedia-client
-```
+Install additional artwork in the configured installation data directory.
+The packaged library and client log locations are fixed; the client log is
+`/tmp/multimedia-client-vsomeip.log`.
 
 A frame directory can contain `0000.ansi`, `0001.ansi`, etc. Playback defaults
 to 10 FPS, but a plain text `.fps` sidecar containing an integer between 1 and
 60 overrides this. For a file, use `my-video.caca.fps`; for a directory, use
-`animation.fps`. `RADIO_VIDEO_DIR` is an alternative environment variable. `MM_CLIENT_LOG_FILE` configures the client log destination (`RADIO_CLIENT_LOG_FILE` is an alternative). See `animations/README.md` for details.
+`animation.fps`. See [animations/README.md](animations/README.md) for details.
 
 In video mode, the multimedia service's SOME/IP connection and radio telemetry continue running.
 Video playback itself does not issue volume, station or engine commands. It
@@ -326,11 +336,11 @@ The multimedia-client uses the following display priority:
 
 | Engine | UI state | Visible content |
 | --- | --- | --- |
-| Forward / Parking / Unknown | Radio, monitor closed | Radio |
+| Slow / Halt / Parking / Unknown | Radio, monitor closed | Radio |
 | Reverse | Radio, monitor closed | Radio (no camera) |
-| Forward / Parking / Unknown | Monitor expanded (`M`) | Radio + interference monitor |
+| Slow / Halt / Parking / Unknown | Monitor expanded (`M`) | Radio + interference monitor |
 | Reverse | Monitor expanded (`M`) | Full-screen simulated rear camera |
-| Forward / Parking / Unknown | Video library/player (`V`) | Local animation / browser |
+| Slow / Halt / Parking / Unknown | Video library/player (`V`) | Local animation / browser |
 | Reverse | Video library/player (`V`) | Full-screen simulated rear camera |
 | Fast | Video library/player (`V`) | Static warning |
 | Fast | Radio, monitor closed or expanded | Radio or radio + monitor |
@@ -361,15 +371,11 @@ client converts them to a libcaca canvas and renders them with ncursesw. Each
 sensor value is simulated and must not be used for real driver assistance or
 safety functions.
 
-By default the camera runs at **100x30, 10 FPS**. The independent sensors-service
-process supports the following environment overrides (restart to take effect):
-
-```sh
-SENSORS_CAMERA_WIDTH=160 SENSORS_CAMERA_HEIGHT=50 SENSORS_CAMERA_FPS=15 sensors-service
-```
-
-Camera dimensions may be 100..240 columns and 30..80 rows; FPS may be 1..30.
-The terminal must fit both the 100x30 minimum and the native camera dimensions.
+By default the camera runs at **100x30, 10 FPS**. Set
+`sensors.camera_width`, `sensors.camera_height` and `sensors.camera_fps` in
+`/etc/auto-apps/defaults` for the next system boot. Dimensions may be 100–240
+columns and 30–80 rows; FPS may be 1–30. The terminal must fit the native
+frame plus one status row and one ultrasonic footer (minimum 100x32).
 The overlay displays ultrasonic measurements in millimeters; values under
 1500 mm are yellow and under 500 mm red (demo thresholds).
 
@@ -378,7 +384,7 @@ On service loss, fault status, expired status heartbeat (3 s), expired frame
 unavailable/stale indication. It never reuses the last frame as live video.
 A camera epoch prevents frames from an earlier Reverse period from being replayed.
 The Sensors health event is subscribed independently of the camera, so its
-performance remains visible while Forward/Fast/Parking have disabled frames.
+performance remains visible while Slow/Fast/Halt/Parking have disabled frames.
 CPU share is measured for the sensors worker thread, not all vsomeip helper
 threads. Allocated RAM denotes the retained camera-frame payload buffer
 capacity, not the resident memory of the entire service. The monitor marks
@@ -391,27 +397,17 @@ application `Sensors` client ID `0x1003`. Run
 `ctest --output-on-failure` after building; `sensors-test` exercises the wire
 format, simulation, state transitions, freshness handling and larger frames.
 
-## Parking-cycle and Sensors-health verification
+## Vehicle-cycle and Sensors-health verification
 
-Build and test with `cmake -S . -B build && cmake --build build &&
-ctest --test-dir build --output-on-failure`. `demo-modes-test` exercises the
-initial held Parking (no automatic departure), five phases and exact
-60-second schedule, anchored deadline catch-up, Parking hold/release including
-the immediate Reverse transition, radio/monitor control availability, Fast video
-blocking and CPU/volume rules.
-`sensors-health-test` exercises the real-worker telemetry sampler, missed
-frame deadlines, sequence monotonicity and `demo_health` wire format.
-`demo-health-test` covers Sensors availability, telemetry aging and recovery.
-
-On the target system, launch the multimedia client in the basic radio view.
-The mode should be `PARK` and
-`P Parking: [ON]` should remain visible until the operator acts. Press `P`:
-the label changes through `[WAIT]` to `[OFF]` and the cycle begins immediately
-with Reverse, followed by 20 seconds Forward. Press `P` again to request a
-hold at the next Parking phase; it should remain there until released. Repeat
-with the expanded monitor (`M`). Watch the `ENGINE: CPU demo metrics` and Sensors health fields for CPU/performance
-samples. The specified 60-second period is the requested simulation schedule,
-not a real vehicle-control or functional-safety implementation.
+Run `demo-modes-test`, `sensors-test` and the deployment regression tests
+through CTest. The mode test covers held PARK, departure and traffic-light
+cycles, stop requests during travel and Halt, monotonic deadline catch-up,
+mode decoding, camera gating and volume policy. On a disposable target,
+`radio` must initially show PARK and `S:DEPART`. Press `S`, observe Reverse,
+Slow, Fast, Slow, Halt, then Slow without Reverse. Request a stop in the
+next cycle and verify the vehicle stays in PARK until `S` is pressed. Watch
+Engine/Sensors health and verify the top status line during camera and video.
+This simulation is not a real vehicle-control or functional-safety system.
 
 ## Controller resource sockets (systemd socket activation)
 

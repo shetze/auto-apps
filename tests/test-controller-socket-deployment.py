@@ -51,7 +51,7 @@ class SocketDeploymentTests(unittest.TestCase):
         self.assertIn('Type=notify', helper)
         self.assertIn('Requires=auto-apps-controller-host-agent.socket', helper)
         self.assertIn('After=auto-apps-controller-host-agent.socket', helper)
-        self.assertNotIn('ReadWritePaths=', helper)
+        self.assertEqual([x for x in helper.splitlines() if x.startswith('ReadWritePaths=')], ['ReadWritePaths=/etc/auto-apps'])
         controller = self.root['/etc/containers/systemd/controller.container']
         self.assertIn('Requires=auto-apps-controller-host-agent.service', controller)
         self.assertIn('Volume=/run/ipc/auto-apps-controller:/run/ipc/auto-apps-controller:ro', controller)

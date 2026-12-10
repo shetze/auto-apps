@@ -119,14 +119,7 @@ int main() {
     assert(warning.active(start + 20s));
     assert(!warning.active(start + 25s));
 
-    // Exercise size parsing, resident allocation, and release separately.
-    setenv("ENGINE_DEMO_RAM_SIZE", "8G", 1);
-    assert(engine_demo::demo_ram_size_bytes() == 8ULL * 1024 * 1024 * 1024);
-    setenv("ENGINE_DEMO_RAM_SIZE", "512M", 1);
-    assert(engine_demo::demo_ram_size_bytes() == 512ULL * 1024 * 1024);
-    setenv("ENGINE_DEMO_RAM_SIZE", "0", 1);
-    assert(engine_demo::demo_ram_size_bytes() == 0);
-
+    // Exercise resident allocation and release separately.
     engine_demo::demo_ram_buffer buffer;
     std::string reason;
     std::uint64_t rolled_back = 0;

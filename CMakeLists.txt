@@ -43,6 +43,8 @@ target_compile_definitions(multimedia-client PRIVATE
     MM_DEFAULT_VIDEO_DIR=\"${CMAKE_INSTALL_FULL_DATADIR}/auto-apps/animations\")
 target_link_libraries(multimedia-client  vsomeip3 ${Boost_LIBRARIES} ${CURSES_LIBRARIES} ${LIBCACA_LIBRARY} OpenSSL::Crypto)
 
+add_executable(auto-apps-profile-config auto-apps-profile-config.cpp demo-profiles.hpp demo-profile-store.hpp)
+
 add_executable(engine-service engine-service.cpp vsomeip-identity.hpp services.hpp demo-health.hpp engine-memory.hpp demo-modes.hpp)
 target_link_libraries(engine-service  vsomeip3 ${Boost_LIBRARIES})
 
@@ -66,9 +68,13 @@ target_link_libraries(sensors-service vsomeip3 ${Boost_LIBRARIES})
 
 install (
     TARGETS multimedia-service multimedia-client engine-service sensors-service
-            controller-service controller-qm-agent controller-host-agent
+            controller-service controller-qm-agent controller-host-agent auto-apps-profile-config
     RUNTIME DESTINATION "${INSTALL_BIN_DIR}" COMPONENT bin
 )
+
+install(PROGRAMS radio DESTINATION "${INSTALL_BIN_DIR}")
+install(PROGRAMS tools/auto-apps-profile-generator DESTINATION "lib/systemd/system-generators")
+install(FILES config/auto-apps-config.service DESTINATION "lib/systemd/system")
 
 # Every application gets its stable SOME/IP client ID while retaining the
 # shared Unix-domain routingmanagerd IPC path.  The host/partition global
@@ -117,6 +123,9 @@ if(BUILD_TESTING)
     add_test(NAME controller-systemd-notify-test COMMAND controller-systemd-notify-test)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME demo-profile-generator-test COMMAND ${Python3_EXECUTABLE}
+                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/test-demo-profile-generator.py
+                 $<TARGET_FILE:auto-apps-profile-config>)
         add_test(NAME qm-agent-config-test COMMAND ${Python3_EXECUTABLE}
                  ${CMAKE_CURRENT_SOURCE_DIR}/tests/test-qm-agent-config.py)
         add_test(NAME vsomeip-ipc-deployment-test COMMAND ${Python3_EXECUTABLE}
@@ -130,6 +139,9 @@ if(BUILD_TESTING)
     target_include_directories(controller-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(controller-test pthread)
     add_test(NAME controller-test COMMAND controller-test)
+    add_executable(demo-profiles-test tests/demo-profiles-test.cpp)
+    target_include_directories(demo-profiles-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME demo-profiles-test COMMAND demo-profiles-test ${CMAKE_CURRENT_SOURCE_DIR}/config/defaults)
     add_executable(demo-modes-test tests/demo-modes-test.cpp demo-modes.hpp
                    mm-client-state.hpp mm-demo-health.hpp)
     target_include_directories(demo-modes-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

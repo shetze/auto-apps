@@ -103,6 +103,14 @@ for path in ("/run/ipc", "/run/vsomeip", "/run/dlt"):
     if (m.get("source") != path or m.get("type") != "bind"
             or "rbind" not in opts or "rw" not in opts or "ro" in opts):
         sys.exit(f"CI: incorrect active QM mount: {m}")
+profile_path = "/run/auto-apps-config"
+profiles = [m for m in mounts if m.get("destination") == profile_path]
+if len(profiles) != 1:
+    sys.exit("CI: expected exactly one staged-profile mount")
+m = profiles[0]
+opts = m.get("options", [])
+if m.get("source") != profile_path or m.get("type") != "bind" or "ro" not in opts or "rw" in opts:
+    sys.exit(f"CI: staged profile must be read-only: {m}")
 for m in mounts:
     if m.get("type") != "bind":
         continue
@@ -110,6 +118,8 @@ for m in mounts:
         parts = PurePosixPath(m.get(key, "")).parts
         if {"auto-apps-qm-agent", "auto-apps-controller"}.intersection(parts):
             sys.exit(f"CI: unexpected explicit private resource-socket mount: {m}")
+        if key == "source" and (m.get(key, "") == "/etc/auto-apps" or m.get(key, "").startswith("/etc/auto-apps/")):
+            sys.exit(f"CI: unexpected mount of Root profile store: {m}")
         if m.get(key, "").rstrip("/") in ("", "/run"):
             sys.exit(f"CI: unexpected broad host bind mount: {m}")
 print("CI: launched QM OCI IPC mounts verified")
@@ -119,30 +129,31 @@ print("CI: launched QM OCI IPC mounts verified")
 verify_qm_memory_limit() {
     # Percent-based systemd limits are converted to bytes and page-rounded.
     # Allow at most one percentage point of total RAM for rounding/accounting.
-    local bytes=$1 total_kib=$2
-    python3 - "$bytes" "$total_kib" <<'PYMEM'
+    local bytes=$1 total_kib=$2 percent=${3:-40}
+    python3 - "$bytes" "$total_kib" "$percent" <<'PYMEM'
 import sys
 try:
-    limit, total_kib = map(int, sys.argv[1:])
+    limit, total_kib, percent = map(int, sys.argv[1:])
 except ValueError:
     sys.exit("CI: QM MemoryMax must be a finite byte limit")
 total = total_kib * 1024
-if total <= 0 or not 39 * total <= 100 * limit <= 41 * total:
-    sys.exit(f"CI: expected QM MemoryMax=40% of RAM, got {limit} of {total} bytes")
+if total <= 0 or not (percent - 1) * total <= 100 * limit <= (percent + 1) * total:
+    sys.exit(f"CI: expected QM MemoryMax={percent}% of RAM, got {limit} of {total} bytes")
 print(f"CI: QM MemoryMax {limit} bytes ({100 * limit / total:.2f}% of host RAM)")
 PYMEM
 }
 
 verify_qm_resources() {
-    local limit weight total_kib group actual
+    local limit weight total_kib group actual percent=${1:-40} expected_weight=${2:-0}
     systemctl show qm.service -p Slice -p ControlGroup -p CPUWeight -p MemoryMax -p AllowedCPUs || return 1
     limit=$(systemctl show qm.service -p MemoryMax --value) || return 1
     weight=$(systemctl show qm.service -p CPUWeight --value) || return 1
     group=$(systemctl show qm.service -p ControlGroup --value) || return 1
     total_kib=$(awk '$1 == "MemTotal:" {print $2}' /proc/meminfo) || return 1
-    verify_qm_memory_limit "$limit" "$total_kib" || return 1
-    if [[ $weight != idle && $weight != 0 ]]; then
-        echo "CI: expected QM CPUWeight=idle, got $weight" >&2
+    verify_qm_memory_limit "$limit" "$total_kib" "$percent" || return 1
+    if [[ $weight == idle ]]; then weight=0; fi
+    if [[ $weight != "$expected_weight" ]]; then
+        echo "CI: expected QM CPUWeight=$expected_weight, got $weight" >&2
         return 1
     fi
     if [[ $group != /* || $group == / || $group == *..* ]]; then
@@ -150,7 +161,7 @@ verify_qm_resources() {
         return 1
     fi
     actual=$(cat "/sys/fs/cgroup$group/memory.max") || return 1
-    verify_qm_memory_limit "$actual" "$total_kib" || return 1
+    verify_qm_memory_limit "$actual" "$total_kib" "$percent" || return 1
     # An additional finite OCI payload limit would silently constrain the
     # controller's MemoryMax tuning even when the service limit is raised.
     timeout 15 qmc inspect --oci --field /linux/resources | python3 -c '
@@ -414,10 +425,15 @@ policy=$(read_meta packages auto-apps-selinux)
 verify_package_version "$app" auto-apps
 verify_package_version "$policy" auto-apps-selinux
 # Check the copies in the running containers as well as native helpers.
-for name in engine-service multimedia-service multimedia-client sensors-service controller-service controller-qm-agent controller-host-agent; do
+for name in engine-service multimedia-service multimedia-client sensors-service controller-service controller-qm-agent controller-host-agent auto-apps-profile-config radio; do
     check_hash "/usr/bin/$name"
 done
 check_hash /usr/share/selinux/packages/automotive/auto-apps.pp
+check_hash /etc/auto-apps/defaults
+check_hash /usr/lib/systemd/system-generators/auto-apps-profile-generator
+check_hash /usr/lib/systemd/system/auto-apps-config.service
+[[ -x /usr/bin/radio ]]
+/usr/bin/auto-apps-profile-config verify
 source_rpm=$(read_meta source_rpm)
 for name in auto-apps auto-apps-selinux; do
     [[ $(rpm -q --qf '%{SOURCERPM}\n' "$name") == "$source_rpm" ]]
@@ -458,10 +474,20 @@ for unit in qm.service dlt.socket engine.service sensors.service controller.serv
     wait_active systemctl is-active --quiet "$unit"
 done
 verify_qm_mounts
-verify_qm_resources
+profile_memory=$(/usr/bin/auto-apps-profile-config get qm.memory_max)
+profile_weight=$(/usr/bin/auto-apps-profile-config get qm.cpu_weight)
+verify_qm_resources "$profile_memory" "$profile_weight"
+# The staged profile is identical in both partitions; consumers receive a
+# read-only copy and never access the writable Root profile directory.
+profile_hash=$(sha256sum /run/auto-apps-config/defaults)
+[[ $(qmc exec sha256sum /run/auto-apps-config/defaults) == "$profile_hash" ]]
+for name in engine sensors controller; do
+    [[ $(podman exec "systemd-$name" sha256sum /run/auto-apps-config/defaults) == "$profile_hash" ]]
+done
 for unit in multimedia.service routingmanagerd.service controller-qm-agent.service auto-apps-qm-resource-agent.service auto-apps-qm-resource-agent.socket; do
     wait_active timeout 15 qmc exec systemctl is-active --quiet "$unit"
 done
+[[ $(qmc exec podman exec systemd-multimedia sha256sum /run/auto-apps-config/defaults) == "$profile_hash" ]]
 wait_active verify_qm_router_listener
 verify_shared_qm_socket /run/dlt/dlt.socket
 verify_package_version "$app" auto-apps qmc exec podman exec systemd-routingmanagerd
@@ -497,6 +523,7 @@ qmc exec ss -xln | grep -F "$qm_socket" | grep -E '^u_seq[[:space:]]'
 timeout 180 podman run --rm --pull=never --network none \
     --security-opt label=type:ipc_t \
     -v /run/vsomeip/:/run/vsomeip/ -v /run/dlt/:/run/dlt/ \
+    -v /run/auto-apps-config:/run/auto-apps-config:ro \
     -e SOCKET_PATH=/run/vsomeip/vsomeip-0 \
     -e VSOMEIP_CONFIGURATION=/usr/share/auto-apps/vsomeip-ipc.json \
     --entrypoint /usr/local/bin/auto-apps-ci-controller-probe localhost/auto-apps

@@ -245,10 +245,7 @@ bool add_file(const std::string &path,
 } // namespace
 
 std::string media_directory() {
-    const char *override = std::getenv("MM_VIDEO_DIR");
-    if (!override || !*override)
-        override = std::getenv("RADIO_VIDEO_DIR"); // legacy override
-    return override && *override ? override : MM_DEFAULT_VIDEO_DIR;
+    return MM_DEFAULT_VIDEO_DIR;
 }
 
 std::vector<Entry> discover(const std::string &directory, std::string &error) {

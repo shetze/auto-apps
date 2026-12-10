@@ -8,6 +8,7 @@
 #define CONTROLLER_SERVICE_ID 0x1004
 #define CONTROLLER_INSTANCE_ID 1
 #define CONTROLLER_SET_METHOD_ID 0x0001
+#define CONTROLLER_PROFILE_METHOD_ID 0x0002
 #define CONTROLLER_EVENTGROUP_ID 0x4010
 #define CONTROLLER_STATUS_EVENT_ID 0x8010
 // QM-local systemd agent, never allowed to modify host/root units.
@@ -53,7 +54,7 @@
 // not receive diagnostic traffic when it subscribes to reverse events.
 #define ENGINE_HEALTH_EVENTGROUP_ID 0x4003
 #define ENGINE_HEALTH_EVENT_ID 0x8000 + 2
-// Authoritative Drive/Reverse/Fast/Parking field, with a 1 Hz heartbeat.
+// Authoritative Slow/Reverse/Fast/Parking/Halt field, with a 1 Hz heartbeat.
 // The legacy reverse boolean above stays available to sensors-service.
 #define ENGINE_MODE_EVENTGROUP_ID 0x4008
 #define ENGINE_MODE_EVENT_ID 0x8000 + 3

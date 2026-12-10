@@ -72,7 +72,7 @@ class VsomeipIpcTests(unittest.TestCase):
         self.assertIn('Environment=SOCKET_PATH=/run/vsomeip/vsomeip-0',agent)
         self.assertIn('Volume=/run/auto-apps-qm-agent:/run/auto-apps-qm-agent:ro', agent)
         helper = qm_files['/etc/systemd/system/auto-apps-qm-resource-agent.service']
-        self.assertIn('Environment=AUTO_APPS_AGENT_SCOPE=qm', helper)
+        self.assertIn('ExecStart=/usr/bin/controller-host-agent --qm', helper)
         self.assertIn('ExecStart=/usr/bin/controller-host-agent', helper)
         self.assertIn('Type=notify', helper)
         self.assertIn('NotifyAccess=main', helper)
@@ -96,17 +96,14 @@ class VsomeipIpcTests(unittest.TestCase):
         self.assertIn('controller_systemd_notify::ready()', helper_src)
         self.assertNotIn('refusing to replace foreign path', helper_src)
         self.assertNotIn('"/run/ipc/auto-apps-qm-agent"', ipc_header)
-        self.assertIn('Environment=AUTO_APPS_RESOURCE_POLL_SECONDS=15',
-                      root_files['/etc/containers/systemd/controller.container'])
         engine = root_files['/etc/containers/systemd/engine.container']
-        multimedia = qm_files['/etc/containers/systemd/multimedia.container']
-        # Test the supported configuration contract, not one cluster's workload.
-        for config, prefix in [(engine, 'ENGINE'), (multimedia, 'RADIO')]:
-            with self.subTest(prefix=prefix):
-                self.assert_valid_cpu_demo(config, prefix)
         controller = root_files['/etc/containers/systemd/controller.container']
-        self.assertEqual(self.env_integer(controller, 'AUTO_APPS_MM_CPU_BASELINE_MS'),
-                         self.env_integer(multimedia, 'RADIO_DEMO_CPU_MS'))
+        sensors = root_files['/etc/containers/systemd/sensors.container']
+        for config in (engine, controller, sensors, multimedia):
+            self.assertIn('Volume=/run/auto-apps-config:/run/auto-apps-config:ro', config)
+            self.assertNotRegex(config, r'(?m)^Environment=(?:AUTO_APPS_|ENGINE_DEMO_|RADIO_DEMO_|SENSORS_)')
+            self.assertNotIn('AllowedCPUs=', config)
+        self.assertNotIn('Environment=AUTO_APPS_', helper)
         # No Root-side IPC mount should be created for the QM-internal helper.
         self.assertNotIn('/usr/lib/tmpfiles.d/auto-apps-qm-agent.conf', root_files)
         self.assertNotIn('RuntimeDirectory=auto-apps-qm-agent',
@@ -120,8 +117,8 @@ class VsomeipIpcTests(unittest.TestCase):
         qm_config = json.loads(root_files['/etc/qmc.conf.d/50-volumes.conf'])
         mounts = qm_config['mounts']
         shared_paths = ('/run/ipc', '/run/vsomeip', '/run/dlt')
-        self.assertEqual(len(mounts), len(shared_paths))
-        self.assertEqual([mount['destination'] for mount in mounts], list(shared_paths))
+        self.assertEqual(len(mounts), len(shared_paths) + 1)
+        self.assertEqual([mount['destination'] for mount in mounts], list(shared_paths) + ['/run/auto-apps-config'])
         for path, mount in zip(shared_paths, mounts):
             with self.subTest(path=path):
                 self.assertEqual(mount['source'], path)
@@ -130,45 +127,35 @@ class VsomeipIpcTests(unittest.TestCase):
                 self.assertFalse(mount.get('remove', False))
                 self.assertFalse(mount.get('optional', False))
 
-    def env_integer(self, config, key):
-        values = re.findall(r'^Environment=' + re.escape(key) + r'=(.*)$', config, re.M)
-        self.assertEqual(len(values), 1, key)
-        self.assertRegex(values[0], r'^[0-9]+$', key)
-        return int(values[0])
+        profile_mount = mounts[-1]
+        self.assertEqual(profile_mount['source'], '/run/auto-apps-config')
+        self.assertIn('ro', profile_mount['options'])
+        self.assertNotIn('rw', profile_mount['options'])
 
-    def assert_valid_cpu_demo(self, config, prefix):
-        period = self.env_integer(config, prefix + '_DEMO_PERIOD_MS')
-        deadline = self.env_integer(config, prefix + '_DEMO_DEADLINE_MS')
-        budget = self.env_integer(config, prefix + '_DEMO_CPU_MS')
-        self.assertTrue(5 <= period <= 2000, (prefix, 'period', period))
-        self.assertTrue(1 <= deadline <= period, (prefix, 'deadline', deadline))
-        self.assertTrue(0 <= budget <= period, (prefix, 'budget', budget))
-
-    def test_cpu_demo_contract_accepts_different_cluster_loads(self):
-        def config(budget, period=100, deadline=100):
-            return (f'Environment=ENGINE_DEMO_CPU_MS={budget}\n'
-                    f'Environment=ENGINE_DEMO_PERIOD_MS={period}\n'
-                    f'Environment=ENGINE_DEMO_DEADLINE_MS={deadline}\n')
-        for values in ((0, 100, 100), (50, 100, 100), (90, 100, 100), (180, 200, 200)):
-            self.assert_valid_cpu_demo(config(*values), 'ENGINE')
-        for values in ((200, 100, 100), (-1, 100, 100), (1, 4, 4), (1, 2001, 100),
-                       (50, 100, 0), (50, 100, 101)):
-            with self.subTest(values=values), self.assertRaises(AssertionError):
-                self.assert_valid_cpu_demo(config(*values), 'ENGINE')
-
-    @unittest.skipUnless(yaml, 'PyYAML required for manifest validation')
     def test_default_demo_affinity(self):
-        manifest = yaml.safe_load((ROOT/'auto-apps.aib.yml').read_text())
-        for partition, unit in ((manifest['content'], 'engine'),
-                                (manifest['qm']['content'], 'multimedia')):
-            files = {f['path']: f['text'] for f in partition['add_files'] if 'text' in f}
-            config = files[f'/etc/containers/systemd/{unit}.container']
-            service = config.split('[Service]\n', 1)[1].split('[Install]', 1)[0]
-            self.assertEqual(re.findall(r'^AllowedCPUs=(.*)$', service, re.M), ['1'])
-        root_files = {f['path']: f['text'] for f in manifest['content']['add_files'] if 'text' in f}
-        self.assertNotIn('AllowedCPUs=', root_files['/etc/systemd/system/qm.service.d/60-auto-apps-resources.conf'])
-        self.assertNotIn('AllowedCPUs=', root_files['/etc/containers/systemd/sensors.container'])
-        self.assertIn('AllowedCPUs=1', (ROOT/'multimedia.container').read_text().splitlines())
+        defaults = dict(line.split('=', 1) for line in (ROOT/'config/defaults').read_text().splitlines())
+        self.assertEqual(defaults['engine.affinity'], defaults['multimedia.affinity'])
+        self.assertEqual(defaults['engine.affinity'], '2')
+        self.assertEqual(defaults['qm.affinity'], '0')
+        self.assertEqual(defaults['version'], '1')
+        for name in ('engine', 'multimedia'):
+            self.assertTrue(0 <= int(defaults[name+'.cpu_ms']) <= int(defaults[name+'.period_ms']))
+            self.assertTrue(1 <= int(defaults[name+'.deadline_ms']) <= int(defaults[name+'.period_ms']))
+
+    def test_profile_packaging_and_ui_contract(self):
+        cmake = (ROOT/'CMakeLists.txt').read_text()
+        spec = (ROOT/'auto-apps.spec.in').read_text()
+        self.assertIn('install(PROGRAMS radio', cmake)
+        self.assertIn('%{_bindir}/radio', spec)
+        self.assertIn('%config(noreplace) %attr(0600,root,root) %{_sysconfdir}/auto-apps/defaults', spec)
+        self.assertIn('qmc exec -i -t podman exec -i -t systemd-multimedia multimedia-client', (ROOT/'radio').read_text())
+        self.assertTrue((ROOT/'radio').stat().st_mode & 0o111)
+        ui = (ROOT/'mm-client.cpp').read_text()
+        self.assertIn('if (controller_authenticated_)', ui)
+        self.assertIn('controller_tuning_ ? PairWarning : PairGood', ui)
+        self.assertIn('draw_status(0, cols, s, pending, video_window_)', ui)
+        self.assertIn('profiles.begin_save()', ui)
+        self.assertIn('profiles.begin_load(', ui)
 
     @unittest.skipUnless(yaml, 'PyYAML required for manifest validation')
     def test_outer_qm_configuration_and_startup_contract(self):
@@ -189,16 +176,14 @@ class VsomeipIpcTests(unittest.TestCase):
         self.assertEqual(qmc_paths, ['/etc/qmc.conf.d/50-volumes.conf'])
         self.assertNotIn('memory-max', json.loads(root_files[qmc_paths[0]]['text']))
         ordering = root_files['/etc/systemd/system/qm.service.d/50-auto-apps-ipc.conf']['text']
-        dependencies = {'systemd-tmpfiles-setup.service', 'dlt.socket'}
+        dependencies = {'systemd-tmpfiles-setup.service', 'dlt.socket', 'auto-apps-config.service'}
         self.assertIn('[Unit]', ordering)
         for key in ('Requires', 'After'):
             matches = re.findall(r'^' + key + r'=(.*)$', ordering, re.M)
             self.assertEqual(len(matches), 1)
             self.assertEqual(set(matches[0].split()), dependencies)
-        limits = root_files['/etc/systemd/system/qm.service.d/60-auto-apps-resources.conf']['text']
-        self.assertIn('[Service]', limits)
-        self.assertIn('MemoryMax=40%', limits.splitlines())
-        self.assertIn('CPUWeight=idle', limits.splitlines())
+        self.assertNotIn('/etc/systemd/system/qm.service.d/60-auto-apps-resources.conf', root_files)
+        self.assertIn('ExecStart=/usr/bin/auto-apps-profile-config stage', (ROOT/'config/auto-apps-config.service').read_text())
         self.assertNotIn('memory_limit', manifest['qm'])
 
     @unittest.skipUnless(yaml, 'PyYAML required for manifest validation')

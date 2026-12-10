@@ -10,13 +10,6 @@
 // Thread-safe runtime settings for synthetic work only. No process cgroup
 // or global scheduler configuration is changed here.
 namespace demo_tuning {
-inline std::uint32_t from_env(const char *key, std::uint32_t fallback, std::uint32_t max) {
-    const char *s = std::getenv(key);
-    if (!s || !*s || *s == '-' || *s == '+') return fallback;
-    errno = 0; char *end = nullptr;
-    const auto n = std::strtoul(s, &end, 10);
-    return errno || end == s || *end || n > max ? fallback : static_cast<std::uint32_t>(n);
-}
 struct Values {
     std::uint32_t cpu_ms = 0;
     std::uint32_t ram_mib = 0;

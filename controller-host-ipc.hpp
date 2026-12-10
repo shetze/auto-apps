@@ -16,7 +16,7 @@ constexpr const char *kSocket = "/run/ipc/auto-apps-controller/host.sock";
 constexpr const char *kQmDirectory = "/run/auto-apps-qm-agent";
 constexpr const char *kQmSocket = "/run/auto-apps-qm-agent/qm.sock";
 inline bool exchange(const controller::Bytes &bytes, controller::Bytes &out,
-                     const char *socket_path, int timeout_ms) {
+                     const char *socket_path, int timeout_ms, std::size_t max_reply=64) {
     const int fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
     if (fd < 0) return false;
     sockaddr_un address{};
@@ -35,11 +35,11 @@ inline bool exchange(const controller::Bytes &bytes, controller::Bytes &out,
     if (poll(&pfd, 1, timeout_ms) != 1 || (pfd.revents & POLLIN) == 0) {
         close(fd); return false;
     }
-    std::uint8_t reply[64];
-    const ssize_t got = recv(fd, reply, sizeof reply, 0);
+    controller::Bytes reply(max_reply);
+    const ssize_t got = recv(fd, reply.data(), reply.size(), MSG_TRUNC);
     close(fd);
-    if (got <= 0 || got >= static_cast<ssize_t>(sizeof reply)) return false;
-    out.assign(reply, reply + got); return true;
+    if (got <= 0 || got >= static_cast<ssize_t>(reply.size())) return false;
+    out.assign(reply.begin(), reply.begin() + got); return true;
 }
 inline bool request(const controller::Command &in, controller::Command &out,
                     const char *socket_path = kSocket, int timeout_ms = 2500) {

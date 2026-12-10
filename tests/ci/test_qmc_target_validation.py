@@ -17,7 +17,8 @@ MOUNTS = [
     {'type': 'bind', 'source': path, 'destination': path,
      'options': ['rbind', 'rprivate', 'rw']}
     for path in ('/run/ipc', '/run/vsomeip', '/run/dlt')
-]
+] + [{'type':'bind','source':'/run/auto-apps-config','destination':'/run/auto-apps-config',
+      'options':['rbind','rprivate','ro']}]
 
 QMC = r'''#!/bin/bash
 set -eu
@@ -127,13 +128,15 @@ class QmcTargetTests(unittest.TestCase):
         for name, mounts in (
             ('missing', MOUNTS[:-1]),
             ('duplicate', MOUNTS + [MOUNTS[-1]]),
-            ('read-only', MOUNTS[:-1] + [dict(MOUNTS[-1], options=['ro', 'rbind'])]),
+            ('profile-writable', MOUNTS[:-1] + [dict(MOUNTS[-1], options=['rw', 'rbind'])]),
+            ('ipc-read-only', MOUNTS[:-2] + [dict(MOUNTS[-2], options=['ro', 'rbind']), MOUNTS[-1]]),
             ('wrong-source', MOUNTS[:-1] + [dict(MOUNTS[-1], source='/other')]),
             ('wrong-type', MOUNTS[:-1] + [dict(MOUNTS[-1], type='tmpfs')]),
             ('nonrecursive', MOUNTS[:-1] + [dict(MOUNTS[-1], options=['rw', 'bind'])]),
             ('private-qm', MOUNTS + [dict(MOUNTS[-1], source='/run/auto-apps-qm-agent', destination='/other')]),
             ('private-root', MOUNTS + [dict(MOUNTS[-1], destination='/run/ipc/auto-apps-controller')]),
             ('broad-run', MOUNTS + [dict(MOUNTS[-1], source='/run', destination='/other')]),
+            ('private-profile-store', MOUNTS + [dict(MOUNTS[-1], source='/etc/auto-apps', destination='/other')]),
         ):
             with self.subTest(name=name):
                 self.mounts.write_text(json.dumps(mounts))
@@ -148,6 +151,9 @@ class QmcTargetTests(unittest.TestCase):
                         {'QM_RESOURCES': '{"memory":{"limit":1234}}'}):
             with self.subTest(changes=changes):
                 self.assertNotEqual(self.run_check('verify_qm_resources', **changes).returncode, 0)
+        self.memory_max.write_text('358400000\n')
+        result = self.run_check('verify_qm_resources', 35, 100, QM_LIMIT='358400000', QM_WEIGHT='100')
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.memory_max.write_text('max\n')
         self.assertNotEqual(self.run_check('verify_qm_resources').returncode, 0)
 

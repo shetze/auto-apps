@@ -35,6 +35,7 @@
 #include "demo-health.hpp"
 #include "demo-modes.hpp"
 #include "controller-ui-state.hpp"
+#include "controller-profile-ui.hpp"
 #include "controller-auth.hpp"
 #include "fast-warning.hpp"
 
@@ -62,6 +63,8 @@ std::mutex sensors_mutex;
 sensors::ClientView sensor_view;
 std::mutex controller_mutex;
 controller::Snapshot controller_state;
+demo_profiles::Packet controller_profile_reply;
+bool controller_profile_seen = false;
 bool controller_online = false;
 bool controller_seen = false;
 std::chrono::steady_clock::time_point controller_received_at{};
@@ -198,7 +201,7 @@ void on_engine_health_event(const std::shared_ptr<vsomeip::message> &event) {
 void on_controller_availability(vsomeip::service_t, vsomeip::instance_t, bool online) {
     std::lock_guard<std::mutex> lock(controller_mutex);
     controller_online = online;
-    if (!online) controller_seen = false;
+    if (!online) { controller_seen = false; controller_profile_seen=false; }
 }
 void on_controller_status(const std::shared_ptr<vsomeip::message> &msg) {
     auto payload = msg->get_payload();
@@ -228,6 +231,20 @@ void send_controller_tune(controller::Command cmd) {
     request->set_payload(payload);
     app->send(request);
 }
+void on_controller_profile(const std::shared_ptr<vsomeip::message> &msg) {
+    demo_profiles::Packet answer;
+    auto payload=msg->get_payload();
+    if(!payload||!demo_profiles::decode(payload->get_data(),payload->get_length(),answer))return;
+    std::lock_guard<std::mutex> lock(controller_mutex);
+    controller_profile_reply=std::move(answer); controller_profile_seen=true;
+}
+void send_controller_profile(const demo_profiles::Packet &packet) {
+    auto request=vsomeip::runtime::get()->create_request();
+    request->set_service(CONTROLLER_SERVICE_ID);request->set_instance(CONTROLLER_INSTANCE_ID);
+    request->set_method(CONTROLLER_PROFILE_METHOD_ID);
+    auto payload=vsomeip::runtime::get()->create_payload();
+    payload->set_data(demo_profiles::encode(packet));request->set_payload(payload);app->send(request);
+}
 void request_controller_events() {
     app->register_availability_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
                                        on_controller_availability);
@@ -235,6 +252,8 @@ void request_controller_events() {
             CONTROLLER_STATUS_EVENT_ID, on_controller_status);
     app->register_message_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
             CONTROLLER_SET_METHOD_ID, on_controller_response);
+    app->register_message_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
+            CONTROLLER_PROFILE_METHOD_ID, on_controller_profile);
     app->request_event(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
             CONTROLLER_STATUS_EVENT_ID,
             std::set<vsomeip::eventgroup_t>{CONTROLLER_EVENTGROUP_ID},
@@ -440,6 +459,10 @@ public:
         return get_wch(&key);
     }
 
+    void set_controller_indicator(bool authenticated, bool tuning) {
+        controller_authenticated_ = authenticated; controller_tuning_ = tuning;
+    }
+
     void set_input_timeout(int milliseconds) const {
         wtimeout(stdscr, milliseconds);
     }
@@ -475,10 +498,9 @@ public:
                       s.artist_received ? s.artist : "", PairMuted);
         }
         draw_volume(3, cols, s);
-        draw_status(4, cols, s);
+        draw_status(4, cols, s, parking_pending);
         draw_text(5, 1, content_width,
-                  parking_label(s, parking_pending) +
-                  "  +/- Vol SPC Station ESC Power M Mon V Video C Ctrl Q Quit", PairMuted);
+                  "S Stop/Depart  +/- Vol SPC Station ESC Power M Mon V Video Q Quit", PairMuted);
         if (monitor)
             draw_monitor(s, sensor_view, parking_pending, rows, cols);
         refresh();
@@ -503,19 +525,20 @@ public:
         return true;
     }
 
-    void render_video(const mm_video::Player &player) {
+    void render_video(const mm_video::Player &player, const ClientState &s, bool pending) {
         int rows = 0, cols = 0;
         if (!begin_fullscreen(rows, cols))
             return;
         if (cols < mm_video::kMinimumColumns ||
-            rows < mm_video::kMinimumRows) {
-            video_line(0, "VIDEO  (X/V to return)", PairHeading, true);
-            video_line(2, "Resize terminal to at least 100x30 characters", PairWarning);
+            rows < mm_video::kMinimumRows + 1) {
+            video_line(1, "VIDEO  (X/V to return)", PairHeading, true);
+            video_line(2, "Resize terminal to at least 100x31 characters", PairWarning);
         } else if (player.playing()) {
             draw_video_frame(player, rows, cols);
         } else {
             draw_video_library(player, rows, cols);
         }
+        draw_status(0, cols, s, pending, video_window_);
         wnoutrefresh(video_window_);
         doupdate();
     }
@@ -534,7 +557,8 @@ public:
             video_line(top + static_cast<int>(i), lines[i], color,
                        i == 1 || i == 7 || i == 8, false, left);
         }
-        if (monitor) video_line(0, parking_label(s, pending), PairMuted, true);
+        (void)monitor;
+        draw_status(0, cols, s, pending, video_window_);
         wnoutrefresh(video_window_);
         doupdate();
     }
@@ -546,9 +570,9 @@ public:
         if (!begin_fullscreen(rows, cols))
             return;
         const sensors::CameraFrame *frame = view.fresh_frame(now);
-        if (cols < sensors::kMinCameraWidth || rows < sensors::kMinCameraHeight) {
+        if (cols < sensors::kMinCameraWidth || rows < sensors::kMinCameraHeight + 2) {
             video_line(1, "REAR CAMERA / REVERSE", PairWarning, true);
-            video_line(3, "Resize terminal to at least 100x30 characters", PairWarning);
+            video_line(3, "Resize terminal to at least 100x32 characters", PairWarning);
         } else if (!frame) {
             video_line(1, "REAR CAMERA / REVERSE", PairHeading, true);
             if (!view.online())
@@ -562,11 +586,11 @@ public:
             else
                 video_line(3, "NO FRESH CAMERA FRAMES", PairError, true);
             video_line(5, "Old camera frames are never displayed as live video.", PairMuted);
-        } else if (cols < frame->width || rows < frame->height) {
+        } else if (cols < frame->width || rows < frame->height + 2) {
             video_line(1, "REAR CAMERA / REVERSE", PairHeading, true);
             video_line(3, "Camera requires a terminal of at least " +
                        std::to_string(frame->width) + "x" +
-                       std::to_string(frame->height), PairWarning);
+                       std::to_string(frame->height + 2), PairWarning);
         } else {
             // Reconstruct a libcaca canvas from safe, bounded on-wire cells.
             // This is also the renderer used for locally loaded animations.
@@ -589,11 +613,8 @@ public:
                     }
                 }
                 draw_canvas(canvas.get(), frame->width, frame->height,
-                            (cols - frame->width) / 2, (rows - frame->height) / 2, cols);
+                            (cols - frame->width) / 2, 1 + (rows - 2 - frame->height) / 2, cols);
                 const auto *ranges = view.fresh_ultrasonic(now);
-                if (rows > frame->height)
-                    video_line(0, "REAR CAMERA - SIMULATED     M Monitor     V Video     Q Quit",
-                               PairHeading, true);
                 if (ranges && ranges->valid_mask) {
                     int minimum = 65536;
                     auto distance = [&](int index) {
@@ -609,7 +630,7 @@ public:
                     const std::string right = distance(3);
                     const int color = minimum < 500 ? PairError :
                                       minimum < 1500 ? PairWarning : PairGood;
-                    const int label_row = rows > frame->height ? rows - 1 : frame->height - 1;
+                    const int label_row = rows - 1;
                     video_line(label_row, "REAR ULTRASONIC [mm]  L:" + left +
                                " ML:" + mid_left + " MR:" + mid_right + " R:" + right,
                                color, true);
@@ -618,8 +639,8 @@ public:
                 }
             }
         }
-        if (monitor)
-            video_line(0, parking_label(s, pending), PairMuted, true);
+        (void)monitor;
+        draw_status(0, cols, s, pending, video_window_);
         wnoutrefresh(video_window_);
         doupdate();
     }
@@ -717,7 +738,7 @@ private:
     void draw_video_frame(const mm_video::Player &player, int rows, int cols) {
         const auto *animation = player.animation();
         const int need_cols = std::max(mm_video::kMinimumColumns, animation->width());
-        const int need_rows = std::max(mm_video::kMinimumRows, animation->height());
+        const int need_rows = 1 + std::max(mm_video::kMinimumRows, animation->height());
         if (cols < need_cols || rows < need_rows) {
             video_line(1, "VIDEO: " + player.entries()[player.selection()].name,
                        PairHeading, true);
@@ -730,13 +751,10 @@ private:
         const auto &frame = player.current_frame();
         caca_set_frame(frame.canvas.get(), frame.index);
         const int offset_x = (cols - animation->width()) / 2;
-        const int offset_y = (rows - animation->height()) / 2;
+        const int offset_y = 1 + (rows - 1 - animation->height()) / 2;
         draw_canvas(frame.canvas.get(), frame.width, frame.height,
                     offset_x, offset_y, cols);
-        if (offset_y > 0) {
-            video_line(0, "VIDEO: " + player.entries()[player.selection()].name +
-                       "   X Stop   V Radio", PairMuted);
-        }
+
     }
 
     void draw_canvas(caca_canvas_t *canvas, int canvas_width, int canvas_height,
@@ -767,13 +785,7 @@ private:
     }
 
     void redirect_console_logs() {
-        const char *path = std::getenv("MM_CLIENT_LOG_FILE");
-        if (!path || !*path)
-            path = std::getenv("RADIO_CLIENT_LOG_FILE"); // legacy override
-        if (!path || !*path)
-            path = "/tmp/multimedia-client-vsomeip.log";
-        if (std::strcmp(path, "-") == 0)
-            return;
+        const char *path = "/tmp/multimedia-client-vsomeip.log";
         const int log_fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
         if (log_fd < 0)
             return;
@@ -850,14 +862,15 @@ private:
                   PairNormal);
     }
 
-    void draw_status(int row, int cols, const ClientState &s) const {
+    void draw_status(int row, int cols, const ClientState &s, bool pending, WINDOW *window = nullptr) const {
         int x = 1;
         const int limit = cols - 1;
         const bool narrow = cols < 44;
         auto token = [&](const std::string &value, int pair, bool bold = false) {
             if (x >= limit)
                 return;
-            draw_text(row, x, limit - x, value, pair, bold);
+            if (window) video_line(row, value, pair, bold, false, x);
+            else draw_text(row, x, limit - x, value, pair, bold);
             x += static_cast<int>(value.size());
         };
         auto sep = [&]() { token(narrow ? " " : " | ", PairMuted); };
@@ -878,9 +891,15 @@ private:
         } else if (s.direction == Direction::Fast) {
             token("! FAST", PairError, true);
         } else if (s.direction == Direction::Parking) {
-            token("P PARK", PairMuted, true);
+            token("PARK", PairMuted, true);
         } else {
-            token("> FWD", PairGood, true);
+            token(s.direction == Direction::Halt ? "HALT" : "> SLOW",
+                  s.direction == Direction::Halt ? PairWarning : PairGood, true);
+        }
+        sep();
+        token(parking_label(s, pending), pending || s.parking_hold_enabled ? PairWarning : PairMuted, true);
+        if (controller_authenticated_) {
+            sep(); token("C", controller_tuning_ ? PairWarning : PairGood, true);
         }
         sep();
         draw_service_status(token, "R", s.radio);
@@ -895,7 +914,7 @@ private:
         if (s.engine.ram.state == Health::Degraded || s.engine.ram.state == Health::Failed)
             token(ram_label, PairError, true);
         sep();
-        draw_service_status(token, "S", s.sensors);
+        draw_service_status(token, "SNS", s.sensors);
     }
 
     template <typename Add>
@@ -914,7 +933,8 @@ private:
 
     static const char *direction_text(Direction value) {
         switch (value) {
-        case Direction::Forward: return "FWD";
+        case Direction::Slow: return "SLOW";
+        case Direction::Halt: return "HALT";
         case Direction::Reverse: return "REV";
         case Direction::Fast: return "FAST";
         case Direction::Parking: return "PARK";
@@ -1004,10 +1024,11 @@ private:
 
     static std::string parking_label(const ClientState &s, bool pending) {
         if (pending)
-            return "P Parking: [WAIT]";
+            return "S:WAIT";
         if (s.engine.availability != Availability::Available || !s.parking_hold_seen)
-            return "P Parking: [--]";
-        return std::string("P Parking: [") + (s.parking_hold_enabled ? "ON" : "OFF") + "]";
+            return "S:--";
+        return s.direction == Direction::Parking ? "S:DEPART" :
+               s.parking_hold_enabled ? "S:STOP REQ" : "S:STOP";
     }
 
     void draw_monitor(const ClientState &s, const sensors::ClientView &view,
@@ -1112,9 +1133,33 @@ public:
         refresh();
     }
 
+    void render_profiles(const controller_ui::Profiles &p) const {
+        erase(); int rows,cols; getmaxyx(stdscr,rows,cols);
+        if(rows<7||cols<32){draw_text(0,0,cols-1,"Resize terminal (min 32x7)",PairWarning);refresh();return;}
+        using Mode=controller_ui::Profiles::Mode;
+        draw_text(0,2,cols-4,"TUNING PROFILES /etc/auto-apps",PairHeading,true);
+        draw_text(2,2,cols-4,p.message(),PairMuted);
+        if(p.mode()==Mode::Name){
+            draw_text(3,2,cols-4,"Name: "+p.name()+"_",PairNormal,true);
+            draw_text(5,2,cols-4,"Enter Save/Replace   Backspace Delete   Esc Cancel",PairWarning);
+        }else if(p.mode()==Mode::Select){
+            int slots=std::max(1,rows-6);
+            std::size_t first=p.selected()>=static_cast<std::size_t>(slots)?p.selected()-slots+1:0;
+            for(std::size_t i=first;i<p.names().size()&&i-first<static_cast<std::size_t>(slots);++i){
+                bool selected=i==p.selected();
+                draw_text(4+static_cast<int>(i-first),2,cols-4,(selected?"> ":"  ")+p.names()[i],selected?PairHeading:PairNormal,selected,selected);
+            }
+            draw_text(rows-1,2,cols-4,"UP/DOWN Select   ENTER Load   ESC Cancel",PairMuted);
+        }else if(p.mode()==Mode::Applying){
+            draw_text(4,2,cols-4,"Confirmed: "+p.progress(),PairWarning,true);
+            draw_text(rows-1,2,cols-4,"Esc stops further changes; confirmed changes are retained.",PairMuted);
+        }else draw_text(rows-1,2,cols-4,"Esc Cancel (in-flight request may complete)",PairMuted);
+        refresh();
+    }
     void render_controller(const controller::Snapshot &view, bool online,
                            bool fresh, bool tune_mode, std::size_t selected,
-                           bool editing, std::uint32_t proposed, bool diagnostics=false) const {
+                           bool editing, std::uint32_t proposed, bool diagnostics=false,
+                           const std::string &profile_message={}) const {
         erase();
         int height, width;
         getmaxyx(stdscr, height, width);
@@ -1132,7 +1177,7 @@ public:
                   online && fresh ? PairGood : PairError);
         draw_text(2, 2, width - 4,
                   diagnostics ? "C Close  D Back to resource view  Esc Back" :
-                  (tune_mode ? "C Close  D Diagnostics  Arrows Select  +/- Change  Enter Apply" :
+                  (tune_mode ? "C Close D Diag +/- Change Enter Apply W Save L Load" :
                    "C Close  D CPU diagnostics  T Unlock tuning  Arrows Select"), PairMuted);
         const int xs[4] = {23, 37, 51, 65};
         draw_text(4, 2, 20, "RESOURCE / STATUS", PairMuted);
@@ -1213,7 +1258,7 @@ public:
                   "  (CPU/RAM/MUTEX = synthetic; RT needs CAP_SYS_NICE)",
                   tune_mode ? PairWarning : PairMuted);
         const auto &items = controller_ui::rows();
-        const int visible = std::max(1, height - 21);
+        const int visible = std::max(1, height - 22);
         const int first = std::max(0, static_cast<int>(selected) - visible/2);
         const int last = std::min(static_cast<int>(items.size()), first + visible);
         for (int i = first; i < last; ++i) {
@@ -1233,6 +1278,7 @@ public:
                       is_selected && editing ? PairWarning : PairNormal,
                       is_selected);
         }
+        if (!profile_message.empty()) draw_text(height - 5, 2, width - 4, profile_message, PairWarning);
         const auto &last_cmd = view.last;
         draw_text(height - 4, 2, width - 4,
                   std::string("Last: ") + controller::target_name(last_cmd.target) +
@@ -1263,6 +1309,7 @@ public:
     }
 
 private:
+    bool controller_authenticated_ = false, controller_tuning_ = false;
     WINDOW *video_window_ = nullptr;
     int video_rows_ = 0;
     int video_cols_ = 0;
@@ -1420,7 +1467,9 @@ int main(int argc, char **argv) {
         bool controller_editing = false;
         std::size_t controller_selected = 0;
         std::uint32_t controller_proposed = 0;
-        std::uint32_t controller_serial = 0;
+        std::uint32_t controller_serial = static_cast<std::uint32_t>(
+            std::chrono::steady_clock::now().time_since_epoch().count()) & 0x3fffffffu;
+        controller_ui::Profiles profiles;
         std::uint32_t controller_rendered_sequence = 0;
         bool parking_pending = false;
         bool parking_target = false;
@@ -1462,6 +1511,7 @@ int main(int argc, char **argv) {
             const bool tuning_available = controller_gate.visible() && controller_tuning_available();
             // Keep the session grant across transient disconnects; never submit
             // a stale edit. Fresh server telemetry is still required for SET.
+            if (!tuning_available && profiles.open()) { profiles.unavailable(); redraw=true; }
             if (!tuning_available && controller_editing) {
                 controller_editing = false;
                 controller_proposed = 0;
@@ -1490,6 +1540,15 @@ int main(int argc, char **argv) {
                         redraw = true;
                     }
                 }
+            } else if (profiles.open()) {
+                using Mode=controller_ui::Profiles::Mode;
+                if(result==OK&&key==27){profiles.cancel();redraw=true;}
+                else if(password_enter(result,key)){profiles.confirm(input_now,controller_serial,send_controller_profile);redraw=true;}
+                else if(profiles.mode()==Mode::Name){
+                    if((result==KEY_CODE_YES&&key==KEY_BACKSPACE)||(result==OK&&(key==127||key==8)))profiles.backspace();
+                    else if(result==OK)profiles.append(key);
+                    redraw=true;
+                }else if(result==KEY_CODE_YES&&(key==KEY_UP||key==KEY_DOWN)){profiles.move(key==KEY_UP?-1:1);redraw=true;}
             } else if (result == OK && (key == L'q' || key == L'Q')) {
                 controller_gate.close();
                 running.store(false);
@@ -1513,6 +1572,11 @@ int main(int argc, char **argv) {
                 } else if (result == OK && (key == L't' || key == L'T')) {
                     controller_gate.begin_tune(tuning_available);
                     controller_editing = false; controller_proposed = 0; redraw = true;
+                } else if (controller_gate.can_tune(tuning_available) && result==OK && (key==L'w'||key==L'W'||key==L'l'||key==L'L')) {
+                    controller_editing=false; controller_proposed=0;
+                    if(key==L'w'||key==L'W') profiles.begin_save();
+                    else profiles.begin_load(input_now,controller_serial,send_controller_profile);
+                    redraw=true;
                 } else if ((result == KEY_CODE_YES && key == KEY_UP) ||
                            (result == OK && key == L'k')) {
                     if (controller_selected) --controller_selected;
@@ -1562,11 +1626,12 @@ int main(int argc, char **argv) {
                     if (controller::valid(cmd) && controller_tuning_available()) send_controller_tune(cmd);
                     controller_editing = false; redraw = true;
                 }
-            } else if (result == OK && (key == L'p' || key == L'P')) {
+            } else if (result == OK && (key == L's' || key == L'S')) {
                 // The authoritative setting is an Engine FIELD; never update
                 // the display optimistically before the Engine acknowledges it.
-                if (before_input.can_toggle_parking(monitor_visible, video_visible, parking_pending)) {
-                    parking_target = !before_input.parking_hold_enabled;
+                if (before_input.can_toggle_parking(monitor_visible, video_visible, parking_pending) &&
+                    (!before_input.parking_hold_enabled || before_input.direction == Direction::Parking)) {
+                    parking_target = before_input.direction != Direction::Parking;
                     parking_pending = true;
                     parking_request_at = input_now;
                     set_parking_hold(parking_target);
@@ -1683,6 +1748,7 @@ int main(int argc, char **argv) {
                 last_media_active = moving_media;
                 last_media_report = now;
             }
+            terminal.set_controller_indicator(controller_gate.authenticated(), controller_gate.tuning_granted());
             if (controller_gate.prompting()) {
                 if (redraw || now - last_rendered >= std::chrono::seconds(1)) {
                     const bool cooling = controller_gate.cooling_down(now);
@@ -1708,16 +1774,31 @@ int main(int argc, char **argv) {
                     fresh = controller_seen &&
                         now - controller_received_at <= std::chrono::seconds(4);
                 }
-                if (redraw || now - last_rendered >= std::chrono::seconds(1) ||
+                demo_profiles::Packet profile_reply; bool reply_seen=false;
+                {
+                    std::lock_guard<std::mutex> lock(controller_mutex);
+                    if(controller_profile_seen){profile_reply=controller_profile_reply;controller_profile_seen=false;reply_seen=true;}
+                }
+                if(!controller_gate.can_tune(online&&fresh&&ctrl.tuning_enabled)) profiles.unavailable();
+                else if(profiles.open()) {
+                    if(reply_seen) redraw|=profiles.receive(profile_reply,demo_profiles::active(),ctrl,now,controller_serial,send_controller_tune);
+                    redraw|=profiles.tick(ctrl,now,controller_serial,send_controller_tune);
+                }
+                if(profiles.open()) {
+                    if(redraw||now-last_rendered>=std::chrono::seconds(1)){
+                        terminal.render_profiles(profiles);last_rendered=now;redraw=false;
+                    }
+                } else if (redraw || now - last_rendered >= std::chrono::seconds(1) ||
                     ctrl.sequence != controller_rendered_sequence) {
                     terminal.render_controller(ctrl, online, fresh,
                         controller_gate.can_tune(online && fresh && ctrl.tuning_enabled), controller_selected,
-                        controller_editing, controller_proposed,controller_diagnostics);
+                        controller_editing, controller_proposed,controller_diagnostics,profiles.message());
                     controller_rendered_sequence = ctrl.sequence;
                     last_rendered = now; redraw = false;
                 }
             } else if (fast_warning) {
-                if (redraw) {
+                if (redraw || snapshot.generation != rendered_generation) {
+                    rendered_generation = snapshot.generation;
                     terminal.render_fast_warning(snapshot, monitor_visible, parking_pending);
                     redraw = false;
                 }
@@ -1732,8 +1813,9 @@ int main(int argc, char **argv) {
                 }
             } else if (video_visible) {
                 const bool frame_due = video.advance(now);
-                if (redraw || frame_due) {
-                    terminal.render_video(video);
+                if (redraw || frame_due || snapshot.generation != rendered_generation) {
+                    rendered_generation = snapshot.generation;
+                    terminal.render_video(video, snapshot, parking_pending);
                     redraw = false;
                 }
             } else if (redraw || snapshot.generation != rendered_generation ||

@@ -649,15 +649,18 @@ The guest checks, as root on the demo QEMU target:
   vSomeIP lock file and socket lifecycle);
 - a qmc-based outer QM launcher (no outer Quadlet configuration,
   including vendor/AIB-generated files); actual launched OCI bind mounts for
-  `/run/ipc`, `/run/vsomeip` and `/run/dlt`, plus shared vSomeIP/DLT socket
+  `/run/ipc`, `/run/vsomeip` and `/run/dlt` and the read-only staged profile
+  `/run/auto-apps-config`, plus shared vSomeIP/DLT socket
   device/inode identity across Root and QM and the router's filesystem view
   (Root `stat -L /proc/<router-host-pid>/root/run/vsomeip/vsomeip-0`); the router
   also has to hold the listening kernel socket FD inside its own Podman
   container. Inspect the router filesystem from Root so the
   diagnostic does not depend on application-domain `stat` permissions. Do
   not broaden application SELinux permissions solely for the diagnostic;
-- initial `qm.service` MemoryMax around 40% of host RAM (one percentage point
-  tolerance), the corresponding kernel `memory.max`, CPUWeight=idle, and no
+- exact packaged boot profile, generator, launcher and staging service hashes;
+  canonical and staged profile agreement, read-only sharing into native QM and
+  consumer containers; initial `qm.service` MemoryMax and CPUWeight matching
+  the profile (one percentage point memory tolerance), kernel `memory.max`, and no
   independent finite qmc payload memory cap; log the actual cgroup and slice;
 - a single QM `routingmanagerd` process, with both Root routing units masked
   and inactive, and no Root client dependency on QM or those units;
@@ -679,12 +682,13 @@ The guest checks, as root on the demo QEMU target:
   snapshots for QM, Engine, Multimedia and Sensors; current health telemetry,
   no UNKNOWN/OFFLINE/TIMEOUT/PENDING for MemoryMax, CPUWeight and CPU affinity.
   Normal or intentionally degraded demo health is accepted, failed/stale is not.
-  Engine and Multimedia must both report effective CPU affinity `0x2` (CPU 1)
-  for the supplied two-vCPU contention baseline. The read-only probe must
+  Engine and Multimedia must report the effective CPU affinity and timing
+  parameters from the staged profile (factory CPU 1, mask `0x2`). The read-only probe must
   also receive the Engine mode `Parking=3` and parking hold `ON=1` after QM
   starts. It does not release the hold.
 
-The probe uses the unused Multimedia client identity (0x1002) in this headless
+Profile schema, storage, acknowledgement and systemd generator tests are
+part of CTest. The probe uses the unused Multimedia client identity (0x1002) in this headless
 CI run. The protocol probe does not issue SET commands or change SELinux or
 resource settings. The preceding controlled cold-start test intentionally
 stops/starts QM and the three Root client units and must only be run on a

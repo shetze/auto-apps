@@ -2,6 +2,7 @@
 // ATC4 and Engine mode/hold fields as multimedia-client. Never issue SET.
 #include "services.hpp"
 #include "demo-modes.hpp"
+#include "demo-profiles.hpp"
 #include "vsomeip-identity.hpp"
 #include <chrono>
 #include <condition_variable>
@@ -11,6 +12,7 @@
 #include <thread>
 
 int main() {
+    const auto &profile = demo_profiles::active();
     auto app = vsomeip::runtime::get()->create_application("Multimedia client");
     if (!app || !vsomeip_identity::init(app, MULTIMEDIA_CLIENT_ID)) return 1;
     std::mutex mutex;
@@ -35,7 +37,7 @@ int main() {
             bool ok = true;
             for (unsigned i = 0; i < controller::kNodeCount; ++i) {
                 const auto &n = s.nodes[i];
-                bool node_ok = n.available && n.age_ms < (i == 0 ? 25000u : 4000u) && n.health >= 1 && n.health <= 2;
+                bool node_ok = n.available && n.age_ms < (i == 0 ? profile.poll_seconds*1000u+10000u : 4000u) && n.health >= 1 && n.health <= 2;
                 std::cout << "CI: " << controller::target_name(static_cast<controller::Target>(i))
                           << " available=" << n.available << " health=" << n.health << " age=" << n.age_ms;
                 for (unsigned k = 0; k < 3; ++k) {
@@ -49,9 +51,11 @@ int main() {
                     node_ok = node_ok && n.cpu.window_valid && n.cpu.period_ms>0;
                     // Validate the effective kernel affinity via the partition-local
                     // resource agents, not merely the static Quadlet directive.
-                    constexpr std::uint32_t demo_cpu_mask = 0x2u;
+                    const auto configured = profile.values[i][2];
+                    const auto demo_cpu_mask = configured ? configured : n.parent_mask;
                     const auto mask = n.values[controller::index(controller::Knob::Affinity)];
-                    if (mask != demo_cpu_mask) {
+                    if (mask != demo_cpu_mask || n.cpu.period_ms != profile.period(static_cast<controller::Target>(i)) ||
+                        n.cpu.deadline_ms != profile.deadline(static_cast<controller::Target>(i))) {
                         std::cout << " expected-affinity=" << demo_cpu_mask;
                         node_ok = false;
                     }

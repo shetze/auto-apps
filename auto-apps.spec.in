@@ -45,7 +45,7 @@ cp -p %{SOURCE1} .
 
 # Build the SELinux policy module from the .te source
 checkmodule -M -m -o auto-apps.mod auto-apps.te
-semodule_package -o auto-apps.pp -m auto-apps.mod
+semodule_package -o auto-apps.pp -m auto-apps.mod -f auto-apps.fc
 
 %install
 %cmake_install
@@ -53,6 +53,7 @@ semodule_package -o auto-apps.pp -m auto-apps.mod
 # Default DEMO-only local UI PIN; preserve administrator replacements on upgrade.
 install -d -m 0700 %{buildroot}%{_sysconfdir}/auto-apps
 install -m 0600 config/controller-password.hash %{buildroot}%{_sysconfdir}/auto-apps/controller-password.hash
+install -m 0600 config/defaults %{buildroot}%{_sysconfdir}/auto-apps/defaults
 
 # Install SELinux policy
 mkdir -p %{buildroot}%{_datadir}/selinux/packages/automotive
@@ -91,9 +92,8 @@ if /usr/sbin/selinuxenabled; then
         echo "auto-apps-selinux: automotive policy reload failed" >&2
         exit 1
     }
-    # The TE-only module adds no file-context definitions. Restore existing
-    # executable labels on a live system; AIB labels the offline image.
-    /usr/sbin/restorecon %{_bindir}/engine-service %{_bindir}/multimedia-client %{_bindir}/multimedia-service %{_bindir}/sensors-service %{_bindir}/controller-service %{_bindir}/controller-qm-agent %{_bindir}/controller-host-agent || exit 1
+    # Restore executable labels on a live system; AIB labels the offline image.
+    /usr/sbin/restorecon %{_bindir}/engine-service %{_bindir}/multimedia-client %{_bindir}/multimedia-service %{_bindir}/sensors-service %{_bindir}/controller-service %{_bindir}/controller-qm-agent %{_bindir}/controller-host-agent %{_bindir}/auto-apps-profile-config %{_bindir}/radio || exit 1
 else
     echo "auto-apps-selinux: SELinux not enabled in this environment; kernel reload deferred until boot"
 fi
@@ -113,13 +113,17 @@ if [ "$1" -eq 0 ]; then
             /usr/sbin/semodule -s automotive -R || exit 1
         fi
     fi
-    # No custom file contexts are defined by auto-apps.te, so there is no
-    # package-specific file labeling to undo. Preserve local policy modules.
+    # Preserve local policy modules. The runtime snapshot is recreated at boot.
 fi
 
 %files
 %dir %attr(0700,root,root) %{_sysconfdir}/auto-apps
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/auto-apps/controller-password.hash
+%config(noreplace) %attr(0600,root,root) %{_sysconfdir}/auto-apps/defaults
+%{_bindir}/radio
+%{_bindir}/auto-apps-profile-config
+%{_prefix}/lib/systemd/system-generators/auto-apps-profile-generator
+%{_prefix}/lib/systemd/system/auto-apps-config.service
 %{_bindir}/engine-service
 %{_bindir}/multimedia-client
 %{_bindir}/multimedia-service

@@ -35,8 +35,7 @@ class ManifestTests(unittest.TestCase):
     def test_qmc_configuration_survives_rendering(self):
         out = mod.render(copy.deepcopy(self.source), self.meta, 'registry.example/ci/app:run-123')
         for path in ('/etc/qmc.conf.d/50-volumes.conf',
-                     '/etc/systemd/system/qm.service.d/50-auto-apps-ipc.conf',
-                     '/etc/systemd/system/qm.service.d/60-auto-apps-resources.conf'):
+                     '/etc/systemd/system/qm.service.d/50-auto-apps-ipc.conf'):
             with self.subTest(path=path):
                 original = [f for f in self.source['content']['add_files'] if f['path'] == path]
                 self.assertEqual(len(original), 1)

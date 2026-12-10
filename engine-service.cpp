@@ -27,6 +27,7 @@ using namespace std::literals::chrono_literals;
 #include "engine-memory.hpp"
 #include "demo-modes.hpp"
 #include "demo-tuning.hpp"
+#include "demo-profiles.hpp"
 #include "demo-cpu.hpp"
 
 class engine_service {
@@ -36,10 +37,10 @@ public:
             main_running(true),
             mode_(demo_modes::EngineMode::Parking),
             cycle_(),
-            cpu_config_(demo_cpu::Config::read("ENGINE_DEMO_PERIOD_MS","ENGINE_DEMO_DEADLINE_MS")),
-            tuning_({cpu_config_.budget("ENGINE_DEMO_CPU_MS"),
-                     demo_tuning::to_mib(engine_demo::demo_ram_size_bytes()),
-                     demo_tuning::from_env("ENGINE_DEMO_HOLD_MUTEX", 0, 1), 0},cpu_config_.period_ms),
+            cpu_config_{demo_profiles::active().engine_period,demo_profiles::active().engine_deadline},
+            tuning_({demo_profiles::active().get(controller::Target::Engine,controller::Knob::DemoCpu),
+                     demo_profiles::active().get(controller::Target::Engine,controller::Knob::DemoRam),
+                     demo_profiles::active().get(controller::Target::Engine,controller::Knob::DemoMutex),0},cpu_config_.period_ms),
             cpu_window_(cpu_config_) {
     }
 
@@ -103,6 +104,11 @@ public:
 
         main_thread = std::thread(&engine_service::run,this);
         cpu_thread = std::thread(&engine_service::run_cpu,this);
+        const auto rt = demo_profiles::active().get(controller::Target::Engine,controller::Knob::RtPriority);
+        if (rt && tuning_.apply(controller::Knob::RtPriority, rt, cpu_thread.native_handle(),
+                                demo_profiles::active().engine_allow_rt != 0) != controller::Status::Ok) {
+            std::cerr << "ENGINE: configured RT priority denied by scheduler" << std::endl;
+        }
         ram_thread = std::thread(&engine_service::run_ram,this);
         return true;
     }
@@ -235,8 +241,7 @@ public:
         } else if (command.status == controller::Status::Pending) {
             command.status = controller::valid(command)
                 ? tuning_.apply(command.knob, command.value, cpu_thread.native_handle(),
-                    (std::getenv("AUTO_APPS_ALLOW_RT") != nullptr &&
-                     std::string(std::getenv("AUTO_APPS_ALLOW_RT")) == "1"))
+                    demo_profiles::active().engine_allow_rt != 0)
                 : controller::Status::Invalid;
             if (command.status == controller::Status::Ok)
                 main_condition.notify_all();
@@ -399,8 +404,11 @@ public:
                 auto payload=vsomeip::runtime::get()->create_payload();
                 payload->set_data(demo_health::encode(health));
                 if (is_registered.load()) app->notify(ENGINE_SERVICE_ID,ENGINE_INSTANCE_ID,ENGINE_HEALTH_EVENT_ID,payload);
-                if (heartbeat && is_registered.load()) app->notify(ENGINE_SERVICE_ID,ENGINE_INSTANCE_ID,ENGINE_MODE_EVENT_ID,
-                    payload_with_arg(static_cast<std::uint32_t>(mode_)),true);
+                if (heartbeat && is_registered.load()) {
+                    app->notify(ENGINE_SERVICE_ID,ENGINE_INSTANCE_ID,ENGINE_MODE_EVENT_ID,
+                        payload_with_arg(static_cast<std::uint32_t>(mode_)),true);
+                    publish_parking_hold_state();
+                }
             }
             // No CPU work or RAM allocation in the control loop. The demo
             // mutex can still deliberately block it. Wake on mode/tuning.

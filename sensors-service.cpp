@@ -1,6 +1,7 @@
 #include "sensors-activation.hpp"
 #include "sensors-health.hpp"
 #include "demo-tuning.hpp"
+#include "demo-profiles.hpp"
 #include "engine-memory.hpp"
 #include "sensors-simulation.hpp"
 #include "services.hpp"
@@ -24,21 +25,6 @@
 #include <thread>
 
 namespace {
-
-int positive_env(const char *name, int fallback, int minimum, int maximum) {
-    const char *raw = std::getenv(name);
-    if (!raw || !*raw)
-        return fallback;
-    char *end = nullptr;
-    errno = 0;
-    const long parsed = std::strtol(raw, &end, 10);
-    if (errno || end == raw || *end || parsed < minimum || parsed > maximum) {
-        std::cerr << "SENSORS: Invalid " << name << " (expected " << minimum
-                  << ".." << maximum << "); using " << fallback << '\n';
-        return fallback;
-    }
-    return static_cast<int>(parsed);
-}
 
 std::uint64_t worker_cpu_ns() {
     timespec value{};
@@ -72,14 +58,13 @@ class SensorsService {
 public:
     SensorsService()
         : app_(vsomeip::runtime::get()->create_application("Sensors")),
-          tuning_({demo_tuning::from_env("SENSORS_DEMO_CPU_MS", 0, 300),
-                   demo_tuning::from_env("SENSORS_DEMO_RAM_MIB", 0, 1024),
-                   demo_tuning::from_env("SENSORS_DEMO_HOLD_MUTEX", 0, 1), 0}) {
-        config_.width = positive_env("SENSORS_CAMERA_WIDTH", 100,
-                                     sensors::kMinCameraWidth, sensors::kMaxCameraWidth);
-        config_.height = positive_env("SENSORS_CAMERA_HEIGHT", 30,
-                                      sensors::kMinCameraHeight, sensors::kMaxCameraHeight);
-        config_.fps = static_cast<unsigned>(positive_env("SENSORS_CAMERA_FPS", 10, 1, 30));
+          tuning_({demo_profiles::active().get(controller::Target::Sensors,controller::Knob::DemoCpu),
+                   demo_profiles::active().get(controller::Target::Sensors,controller::Knob::DemoRam),
+                   demo_profiles::active().get(controller::Target::Sensors,controller::Knob::DemoMutex),0},300) {
+        const auto &profile=demo_profiles::active();
+        config_.width=profile.camera_width;
+        config_.height=profile.camera_height;
+        config_.fps=profile.camera_fps;
     }
 
     bool init() {
@@ -113,8 +98,7 @@ public:
                         cmd.status = controller::valid(cmd) &&
                                      (cmd.knob != controller::Knob::DemoCpu || cmd.value <= 300)
                             ? tuning_.apply(cmd.knob, cmd.value, worker_.native_handle(),
-                                (std::getenv("AUTO_APPS_ALLOW_RT") != nullptr &&
-                     std::string(std::getenv("AUTO_APPS_ALLOW_RT")) == "1"))
+                                false)
                             : controller::Status::Invalid;
                         cv_.notify_all();
                     } else return;

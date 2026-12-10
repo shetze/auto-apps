@@ -1,0 +1,3 @@
+#!/bin/sh
+# systemd passes the normal, early and late generator output directories.
+exec /usr/bin/auto-apps-profile-config "$@"

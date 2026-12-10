@@ -20,43 +20,6 @@
 
 namespace engine_demo {
 
-// Configure the size of the resident memory working set used by the RAM demo.
-// Supported units are K, M, and G (binary multiples), e.g. 512M or 8G.
-// An unset or zero value disables the RAM demo.
-std::uint64_t demo_ram_size_bytes() {
-    const char *value = std::getenv("ENGINE_DEMO_RAM_SIZE");
-    if (value == nullptr || *value == '\0')
-        return 0;
-
-    char *end = nullptr;
-    errno = 0;
-    const unsigned long long count = std::strtoull(value, &end, 10);
-    bool valid = value[0] != '-' && value[0] != '+' && end != value && errno == 0;
-    std::uint64_t multiplier = 1;
-    if (valid && *end != '\0') {
-        const char unit = static_cast<char>(std::toupper(static_cast<unsigned char>(*end++)));
-        if (unit == 'K')
-            multiplier = 1024ULL;
-        else if (unit == 'M')
-            multiplier = 1024ULL * 1024ULL;
-        else if (unit == 'G')
-            multiplier = 1024ULL * 1024ULL * 1024ULL;
-        else
-            valid = false;
-        if (*end == 'B' || *end == 'b')
-            ++end;
-        if (*end != '\0')
-            valid = false;
-    }
-    if (!valid || count > std::numeric_limits<std::uint64_t>::max() / multiplier
-            || count * multiplier > std::numeric_limits<std::size_t>::max()) {
-        std::cerr << "ENGINE: Invalid ENGINE_DEMO_RAM_SIZE (use e.g. 512M or 8G): "
-                  << value << std::endl;
-        return 0;
-    }
-    return static_cast<std::uint64_t>(count) * multiplier;
-}
-
 constexpr std::uint64_t demo_ram_headroom_bytes = 256ULL * 1024ULL * 1024ULL;
 constexpr std::size_t demo_ram_chunk_bytes = 16ULL * 1024ULL * 1024ULL;
 
