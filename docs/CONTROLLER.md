@@ -172,13 +172,13 @@ requires OpenSSL development headers (`openssl-devel` on AutoSD/Fedora).
 
 ### Interactive access and tuning
 
-- `C`: on first access, open the masked PIN/password prompt. Successful
+- `O`: on first access, open the masked PIN/password prompt. Successful
   confirmation opens the Controller in `[VIEW]` mode and authenticates this
   radio-client process. Escape cancels the prompt without opening the view.
-  Subsequent opens in the same process need no password. The `C` shortcut is
+  Subsequent opens in the same process need no password. The `O` shortcut is
   not advertised in the radio status line before authentication; it appears
   green after view authentication, yellow after tuning authentication, and red
-  (`C*`) when the session has confirmed unsaved changes.
+  (`O*`) when the session has confirmed unsaved changes.
 - `T`: while in the resource view, open a separate masked confirmation prompt
   for the same PIN/password before first enabling `[EDIT]`. This requires a
   connected, fresh Controller with server tuning enabled, both when opening
@@ -186,19 +186,19 @@ requires OpenSSL development headers (`openssl-devel` on AutoSD/Fedora).
   locked. The tuning grant lasts until the radio client exits (`Q`); pressing
   `T` again is idempotent and does not lock the session.
 - In a prompt, use Enter to confirm, Backspace to delete, Ctrl+U to clear and
-  Escape to cancel. All ordinary keys (including `C`, `T`, `Q`, `+` and `-`)
+  Escape to cancel. All ordinary keys (including `O`, `C`, `D`, `A`, `s`, `S`, `T`, `Q`, `+` and `-`)
   are password input rather than application shortcuts. A failed attempt
   imposes a two-second local retry delay that is not reset by closing/reopening
   the prompt. No repeated prompt is required for individual tuning operations.
 - In `[EDIT]`, Up/Down selects an option, `+/-` changes the proposal, Enter
   submits and Escape cancels the proposal (or closes the view if none is
-  pending). `D` cycles resource, CPU and shared-mutex diagnostics and `C` closes the Controller;
+  pending). `I` cycles resource, CPU and shared-mutex diagnostics and `O` closes the Controller;
   both discard any unsubmitted edit but retain the session tuning grant.
   Losing fresh telemetry or server tuning permission disables all SET actions
   and discards any pending edit; the grant resumes when availability returns.
   Only a new radio-client process requires authentication again.
 
-- `A`: in authenticated `[EDIT]` (resource or diagnostics view), toggle
+- `U`: in authenticated `[EDIT]` (resource or diagnostics view), toggle
   automatic Multimedia CPU adjustment. OFF is the factory default. The
   state is reported by the Controller, and an acknowledged change updates
   the unsaved indicator. A pending CPU SET must finish before switching.
@@ -297,7 +297,7 @@ publication). Confirmed manual SET responses update the visible resource value
 without waiting for the next poll. The QM resource-status age is the time
 since its resource read, not a 1 Hz health heartbeat.
 
-Press `D` inside the Controller to cycle resource → CPU diagnostics → shared-mutex diagnostics → resource. CPU diagnostics shows
+Press `I` inside the Controller to cycle resource → CPU diagnostics → shared-mutex diagnostics → resource. CPU diagnostics shows
 separate CPU and RAM states, the configured period/deadline, completed jobs,
 worker CPU utilization, work-only off-CPU time, cumulative and windowed work
 and cycle misses, skipped releases, lateness of releases/Engine phase changes,
@@ -334,7 +334,7 @@ not on a single instantaneous health flag.
 
 ### Shared mutex: cross-partition interference
 
-Use `C`, authenticate to view, then `T` and authenticate again for tuning.
+Use `O`, authenticate to view, then `T` and authenticate again for tuning.
 Select the `Engine / Shared mutex` and `Multimedia / Shared mutex` rows with
 arrows, adjust with `+`/`-` and confirm each with Enter. `Local mutex` remains
 independent. Only confirmed changes affect the dirty indicator. Save with
@@ -347,7 +347,7 @@ independent. Only confirmed changes affect the dirty indicator. Save with
 | TIMED | 2 | Skip the job if the nominal 50 ms acquisition budget expires. |
 
 Both participants must opt in and have nonzero active CPU workloads to
-contend. Press `D` twice from the resource view to see mapping availability,
+contend. Press `I` twice from the resource view to see mapping availability,
 worker state, latest/current wait and hold times, lifetime maxima, contention,
 timeout, owner recovery and error counters. These values are provider-lifetime
 measurements, not Controller-local resettable overrun offsets. `R` still only
@@ -399,7 +399,7 @@ budget**. Never Engine workload, QM MemoryMax, CPUWeight, affinity, RAM,
 mutex or RT scheduling automatically. It requires:
 
 1. Startup permission `controller.tuning_enabled=1`, independent live opt-in
-   `controller.auto_load_enabled=1` (toggle `A`), and a confirmed current
+   `controller.auto_load_enabled=1` (toggle `U`), and a confirmed current
    Multimedia CPU budget from the SOME/IP GET method.
 2. Five consecutive distinct valid CPU windows with completed jobs and a measured
    *work-interference threshold violation* (not just `DEGRADED` due to RAM/mutex problems).

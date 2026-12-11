@@ -75,7 +75,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="18" value="S / start journey" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=12;fontColor=#567080;" vertex="1" parent="1">
+        <mxCell id="18" value="C / start journey" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=12;fontColor=#567080;" vertex="1" parent="1">
           <mxGeometry x="181.16" y="278.68" width="117.68" height="18.64" as="geometry" />
         </mxCell>
         <mxCell id="19" value="«composite state» Traffic-light cycle (60 seconds; no reversing)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#F0F3F6;strokeColor=#567080;verticalAlign=top;align=left;spacingTop=9;spacingLeft=10;fontSize=17;fontStyle=1;fontColor=#567080;" vertex="1" parent="1">
@@ -157,7 +157,7 @@
             <mxPoint x="1385" y="492" as="targetPoint" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="34" value="S requests next Halt-to-Park; keys 0–4 cancel the cycle and select a manual mode. Engine lease expires without renewal." style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=14;fontColor=#567080;fontStyle=0;" vertex="1" parent="1">
+        <mxCell id="34" value="s requests Park at next Halt; arrows select adjacent manual modes. S / sss requests Park directly. Engine lease expires without renewal." style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=14;fontColor=#567080;fontStyle=0;" vertex="1" parent="1">
           <mxGeometry x="32" y="674" width="1360" height="25" as="geometry" />
         </mxCell>
       </root>

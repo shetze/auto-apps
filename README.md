@@ -21,10 +21,13 @@ It is a demonstration, not a certified functional-safety platform.
 
 ## Quick start on the deployed image
 
-Run `radio` on Root. Use `S` for the automatic journey, `0` Park, `1` Reverse,
-`2` Slow, `3` Fast, `4` Halt; `F6` starts/pauses the timed presentation and
-`F7` aborts and requests Park. Open the Controller with `C`, authenticate, then use
-`T` to unlock tuning with a second authentication. `A` toggles automatic
+Run `radio` on Root. Use `?` for keyboard help, Right/Left to step
+through the driving modes, `C` to start the automatic journey from Park,
+`s` for a normal stop, or `S` (Shift+s) / `sss` for emergency Park and local
+monitor counter reset. To enable the timed presentation, run
+`radio --demo presentation.md`; `D` starts/pauses/resumes and `A` aborts
+and requests Park. Open the Controller with `O`, authenticate, then use
+`T` to unlock tuning with a second authentication. `U` toggles automatic
 Multimedia CPU adjustment; the factory default is OFF. `W` saves a profile,
 `L` loads one; saving as `defaults` selects the next boot settings. The
 factory Engine peak CPU budget is 80 ms per 100 ms period.

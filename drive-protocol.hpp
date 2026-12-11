@@ -43,8 +43,38 @@ private:
     Mode mode_=Mode::Parking;
     Time until_=Time::max();
 };
-// Manual mode cancels the autonomous cycle. S retains the old departure /
-// next-Halt stop behavior; when manually driving, S parks immediately.
+// Manual driving is a signed speed ladder. Parking is a separate state;
+// it can depart forwards or backwards, and reversing direction crosses Halt.
+inline Mode step_mode(Mode mode, bool faster) {
+    switch (mode) {
+    case Mode::Parking: return faster ? Mode::Slow : Mode::Reverse;
+    case Mode::Reverse: return faster ? Mode::Halt : Mode::Reverse;
+    case Mode::Halt: return faster ? Mode::Slow : Mode::Reverse;
+    case Mode::Slow: return faster ? Mode::Fast : Mode::Halt;
+    case Mode::Fast: return faster ? Mode::Fast : Mode::Slow;
+    }
+    return mode;
+}
+// Three consecutive lowercase s presses within 750 ms, or uppercase S.
+// Time is monotonic. Unrelated physical input clears the sequence.
+class StopGesture {
+public:
+    using Time=Lease::Time;
+    void clear() { count_=0; }
+    bool press(bool emergency, Time now) {
+        if (emergency) { clear(); return true; }
+        if (!count_ || now-first_>std::chrono::milliseconds(750)) {
+            first_=now; count_=1; return false;
+        }
+        if (++count_==3) { clear(); return true; }
+        return false;
+    }
+private:
+    unsigned count_=0;
+    Time first_{};
+};
+// Manual mode cancels the autonomous cycle. Lowercase s requests a normal
+// stop; only the emergency gesture bypasses the cycle and resets counters.
 class Journey {
 public:
     using Time=Lease::Time;
@@ -52,13 +82,18 @@ public:
     bool automatic() const { return automatic_; }
     bool stopping() const { return automatic_ && cycle_.parking_hold_requested() && !cycle_.parked(); }
     void manual(Mode m) { automatic_=false; manual_=m; cycle_.reset(); }
-    void toggle(Time now) {
-        if (mode()==Mode::Parking) {
-            cycle_.reset(); cycle_.set_parking_hold(false,now); automatic_=true;
-        } else if (automatic_) {
+    bool start(Time now) {
+        if (automatic_ || mode()!=Mode::Parking) return false;
+        cycle_.reset(); cycle_.set_parking_hold(false,now); automatic_=true;
+        return true;
+    }
+    void stop(Time now) {
+        if (automatic_) {
             cycle_.set_parking_hold(true,now);
             if (cycle_.parked()) manual(Mode::Parking);
-        } else manual(Mode::Parking);
+        } else if (mode()!=Mode::Parking) {
+            manual(mode()==Mode::Halt ? Mode::Parking : Mode::Halt);
+        }
     }
     bool advance(Time now) {
         if (!automatic_) return false;
@@ -71,14 +106,32 @@ private:
     Mode manual_=Mode::Parking;
     bool automatic_=false;
 };
+inline const char *journey_label(const Journey &journey,bool demo_running) {
+    if (demo_running) return "DEMO";
+    if (journey.stopping()) return "STOP REQ";
+    if (journey.automatic()) return "AUTO";
+    return "WAIT";
+}
 // UI-owned command/renewal state. Acknowledgements never manufacture a
 // vehicle mode field; display continues to consume Engine telemetry.
 class Session {
 public:
     using Time=Lease::Time;
     explicit Session(std::uint32_t seed):serial_(seed) {}
-    void select(Mode m) { desired_=m; active_=true; dirty_=true; error_.clear(); }
-    void fail(const std::string &reason) { active_=pending_=dirty_=sent_once_=false; error_=reason; }
+    void select(Mode m) {
+        if (active_ && desired_==m) return;
+        desired_=m; active_=true; dirty_=true; error_.clear();
+    }
+    // Do not mistake routine lease renewals for a change of mode.
+    bool changing() const {
+        return active_ && (dirty_ || (pending_ && (!confirmed_ || current_.mode!=acknowledged_)));
+    }
+    bool awaiting_telemetry(Mode actual) const {
+        return changing() || (confirmed_ && desired_!=actual);
+    }
+    bool ack_late(Time now) const { return pending_ && now-sent_>=std::chrono::milliseconds(500); }
+    bool parking_requested() const { return active_ && desired_==Mode::Parking; }
+    void fail(const std::string &reason) { active_=pending_=dirty_=sent_once_=confirmed_=false; error_=reason; }
     bool active() const { return active_; }
     bool pending() const { return pending_; }
     bool expired(Time now) const { return active_ && sent_once_ && now-sent_>=std::chrono::seconds(4); }
@@ -99,16 +152,23 @@ public:
     bool observe(const Command &answer) {
         if (!pending_||answer.serial!=current_.serial||answer.mode!=current_.mode||answer.status==Status::Pending) return false;
         pending_=false;
-        if (answer.status!=Status::Ok) fail(controller::status_name(answer.status));
-        else if (!dirty_&&desired_==Mode::Parking) {active_=false; sent_once_=false;}
+        if (answer.status!=Status::Ok) {
+            // A queued emergency Park must not be discarded just because the
+            // preceding motion/renewal failed. Try Park once on the free slot.
+            if (!(dirty_ && desired_==Mode::Parking && current_.mode!=Mode::Parking))
+                fail(controller::status_name(answer.status));
+        } else {
+            confirmed_=true; acknowledged_=answer.mode;
+            if (!dirty_&&desired_==Mode::Parking) {active_=false; sent_once_=false;}
+        }
         return true;
     }
 private:
     std::uint32_t serial_;
-    Mode desired_=Mode::Parking;
+    Mode desired_=Mode::Parking, acknowledged_=Mode::Parking;
     Command current_;
     Time sent_{};
-    bool active_=false,pending_=false,dirty_=false,sent_once_=false;
+    bool active_=false,pending_=false,dirty_=false,sent_once_=false,confirmed_=false;
     std::string error_;
 };
 } // namespace drive

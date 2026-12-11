@@ -85,5 +85,10 @@ int main() {
     ui.sensor_availability(false);
     assert(ui.reset_monitor_overruns(DirtyState::Clock::now())==1);
     assert(ui.radio.overruns.value()==0);
+    ui.emergency_reset_overruns(); // also reset known stale/offline source baselines
+    assert(ui.radio.overruns.value()==0&&ui.engine.overruns.value()==0&&ui.sensors.overruns.value()==0);
+    ui.sensor_availability(true); h.sequence=11;h.cpu_deadline_misses=5;ui.sensors_health_event(h);
+    assert(ui.sensors.overruns.value()==2);
+    assert(ui.engine.cpu_metrics.deadline_misses==10);
     std::cout << "Controller session and measurement reset tests passed\n";
 }

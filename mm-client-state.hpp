@@ -341,6 +341,13 @@ struct ClientState {
         }
     }
 
+    // Emergency stop starts a new local measurement for every known source,
+    // including temporarily stale sources. Never modify provider counters.
+    void emergency_reset_overruns() {
+        radio.overruns.reset(); engine.overruns.reset(); sensors.overruns.reset();
+        ++generation;
+    }
+
     unsigned reset_monitor_overruns(std::chrono::steady_clock::time_point now) {
         unsigned reset=0;
         auto one=[&](ServiceStatus &service, bool seen, std::chrono::steady_clock::time_point at) {

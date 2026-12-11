@@ -1,7 +1,7 @@
 # Auto Apps – Wenn das Radio dem Motor in die Quere kommt
 
 Live-Demo, etwa fünf Minuten reine Timeline (plus manuelle PIN-Pausen).
-Die Zeitmarken sind Sekunden ab F6. Die Blöcke `auto-apps-demo` enthalten
+Die Zeitmarken sind Sekunden ab D. Die Blöcke `auto-apps-demo` enthalten
 alle ausführbaren Aktionen, der übrige Markdown-Text ist Vortragsmanuskript.
 Die Datei `presentation.demo` enthält dieselben Aktionen ohne Sprechertext.
 
@@ -12,7 +12,7 @@ Engine, Sensors, Multimedia und Controller müssen verfügbar sein. Keine
 vorher ein erprobtes gemeinsames CPU-Profil einstellen; bei getrennten CPUs
 sind keine bestimmten Overruns zu erwarten. Mindestens eine abspielbare
 Animation muss im serverseitigen Katalog verfügbar sein. Bei PIN-Abfragen
-manuell authentifizieren und F6 drücken; der Zeitplan ist dann eingefroren.
+manuell authentifizieren und D drücken; der Zeitplan ist dann eingefroren.
 
 ## 0:00 – Einsteigen und losfahren
 
@@ -24,7 +24,8 @@ Compute Platform. Die Auto Apps Demo auf AutoSD 10 macht diese Architektur
 sichtbar. Wir schalten das Radio ein, wechseln den Sender und drehen auf.
 
 ```auto-apps-demo
-at 0 0
+# auto-apps-controls: 2
+at 0 s
 at 5 SPACE
 at 9 +
 ```
@@ -34,8 +35,9 @@ kein Tastaturtrick des Clients: Der Motor meldet seine tatsächlich eingestellte
 Betriebsart über SOME/IP, und der Multimedia-Service reagiert darauf.
 
 ```auto-apps-demo
-at 18 1
-at 30 2
+at 18 LEFT
+at 29 RIGHT
+at 30 RIGHT
 ```
 
 Jetzt fahren wir langsam vorwärts. Der Engine-Worker braucht dabei nur die
@@ -45,10 +47,10 @@ können die Daten im Radio sichtbar gestört werden. Ein Container allein stellt
 keine zeitliche Isolation her.
 
 ```auto-apps-demo
-at 44 3
-at 63 2
-at 75 4
-at 81 0
+at 44 RIGHT
+at 63 LEFT
+at 75 LEFT
+at 81 s
 ```
 
 Die Fahrt ist beendet. Wir sind wieder im Parkmodus. Der Motor führt auch im
@@ -65,11 +67,13 @@ Rückfahrinformation kommen aus der Root-Domäne.
 
 ```auto-apps-demo
 at 91 M
-at 100 1
-at 112 2
-at 124 3
-at 141 2
-at 151 0
+at 100 LEFT
+at 111 RIGHT
+at 112 RIGHT
+at 124 RIGHT
+at 141 LEFT
+at 150 LEFT
+at 151 s
 at 159 M
 ```
 
@@ -84,40 +88,42 @@ auf die Motorbetriebsart bleibt Aufgabe der Services und des Clients.
 ```auto-apps-demo
 at 165 V
 at 169 ENTER
-at 182 1
-at 194 2
-at 206 3
-at 219 2
-at 229 0
+at 182 LEFT
+at 193 RIGHT
+at 194 RIGHT
+at 206 RIGHT
+at 219 LEFT
+at 228 LEFT
+at 229 s
 at 235 V
 ```
 
 ## 4:03 – Die Systemperspektive
 
 Wir öffnen den Controller. Falls nötig, wird die Demo hier für die
-PIN-Eingabe angehalten. Nach erfolgreicher Anmeldung setzt F6 den Zeitplan
+PIN-Eingabe angehalten. Nach erfolgreicher Anmeldung setzt D den Zeitplan
 fort. Der Controller aggregiert die Gesundheitsinformationen und zeigt die
-aktuellen Ressourcenlimits. Mit D wechseln wir zu den Timing-Diagnosen und
+aktuellen Ressourcenlimits. Mit I wechseln wir zu den Timing-Diagnosen und
 anschließend zur Diagnose des gemeinsam genutzten Mutex.
 
 ```auto-apps-demo
-at 243 C
-at 258 D
-at 273 D
+at 243 O
+at 258 I
+at 273 I
 ```
 
 Wir können CPU-Affinität, CPU-Gewicht oder die synthetischen Budgets in der
 PIN-geschützten Tuning-Ansicht ändern. Für eine ausführliche FFI-Demonstration
-halten wir den Zeitplan mit F6 an und führen die vorbereiteten Experimente
-manuell aus. Nach Abschluss muss der Controller für die nächste C-Aktion
+halten wir den Zeitplan mit D an und führen die vorbereiteten Experimente
+manuell aus. Nach Abschluss muss der Controller für die nächste O-Aktion
 weiterhin geöffnet sein. Getrennte CPU-Kerne helfen gegen CPU-Konkurrenz,
 aber ein gemeinsam genutzter Mutex kann dennoch eine zeitliche Abhängigkeit
 erzeugen. Freedom from Interference ist deshalb eine Eigenschaft, die wir
 für die konkrete Architektur und ihre Anforderungen nachweisen müssen.
 
 ```auto-apps-demo
-at 288 C
-at 295 0
+at 288 O
+at 295 s
 ```
 
 Das Radio darf uns bei einer schnellen Fahrt im Stich lassen. Der Antrieb

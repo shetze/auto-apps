@@ -381,7 +381,7 @@ The closed loop in `controller-auto-policy.hpp` acts **only** on Multimedia
 synthetic CPU milliseconds. The factory boot profile has
 `controller.auto_load_enabled=0`, independent of the startup-only
 `controller.tuning_enabled=1`. Thus 0.9 starts with automatic actions OFF but
-manual tuning permitted. In unlocked tuning, `A` switches the server's live
+manual tuning permitted. In unlocked tuning, `U` switches the server's live
 state; a confirmed change marks the session dirty. The chosen value can be
 saved as a named profile or as `defaults`. An explicitly saved ON in
 `defaults` is honored at the next boot if tuning is permitted. Legacy v1
@@ -467,7 +467,7 @@ Engine default to 80 ms does not overwrite an existing explicitly saved 50 ms.
 `controller-auth.cpp` / `controller-auth.hpp` implement a local verifier,
 masked challenge and retry delay. The PIN hash is PBKDF2-based; the demo
 ships a publicly documented factory PIN, so it is not production security.
-First open (`C`) requires a view challenge. First unlock (`T`) requires a
+First open (`O`) requires a view challenge. First unlock (`T`) requires a
 separate challenge and currently fresh, permitted server tuning. The grant
 is scoped to the client process and survives closing or switching views and
 transient loss of connectivity. A new process must authenticate again.
@@ -475,7 +475,7 @@ Stale status prevents new SETs even if the local grant is still valid.
 
 `controller-dirty-state.hpp` records original and acknowledged current values
 per edited knob, plus the independent automatic-load switch. Confirmed
-manual changes set the red `C*` indication; returning to the original value
+manual changes set the red `O*` indication; returning to the original value
 clears that entry. A completed save or fully applied profile load clears the
 session's dirty state, while failed/partial operations do not. Proposals,
 failed commands, local measurement reset and autonomous CPU changes do not
@@ -525,9 +525,9 @@ CPU/RAM/local-mutex/shared-mutex settings comparable across runs.
 
 | Check | Expected observation |
 | --- | --- |
-| Boot; inspect `radio` → `C` | Engine / Demo CPU ms = 80, automatic load OFF; Engine Parking; telemetry still active |
-| Try `A` in view-only mode | No switch; authenticate with `T` first |
-| `A` in unlocked tuning | ON after Controller ACK; `C*` red for confirmed unsaved change |
+| Boot; inspect `radio` → `O` | Engine / Demo CPU ms = 80, automatic load OFF; Engine Parking; telemetry still active |
+| Try `U` in view-only mode | No switch; authenticate with `T` first |
+| `U` in unlocked tuning | ON after Controller ACK; `O*` red for confirmed unsaved change |
 | Induce actual Multimedia CPU overrun windows | When OFF, no auto SET; when ON, reductions only after valid evidence and cooldown; manual settings still editable |
 | Switch OFF after a reduction | No further reduction/recovery; current budget remains; counters and monitoring remain available |
 | Save named ON and OFF profiles, load each | AutoLoad state and other acknowledged live values restored; no restart required |

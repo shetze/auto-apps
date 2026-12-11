@@ -127,11 +127,11 @@ The RPM installs `/usr/bin/radio`, which invokes `qmc exec -i -t podman exec
 running Multimedia container. Inside QM, use `podman exec -it
 systemd-multimedia multimedia-client` directly.
 
-`C` is a hidden Controller shortcut until the first successful local PIN
-(default demo PIN `1234`). The status line then shows a green `C`. Press `T`
-and confirm the same PIN again to unlock live tuning. The `C` is yellow
-while tuning is unlocked, and red (`C*`) after confirmed unsaved changes.
-In tuning mode, press `A` to toggle automatic Multimedia CPU adjustment
+`O` is a hidden Controller shortcut until the first successful local PIN
+(default demo PIN `1234`). The status line then shows a green `O`. Press `T`
+and confirm the same PIN again to unlock live tuning. The `O` is yellow
+while tuning is unlocked, and red (`O*`) after confirmed unsaved changes.
+In tuning mode, press `U` to toggle automatic Multimedia CPU adjustment
 (factory default OFF), `W` to save a named profile or `L` to browse and load
 one; a successful save or complete load clears the unsaved indicator.
 Press `R` to reset the local interference-monitor overrun counters. Save
@@ -151,7 +151,7 @@ Change Multimedia to mask `0x1` in the Controller for the isolation comparison.
 
 CPUWeight can be lowered from numeric `1` to `idle` and raised again
 (`11 -> 1 -> idle -> 1`). The Controller records automatic Multimedia CPU
-load reductions when the independent `A` switch is ON, restores the configured target in bounded steps after 90 seconds
+load reductions when the independent `U` switch is ON, restores the configured target in bounded steps after 90 seconds
 of stable CPU/RAM telemetry, and respects successful manual changes.
 It never automatically changes actual cgroup limits or real-time scheduling.
 Disabling the switch leaves the confirmed current budget in place. Save the
@@ -161,7 +161,7 @@ The Controller publishes **ATS1** status snapshots. All three workload services
 use the fixed **ATH1** health payload; Sensors reports basic health, while Engine
 and Multimedia also report CPU windows and shared-mutex metrics when valid.
 Magic values identify message types, not layout versions. Deploy matching applications
-and native resource agents together; see [PROTOCOLS.md](PROTOCOLS.md). Press `D` in the Controller view
+and native resource agents together; see [PROTOCOLS.md](PROTOCOLS.md). Press `I` in the Controller view
 to cycle CPU diagnostics, shared-mutex diagnostics and the resource view. See **[CONTROLLER.md](CONTROLLER.md)** for
 architecture, tuning controls, security
 boundaries, target-system checks, and integration limitations. This is a
@@ -264,25 +264,30 @@ the normal radio display remains visible and the automatic volume boost is
 applied by multimedia-service. The client keeps Fast video blocked if the
 last known Fast field becomes stale rather than assuming driving speed is low.
 
-`S` starts the automatic journey from Parking, requests the next Halt-to-Park
-transition while the automatic journey runs, or parks from a manual mode.
-`0` parks directly; `1` reverses, `2` selects Slow, `3` Fast, and `4` Halt.
-A direct command cancels the timed journey. The shared status line is present
-in radio, monitor, video, camera and Fast warning. `S:AUTO`, `S:STOP REQ`,
-`S:PARK` and `S:DEPART` report the local journey; `DRIVE:WAIT` and error labels
-report command state. The vehicle mode itself remains an Engine field.
-`F6` starts or pauses the [Demo Runner](DEMO-RUNNER.md); `F7` aborts and requests
-Parking. The hidden `C` shortcut
-opens the PIN dialog; after authentication the status indicator is visible
-and changes colour when tuning is granted. Password and profile dialogs own
-their keyboard input. The compact monitor uses fixed-width
+`C` starts the automatic journey from Parking; lowercase `s` requests
+Parking at the next Halt. Right/Left step through the manual speed ladder
+(Reverse ↔ Halt ↔ Slow ↔ Fast), cancelling the automatic journey. From Park,
+Right selects Slow and Left Reverse. In manual mode, `s` requests Halt, or
+Park if already halted. `S` (Shift+s) or three consecutive `s` presses within
+750 ms cancel the journey, request Parking directly and reset local monitor
+overrun baselines. The shared status line is present in radio, monitor, video,
+camera and Fast warning. Its second field is `WAIT`, `AUTO`, `STOP REQ` or
+`DEMO`; the vehicle mode itself remains an Engine field. Ordinary lease
+renewals are invisible. A separate `DRV:` warning indicates a late ACK or
+communication error. The radio footer shows radio controls and `?` help.
+`radio --demo presentation.md` explicitly enables the [Demo Runner](DEMO-RUNNER.md);
+`D` starts/pauses/resumes it and `A` aborts and requests Parking. The `O`
+shortcut opens the PIN dialog; after authentication the status indicator is
+visible and changes colour when tuning is granted. Password and profile
+dialogs own their keyboard input. The compact monitor uses fixed-width
 value columns for **Multimedia / Engine / Sensors**, independent of terminal
 width. It reports the sensors worker's health and performance alongside its
 camera state and (when fresh) all four ultrasonic distances. `Overrun events`
 shows each service's reported work-overrun count (Sensors: frame-deadline
 misses), since its start or the last local reset. `R` in unlocked Controller
 tuning resets the displayed measurement baseline for services with fresh
-telemetry. Source counters, health, and automatic regulation are not reset;
+telemetry. Emergency Park also resets all known local monitor baselines.
+Source counters, health, and automatic regulation are not reset;
 unknown or stale measurements show `--`. At least 70x17 terminal characters
 are needed for the first table rows; 70x24 displays the complete table and
 explanation. If engine mode updates stop for over four
@@ -422,13 +427,16 @@ Run `demo-modes-test`, `drive-runner-test`, `sensors-test` and the deployment
 regression tests through CTest. The drive test covers the protocol, lease,
 manual and automatic transitions, matching replies, timeout, parser, pause,
 late-cue behavior and identical example timelines.
-On a disposable target, start `radio`, verify PARK and use `1`, `2`, `3`,
-`4`, `0`. Verify the Engine's reported mode and automatic volume/camera
-behavior. Press `S` to start the original timed departure and traffic-light
-cycles; request a stop and verify PARK at the next Halt. Close the client
-or interrupt Controller while moving and verify that Engine returns to PARK
-without restarting, and no movement resumes on reconnect. Run the default
-presentation using F6 and test manual PIN/resume and F7 abort.
+On a disposable target, start `radio`, verify PARK and use Right/Left
+through all adjacent manual modes, including Halt before changing direction.
+Verify the Engine's reported mode and automatic volume/camera behavior.
+Press `C` to start the timed departure and traffic-light cycles; request a
+stop with lowercase `s` and verify PARK at the next Halt. Test `S` and `sss`
+for direct Park and local counter reset, and `?` for the help overlay.
+Close the client or interrupt Controller while moving and verify Engine
+returns to PARK without restarting, and no movement resumes on reconnect.
+Run `radio --demo presentation.md`, start with `D`, test manual PIN/resume
+and `A` abort. Without `--demo`, no demo indicator or runner controls appear.
 This simulation is not a real vehicle-control or functional-safety system.
 
 ## Controller resource sockets (systemd socket activation)

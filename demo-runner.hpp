@@ -15,11 +15,12 @@ struct Step { Ms at; std::string key; };
 inline bool key_valid(const std::string &key) {
     if (key.size()==1) {
         const char c=key[0];
-        // Never allow Q (exit), or function keys controlling the runner.
+        // Runner controls are physical-only; never allow Q (exit).
+        if (c=='a'||c=='A'||c=='d'||c=='D') return false;
         return (c>='a'&&c<='z'&&c!='q')||(c>='A'&&c<='Z'&&c!='Q')||
                (c>='0'&&c<='9')||c=='+'||c=='-'||c=='_';
     }
-    return key=="SPACE"||key=="ENTER"||key=="ESC"||key=="UP"||key=="DOWN"||
+    return key=="SPACE"||key=="ENTER"||key=="ESC"||key=="UP"||key=="DOWN"||key=="LEFT"||key=="RIGHT"||
            key=="PAGEUP"||key=="PAGEDOWN"||key=="BACKSPACE";
 }
 inline bool valid_name(const std::string &name) {
@@ -45,7 +46,7 @@ inline bool parse_time(const std::string &s,Ms &out) {
     out=Ms(whole*1000+frac); return true;
 }
 inline bool parse(std::istream &in,bool markdown,std::vector<Step> &out,std::string &error) {
-    std::vector<Step> steps; std::string line; unsigned line_no=0; bool fenced=false, demo=false;
+    std::vector<Step> steps; std::string line; unsigned line_no=0; bool fenced=false, demo=false, controls_v2=false;
     auto fail=[&](const std::string &why){error="line "+std::to_string(line_no)+": "+why;return false;};
     while (std::getline(in,line)) {
         ++line_no;
@@ -59,7 +60,10 @@ inline bool parse(std::istream &in,bool markdown,std::vector<Step> &out,std::str
             else if (demo) return fail("unexpected fence");
             continue;
         }
-        if ((markdown&&!demo)||line[0]=='#') continue;
+        if (markdown&&!demo) continue;
+        if (line=="# auto-apps-controls: 2" && steps.empty()) { controls_v2=true; continue; }
+        if (line[0]=='#') continue;
+        if (!controls_v2) return fail("missing # auto-apps-controls: 2; migrate legacy driving/controller keys");
         std::istringstream row(line); std::string at,time,key,extra; Ms offset;
         if (!(row>>at>>time>>key)||at!="at"||!parse_time(time,offset)||!key_valid(key))
             return fail("expected: at <seconds[.mmm]> <KEY>");
@@ -81,6 +85,13 @@ public:
     std::size_t next() const { return index_; }
     std::size_t size() const { return steps_.size(); }
     bool active() const { return state_==State::Running; }
+    bool loaded() const { return !steps_.empty(); }
+    std::string status_label() const {
+        if (!loaded()) return {};
+        const char *label=state_==State::Ready?"READY":state_==State::Running?"RUN":
+            state_==State::Paused?"PAUSE":state_==State::Done?"DONE":"ABORT";
+        return std::string("DEMO:")+label+" "+std::to_string(index_)+"/"+std::to_string(steps_.size());
+    }
     void toggle(Time now) {
         if (state_==State::Running) pause(now);
         else if (state_==State::Paused) { origin_+=now-paused_; state_=State::Running; }

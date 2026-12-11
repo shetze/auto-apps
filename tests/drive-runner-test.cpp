@@ -37,30 +37,65 @@ int main(int argc,char **argv) {
 
     drive::Journey journey;
     assert(!journey.automatic()&&journey.mode()==Mode::Parking);
-    journey.toggle(t);assert(journey.automatic()&&journey.mode()==Mode::Reverse);
+    assert(journey.start(t));assert(journey.automatic()&&journey.mode()==Mode::Reverse);
     assert(!journey.advance(t+9s));assert(journey.advance(t+10s)&&journey.mode()==Mode::Slow);
     assert(journey.advance(t+25s)&&journey.mode()==Mode::Fast);
-    journey.toggle(t+28s);assert(journey.stopping());
+    journey.stop(t+28s);assert(journey.stopping());
     assert(journey.advance(t+55s)&&journey.mode()==Mode::Parking&&!journey.automatic());
-    journey.toggle(t+60s);assert(journey.mode()==Mode::Reverse);
+    assert(journey.start(t+60s));assert(journey.mode()==Mode::Reverse);
     journey.manual(Mode::Halt);assert(!journey.automatic()&&journey.mode()==Mode::Halt);
-    assert(!journey.advance(t+500s));journey.toggle(t+500s);assert(journey.mode()==Mode::Parking);
-    journey.toggle(t+600s);assert(journey.advance(t+660s)&&journey.mode()==Mode::Slow);
+    assert(!journey.advance(t+500s));journey.stop(t+500s);assert(journey.mode()==Mode::Parking);
+    assert(journey.start(t+600s));assert(journey.advance(t+660s)&&journey.mode()==Mode::Slow);
     journey.manual(Mode::Fast);assert(journey.mode()==Mode::Fast&&!journey.automatic());
+
+    // Signed speed ladder: reversing direction must pass Halt.
+    assert(drive::step_mode(Mode::Parking,false)==Mode::Reverse);
+    assert(drive::step_mode(Mode::Parking,true)==Mode::Slow);
+    auto mode=Mode::Fast;
+    for (auto expected:{Mode::Slow,Mode::Halt,Mode::Reverse,Mode::Reverse}) {
+        mode=drive::step_mode(mode,false); assert(mode==expected);
+    }
+    for (auto expected:{Mode::Halt,Mode::Slow,Mode::Fast,Mode::Fast}) {
+        mode=drive::step_mode(mode,true); assert(mode==expected);
+    }
+    assert(!journey.start(t+700s)); // cannot jump Fast -> Reverse via C
+    journey.stop(t+701s);assert(journey.mode()==Mode::Halt);
+    journey.stop(t+702s);assert(journey.mode()==Mode::Parking);
+    journey.stop(t+703s);assert(journey.mode()==Mode::Parking);
+    assert(std::string(drive::journey_label(journey,false))=="WAIT");
+    assert(journey.start(t+710s));assert(!journey.start(t+711s));
+    assert(std::string(drive::journey_label(journey,false))=="AUTO");
+    journey.stop(t+712s);journey.stop(t+713s);assert(journey.stopping());
+    assert(std::string(drive::journey_label(journey,false))=="STOP REQ");
+    assert(std::string(drive::journey_label(journey,true))=="DEMO");
+    journey.manual(Mode::Parking);assert(!journey.automatic()&&!journey.stopping());
+    drive::StopGesture gesture;
+    assert(!gesture.press(false,t));assert(!gesture.press(false,t+350ms));
+    assert(gesture.press(false,t+750ms));assert(!gesture.press(false,t+751ms));
+    assert(!gesture.press(false,t+1502ms));assert(!gesture.press(false,t+1600ms));
+    gesture.clear();assert(!gesture.press(false,t+1650ms));
+    assert(gesture.press(true,t+1651ms));assert(!gesture.press(false,t+1700ms));
 
     drive::Session session(0xffffffffu);
     drive::Command request;
     assert(!session.tick(t,true,request)); // opening a client sends no motion
     session.select(Mode::Reverse);assert(session.tick(t,true,request));
     assert(request.serial==1 && request.mode==Mode::Reverse && session.pending());
+    assert(session.changing() && session.awaiting_telemetry(Mode::Parking));
+    assert(!session.ack_late(t+499ms) && session.ack_late(t+500ms));
     auto reply=request;reply.serial++;reply.status=Status::Ok;
     assert(!session.observe(reply)); // stale reply
     reply=request;reply.mode=Mode::Slow;reply.status=Status::Ok;assert(!session.observe(reply));
     reply=request;reply.status=Status::Ok;
     assert(session.observe(reply)&&!session.pending());
+    assert(!session.changing() && session.awaiting_telemetry(Mode::Parking));
+    assert(!session.awaiting_telemetry(Mode::Reverse));
     assert(!session.tick(t+999ms,true,request));assert(session.tick(t+1s,true,request));
     assert(request.mode==Mode::Reverse&&request.serial==2);
+    assert(session.pending()&&!session.changing()&&!session.awaiting_telemetry(Mode::Reverse));
+    assert(!session.ack_late(t+1499ms)&&session.ack_late(t+1500ms));
     session.select(Mode::Fast); // do not overlap an outstanding request
+    assert(session.changing());
     assert(!session.tick(t+1100ms,true,request));
     reply=request;reply.status=Status::Ok;assert(session.observe(reply));
     assert(session.tick(t+1100ms,true,request)&&request.mode==Mode::Fast);
@@ -78,6 +113,20 @@ int main(int argc,char **argv) {
     session.select(Mode::Slow);assert(!session.tick(t+28s,false,request));
     assert(session.error()=="OFFLINE"&&!session.tick(t+29s,true,request));
 
+    // Emergency Park queues ahead of all later motion and survives failure
+    // of the current non-Park request without overlapping the relay slot.
+    drive::Session emergency_session(100);
+    emergency_session.select(Mode::Fast);
+    assert(emergency_session.tick(t,true,request));
+    emergency_session.select(Mode::Parking);
+    assert(!emergency_session.tick(t+10ms,true,decoded));
+    reply=request;reply.status=Status::Failed;
+    assert(emergency_session.observe(reply));
+    assert(emergency_session.tick(t+20ms,true,request)&&request.mode==Mode::Parking);
+    reply=request;reply.status=Status::Ok;assert(emergency_session.observe(reply));
+    assert(!emergency_session.active()&&emergency_session.awaiting_telemetry(Mode::Fast));
+    assert(!emergency_session.awaiting_telemetry(Mode::Parking));
+
     using namespace demo_runner;
     Ms time;
     assert(parse_time("0",time)&&time==0ms);assert(parse_time("1.23",time)&&time==1230ms);
@@ -90,19 +139,39 @@ int main(int argc,char **argv) {
     assert(parse(in1,false,plain,err)&&parse(in2,true,md,err));
     assert(plain.size()==md.size()&&!plain.empty());
     for (std::size_t i=0;i<plain.size();++i) assert(plain[i].at==md[i].at&&plain[i].key==md[i].key);
-    assert(plain.front().key=="0"&&plain.back().key=="0");
-    for (auto bad:{"at -1 0","at 1 SHELL","at 1 Q","at 1 F6","at 1 + xyz","at 3 1\nat 2 2","at 1.1234 3"}) {
-        std::istringstream in(bad);assert(!parse(in,false,parsed,err));
+    assert(plain.front().key=="s"&&plain.back().key=="s");
+    // Walk the bundled cues to verify the intended final mode and the two
+    // intermediate Halt crossings; no legacy direct numeric commands.
+    mode=Mode::Parking;unsigned reverses=0,fasts=0;
+    for (const auto &step:plain) {
+        const auto old=mode;
+        if(step.key=="LEFT"||step.key=="RIGHT") mode=drive::step_mode(mode,step.key=="RIGHT");
+        else if(step.key=="s") mode=mode==Mode::Halt?Mode::Parking:mode==Mode::Parking?Mode::Parking:Mode::Halt;
+        assert(!(old==Mode::Fast&&mode==Mode::Reverse));
+        assert(!(old==Mode::Reverse&&mode==Mode::Slow));
+        if(old!=mode&&mode==Mode::Reverse)++reverses;
+        if(old!=mode&&mode==Mode::Fast)++fasts;
     }
-    std::istringstream incomplete("```auto-apps-demo\nat 1 M\n");assert(!parse(incomplete,true,parsed,err));
-    std::istringstream doc("intro\n```sh\nat 0 Q\n```\n```auto-apps-demo\nat 1 SPACE\nat 1.5 ENTER # cue\n```\ntext\n```auto-apps-demo\nat 3 0\n```\n");
+    assert(mode==Mode::Parking&&reverses==3&&fasts==3);
+    assert(key_valid("LEFT")&&key_valid("RIGHT")&&key_valid("S")&&key_valid("C"));
+    for(auto reserved:{"A","a","D","d","Q","q","F6","F7"})assert(!key_valid(reserved));
+    std::istringstream legacy("at 0 0\nat 5 C\n");
+    assert(!parse(legacy,false,parsed,err)&&err.find("migrate")!=std::string::npos);
+    for (auto bad:{"at -1 0","at 1 SHELL","at 1 Q","at 1 F6","at 1 + xyz","at 3 1\nat 2 2","at 1.1234 3"}) {
+        std::istringstream in(std::string("# auto-apps-controls: 2\n")+bad);assert(!parse(in,false,parsed,err));
+    }
+    std::istringstream incomplete("```auto-apps-demo\n# auto-apps-controls: 2\nat 1 M\n");assert(!parse(incomplete,true,parsed,err));
+    std::istringstream doc("intro\n```sh\nat 0 Q\n```\n```auto-apps-demo\n# auto-apps-controls: 2\nat 1 SPACE\nat 1.5 ENTER # cue\n```\ntext\n```auto-apps-demo\nat 3 s\n```\n");
     assert(parse(doc,true,parsed,err)&&parsed.size()==3);
+    Runner unloaded({});assert(!unloaded.loaded()&&unloaded.status_label().empty());
+    unloaded.toggle(t);assert(!unloaded.active()&&unloaded.status_label().empty());
     Runner runner(parsed);assert(runner.state()==Runner::State::Ready&&!runner.due(t,key));
+    assert(runner.loaded()&&runner.status_label()=="DEMO:READY 0/3");
     runner.toggle(t);assert(!runner.due(t+999ms,key));assert(runner.due(t+1s,key)&&key=="SPACE");
-    runner.pause(t+1200ms);assert(!runner.due(t+99s,key));
+    runner.pause(t+1200ms);assert(!runner.due(t+99s,key));assert(runner.status_label()=="DEMO:PAUSE 1/3");
     runner.toggle(t+10s);assert(!runner.due(t+10299ms,key));assert(runner.due(t+10300ms,key)&&key=="ENTER");
-    assert(!runner.due(t+11799ms,key));assert(runner.due(t+11800ms,key)&&key=="0");
-    assert(runner.finish()&&runner.state()==Runner::State::Done);
+    assert(!runner.due(t+11799ms,key));assert(runner.due(t+11800ms,key)&&key=="s");
+    assert(runner.finish()&&runner.state()==Runner::State::Done);assert(runner.status_label()=="DEMO:DONE 3/3");
     runner.toggle(t+20s);assert(!runner.due(t+24s,key)&&runner.state()==Runner::State::Paused);
     runner.toggle(t+30s);assert(runner.due(t+30s,key)&&key=="SPACE");
     runner.abort();assert(!runner.due(t+31s,key));

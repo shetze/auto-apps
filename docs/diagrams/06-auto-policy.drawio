@@ -50,7 +50,7 @@
             <mxPoint x="490" y="243" as="targetPoint" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="13" value="A / ON" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+        <mxCell id="13" value="U / ON" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
           <mxGeometry x="401.94" y="217.07" width="56.120000000000005" height="19.86" as="geometry" />
         </mxCell>
         <mxCell id="14" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.7666666666666667;exitPerimeter=0;entryX=1.0;entryY=0.7666666666666667;entryPerimeter=0;" edge="1" parent="1" source="6" target="5">
@@ -59,7 +59,7 @@
             <mxPoint x="375" y="307" as="targetPoint" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="15" value="A / OFF" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+        <mxCell id="15" value="U / OFF" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
           <mxGeometry x="398.43" y="281.07" width="63.14" height="19.86" as="geometry" />
         </mxCell>
         <mxCell id="16" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.775;exitPerimeter=0;entryX=1.0;entryY=0.775;entryPerimeter=0;" edge="1" parent="1" source="7" target="6">

@@ -37,14 +37,14 @@ contention profile. Choose CPU masks supported by the target before boot.
 
 ## Interactive profiles
 
-Run `radio` on Root. Open the hidden Controller shortcut `C`, authenticate
+Run `radio` on Root. Open the hidden Controller shortcut `O`, authenticate
 with the local demo PIN, then press `T` and confirm the same PIN to unlock
-tuning. Both grants last for the client process. The `C` status indicator is
+tuning. Both grants last for the client process. The `O` status indicator is
 green after view authentication, yellow after tuning authentication, and red
-(`C*`) for confirmed unsaved client changes. A successful save or complete
+(`O*`) for confirmed unsaved client changes. A successful save or complete
 load clears the unsaved indicator; failed or incomplete operations do not.
 
-- `A`: toggle automatic Multimedia CPU adjustment ON/OFF. This is a live
+- `U`: toggle automatic Multimedia CPU adjustment ON/OFF. This is a live
   parameter, not the server-wide tuning permission. It requires the authenticated
   tuning session, fresh status and no pending CPU SET. OFF stops new automatic
   actions without restoring the last budget; save the chosen setting with `W`.

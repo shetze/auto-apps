@@ -80,8 +80,8 @@ periodic function without making control/tuning depend on the lock being free.
 
 ## Operator procedure
 
-Start `radio`; use `C` and authenticate, then `T` and authenticate again.
-Keep automatic load adjustment OFF (`A` switches it if required), so the
+Start `radio`; use `O` and authenticate, then `T` and authenticate again.
+Keep automatic load adjustment OFF (`U` switches it if required), so the
 Multimedia budget does not change during the comparison. Make sure both
 shared-mutex settings are OFF, both local mutexes FREE, and Engine RT
 priority is 0. Start radio playback (or an allowed moving-video view) so the
@@ -99,9 +99,9 @@ that CPUs 0 and 1 are available in the respective parent cpusets.
 | Local mutex | FREE | FREE | — |
 | Shared mutex, baseline | OFF | OFF | — |
 
-Keep the vehicle mode and playback unchanged across measurements. Press `D`
+Keep the vehicle mode and playback unchanged across measurements. Press `I`
 for CPU diagnostics and again for shared-mutex diagnostics. Record the
-baseline for several health windows. Then return to the resource view (`D`)
+baseline for several health windows. Then return to the resource view (`I`)
 and set both shared-mutex modes to BLOCKING. Observe the shared-mutex wait,
 contention and cycle diagnostics. With radio-only playback in Parking,
 nominal requested lock-held work is 40 ms + 50 ms per common 100 ms period;
