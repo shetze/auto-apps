@@ -498,23 +498,6 @@ struct ClientState {
             ++generation;
     }
 
-    std::string parking_label(bool pending, bool compact=false) const {
-        if (pending) return "S:WAIT";
-        if (engine.availability!=Availability::Available || !parking_hold_seen) return "S:--";
-        if (direction==Direction::Parking) return "S:DEPART";
-        if (parking_hold_enabled) return "S:STOP REQ";
-        return compact?"S:---":"S:CONTINUE";
-    }
-
-    // The basic radio and expanded monitor share the same parking control.
-    // Playback and camera share this shortcut. The caller handles modal
-    // password/controller input before dispatching ordinary shortcuts.
-    bool can_toggle_parking(bool monitor_visible, bool video_visible, bool pending) const {
-        (void)monitor_visible; (void)video_visible;
-        return !pending && !mode_stale &&
-               engine.availability == Availability::Available && parking_hold_seen;
-    }
-
     void refresh_engine_mode(std::chrono::steady_clock::time_point now) {
         if (mode_field_seen && !mode_stale &&
             now - mode_received_at > std::chrono::seconds(4)) {

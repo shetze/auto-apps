@@ -55,10 +55,11 @@ are `0x1002`, `0x1004` and `0x1005`, respectively (see `services.hpp` and
 | | `0x0006` | Set actual rear-camera presentation | scalar request (0/1), echoed; camera presentation lease |
 | | `0x0007` | Video catalog / playback control | VCT1 request; VLS1 or VST1 reply |
 | `0x1001` Engine | `0x0001` | Get reverse state | scalar reply (0/1) |
-| | `0x0002` | Set parking hold | scalar request (0/1), reply actual hold request (0/1) |
+| | `0x0003` | Set/renew applied mode | ATD1; only Controller sender; legacy direct `0x0002` retired |
 | `0x1000`, `0x1001`, `0x1003` | `0x0008` | Workload GET/SET | ATC1; Controller is the permitted sender |
 | `0x1004` Controller | `0x0001` | Tuning SET | ATC1; multimedia-client request and reply |
 | | `0x0002` | Profile List/Load/Save | ATP1; multimedia-client request and reply |
+| | `0x0003` | Drive mode relay | ATD1; multimedia-client request, correlated Engine reply |
 | `0x1005` QM agent | `0x0001` | QM resource GET/SET or batched read | ATC1 or ATR1; Controller to QM proxy |
 
 Scalar values use a four-byte network-order argument (`payload_with_arg` /
@@ -67,6 +68,31 @@ as a 32-bit two's-complement value. GET and station-switch handlers do not
 need a request argument; the UI's generic request helper sends a scalar.
 The older scalar helpers read the first four bytes and return zero for a
 short payload; they are not the strict structured decoders described below.
+
+#### ATD1 drive command (16 bytes)
+
+All four words are unsigned 32-bit network order. The same payload is used
+on the client→Controller and Controller→Engine method `0x0003` of their
+respective service IDs. Serial zero, unknown mode/status, wrong magic and
+incorrect lengths are rejected. Only `Pending` is valid for a request.
+
+| Offset | Field | Value |
+| ---: | --- | --- |
+| 0 | magic | `0x41544431` (ATD1) |
+| 4 | serial | nonzero request correlation ID |
+| 8 | mode | 0 Slow, 1 Reverse, 2 Fast, 3 Parking, 4 Halt |
+| 12 | status | 5 Pending; 0 Ok, 1 Invalid, 2 Unavailable, 3 Denied, 4 Failed, 8 Timeout; other shared status values reserved |
+
+Controller permits the configured multimedia client ID `0x1002`, Engine
+permits Controller ID `0x1004`. These are demo consistency checks, not
+cryptographic authentication. Controller keeps at most one outstanding drive
+request and forwards the matching Engine reply with the original SOME/IP
+request context. The relay times out after about two to three seconds;
+the client has a four-second command deadline. Engine renews a five-second
+non-Parking lease on each valid mode command; Parking clears it. Applied mode
+and Parking FIELD events are authoritative for display. Driving is independent
+of the PIN-gated resource tuning, not a mechanism to bypass tuning privileges.
+Mixed-version clients/servers are unsupported; rebuild all peers together.
 
 ### 2.2 Fields and events (publish/subscribe)
 
@@ -81,7 +107,7 @@ short payload; they are not the strict structured decoders described below.
 | `0x1001` Engine | `0x8001` | `0x4002` | Scalar reverse state (0/1), used by Sensors |
 | | `0x8002` | `0x4003` | ATH1 health |
 | | `0x8003` | `0x4008` | Scalar engine mode (authoritative) |
-| | `0x8004` | `0x4008` | Scalar parking hold request (0/1) |
+| | `0x8004` | `0x4008` | Scalar actual Parking state (0/1) |
 | `0x1003` Sensors | `0x8001` | `0x4005` | CAM1 camera frame |
 | | `0x8002` | `0x4006` | ULT1 ultrasonic distances |
 | | `0x8003` | `0x4007` | CST1 camera state |

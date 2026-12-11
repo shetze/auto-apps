@@ -126,10 +126,10 @@ separate physical connections.
 | Service / client | Service or client ID | Methods / events relevant to the demo |
 | --- | --- | --- |
 | Multimedia (Radio) | `0x1000` | Radio play, volume and station methods `0x0001`–`0x0005`; camera-active lease `0x0006`; video catalog/control `0x0007`, frames `0x8006` / `0x400a`; metadata group `0x4001`; health `0x8005` / `0x4004` |
-| Engine | `0x1001` | Reverse GET `0x0001`; parking-hold SET `0x0002`; reverse `0x8001` / `0x4002`; mode `0x8003` and hold `0x8004` / `0x4008`; health `0x8002` / `0x4003` |
-| Multimedia client | client `0x1002` | Radio and parking requests; mode, metadata, health, video, camera and Controller subscriptions |
+| Engine | `0x1001` | Reverse GET `0x0001`; mode SET `0x0003` (Controller only); reverse `0x8001` / `0x4002`; mode `0x8003` and hold `0x8004` / `0x4008`; health `0x8002` / `0x4003` |
+| Multimedia client | client `0x1002` | Radio requests, drive requests via Controller; mode, metadata, health, video, camera and Controller subscriptions |
 | Sensors | `0x1003` | Camera `0x8001` / `0x4005`; ultrasonic `0x8002` / `0x4006`; camera status `0x8003` / `0x4007`; health `0x8004` / `0x4009` |
-| Controller | `0x1004` | SET `0x0001`; profile `0x0002`; status FIELD `0x8010` / `0x4010` |
+| Controller | `0x1004` | SET `0x0001`; profile `0x0002`; drive `0x0003`; status FIELD `0x8010` / `0x4010` |
 | QM resource proxy | `0x1005` | Apply / resource query `0x0001` |
 
 Engine, Multimedia and Sensors also implement `DEMO_TUNE_METHOD_ID=0x0008`
@@ -140,15 +140,16 @@ protocol; in this deployment middleware uses its local IPC configuration.
 
 ### 3.1 Functional data paths
 
-Engine is authoritative for the vehicle mode and parking hold. Multimedia
+Engine is authoritative for the applied vehicle mode and actual Parking state. Multimedia
 subscribes to mode, temporarily reducing the radio volume to 30% in Reverse
 and raising normal volume by 10 percentage points in Fast (capped at 100%).
 Sensors subscribes to reverse state and enables the simulated camera only in
 Reverse. The client subscribes to the mode and decides whether to render
 radio, video, camera, monitor or Controller overlays; it does not invent an
-Engine state when telemetry is stale. Pressing `S` requests the Engine hold
-transition; the UI waits for the authoritative state rather than changing it
-optimistically.
+Engine state when telemetry is stale. The multimedia client owns the journey state machine and Demo Runner. Both
+manual and timed drive commands use the Controller relay; the UI waits for
+the authoritative Engine field rather than changing the displayed mode
+optimistically. Radio/video controls keep their existing direct service paths.
 
 The terminal client uses ncursesw for rendering. The Multimedia service owns
 the installed ASCII/ANSI library, libcaca decoding and the playback clock
@@ -190,21 +191,23 @@ of bounded transport latency or a qualified media safety interlock. See
 [ANIMATIONS.md](ANIMATIONS.md) for limits and [PROTOCOLS.md](PROTOCOLS.md)
 for the exact message layouts.
 
-## 4. Engine state machine and workload model
+## 4. Client journey state machine and Engine workload model
 
-![UML state machine for the Engine](diagrams/05-engine-state.svg)
+![UML state machine for the automatic client journey](diagrams/05-engine-state.svg)
 
-[Editable draw.io Engine state machine](diagrams/05-engine-state.drawio)
+[Editable draw.io client journey state machine](diagrams/05-engine-state.drawio)
 
-The Engine starts in Parking (`hold_requested=true`, held), not in motion.
-The first departure passes Reverse 10 s, Slow 15 s, Fast 15 s, Slow 15 s and
-Halt 5 s. Without a stop request, subsequent 60-second cycles use Slow 10 s,
-Fast 35 s, Slow 10 s and Halt 5 s. During travel a stop request is latched;
-arrival at Halt parks immediately, as does a hold request received in Halt.
-A departure from Parking restarts the departure cycle. Timing uses monotonic
-anchored deadlines; the pure transition logic is in `demo-modes.hpp` and
-is independently testable. `engine-service.cpp` publishes the mode and hold
-fields on transition and as 1 Hz heartbeats.
+The Engine starts in Parking and only applies validated mode commands from
+Controller. The multimedia client uses the existing 60-second departure and
+traffic-light cycles (`demo-modes.hpp`, `drive::Journey`), or selects a mode
+manually. Commands are relayed through Controller and acknowledged by Engine
+using ATD1. See [Driving and Demo Runner](DEMO-RUNNER.md) for precise timings.
+The UI uses monotonic anchored deadlines; a missed client cycle is not replayed
+as multiple motor commands. Engine publishes actual mode and Parking fields
+on transitions and as 1 Hz heartbeats. A non-Parking mode has a renewable
+five-second lease. Engine has no autonomous drive sequencer and no dependency
+on a client for its periodic CPU/RAM workload. The lease is best effort under
+interference, not a certified stop or real vehicle safety mechanism.
 
 ### 4.1 CPU, RAM and mutex interference
 

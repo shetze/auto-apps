@@ -41,6 +41,7 @@ target_link_libraries(multimedia-service  vsomeip3 ${Boost_LIBRARIES} ${LIBCACA_
 
 add_executable(multimedia-client mm-client.cpp controller-auth.cpp controller-auth.hpp mm-video-client.hpp mm-video-protocol.hpp vsomeip-identity.hpp
                mm-client-state.hpp controller-dirty-state.hpp demo-health.hpp demo-modes.hpp services.hpp
+               drive-protocol.hpp demo-runner.hpp
                sensors-protocol.hpp sensors-client-state.hpp)
 target_include_directories(multimedia-client PRIVATE ${CURSES_INCLUDE_DIRS})
 target_link_libraries(multimedia-client  vsomeip3 ${Boost_LIBRARIES} ${CURSES_LIBRARIES} OpenSSL::Crypto)
@@ -48,11 +49,11 @@ target_link_libraries(multimedia-client  vsomeip3 ${Boost_LIBRARIES} ${CURSES_LI
 add_executable(auto-apps-profile-config auto-apps-profile-config.cpp demo-profiles.hpp demo-profile-store.hpp demo-shared-mutex.hpp)
 target_link_libraries(auto-apps-profile-config pthread)
 
-add_executable(engine-service engine-service.cpp vsomeip-identity.hpp services.hpp demo-health.hpp engine-memory.hpp demo-modes.hpp)
+add_executable(engine-service engine-service.cpp vsomeip-identity.hpp services.hpp demo-health.hpp engine-memory.hpp demo-modes.hpp drive-protocol.hpp)
 target_link_libraries(engine-service  vsomeip3 ${Boost_LIBRARIES} pthread)
 
 add_executable(controller-service controller-service.cpp controller-auto-policy.hpp vsomeip-identity.hpp controller-systemd.hpp
-               controller-protocol.hpp demo-tuning.hpp services.hpp demo-health.hpp)
+               controller-protocol.hpp demo-tuning.hpp services.hpp demo-health.hpp drive-protocol.hpp)
 target_link_libraries(controller-service vsomeip3 ${Boost_LIBRARIES})
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SYSTEMD REQUIRED IMPORTED_TARGET libsystemd)
@@ -98,6 +99,11 @@ install(DIRECTORY animations/
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(drive-runner-test tests/drive-runner-test.cpp drive-protocol.hpp demo-runner.hpp)
+    target_include_directories(drive-runner-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME drive-runner-test COMMAND drive-runner-test
+             "${CMAKE_CURRENT_SOURCE_DIR}/config/presentation.demo"
+             "${CMAKE_CURRENT_SOURCE_DIR}/config/presentation.md")
     add_executable(demo-shared-mutex-test tests/demo-shared-mutex-test.cpp demo-shared-mutex.hpp demo-mutex-metrics.hpp)
     target_include_directories(demo-shared-mutex-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(demo-shared-mutex-test pthread)

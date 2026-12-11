@@ -1,0 +1,32 @@
+# Auto Apps: When the radio gets in the way of the engine.
+# Identical timeline to presentation.md. Start from PARK, plain radio view.
+# Start with F6. PIN challenges pause; authenticate and resume with F6.
+at 0 0
+at 5 SPACE
+at 9 +
+at 18 1
+at 30 2
+at 44 3
+at 63 2
+at 75 4
+at 81 0
+at 91 M
+at 100 1
+at 112 2
+at 124 3
+at 141 2
+at 151 0
+at 159 M
+at 165 V
+at 169 ENTER
+at 182 1
+at 194 2
+at 206 3
+at 219 2
+at 229 0
+at 235 V
+at 243 C
+at 258 D
+at 273 D
+at 288 C
+at 295 0

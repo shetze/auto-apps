@@ -9,6 +9,7 @@
 #define CONTROLLER_INSTANCE_ID 1
 #define CONTROLLER_SET_METHOD_ID 0x0001
 #define CONTROLLER_PROFILE_METHOD_ID 0x0002
+#define CONTROLLER_DRIVE_METHOD_ID 0x0003
 #define CONTROLLER_EVENTGROUP_ID 0x4010
 #define CONTROLLER_STATUS_EVENT_ID 0x8010
 // QM-local systemd agent, never allowed to modify host/root units.
@@ -49,8 +50,8 @@
 #define ENGINE_INSTANCE_ID 1
 
 #define ENGINE_GET_REVERSE_METHOD_ID 1
-// Idempotent set: payload 0=OFF, 1=ON, reply echoes actual state.
-#define ENGINE_SET_PARKING_HOLD_METHOD_ID 2
+// 0x0002 is retired (legacy direct parking control).
+#define ENGINE_SET_MODE_METHOD_ID 3
 
 #define ENGINE_EVENTGROUP_ID 0x4002
 #define ENGINE_REVERSE_EVENT_ID 0x8000 + 1
@@ -62,7 +63,7 @@
 // The legacy reverse boolean above stays available to sensors-service.
 #define ENGINE_MODE_EVENTGROUP_ID 0x4008
 #define ENGINE_MODE_EVENT_ID 0x8000 + 3
-// Current Parking hold setting (FIELD, same eventgroup as Engine mode).
+// Actual Parking state (FIELD, same eventgroup as Engine mode).
 #define ENGINE_PARKING_HOLD_EVENT_ID 0x8000 + 4
 
 // Simulated rear camera and ultrasonic sensor service. Camera frames are sent

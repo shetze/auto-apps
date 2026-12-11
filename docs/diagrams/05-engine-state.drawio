@@ -1,14 +1,14 @@
 <?xml version='1.0' encoding='utf-8'?>
 <mxfile host="app.diagrams.net" type="device" version="24.7.17">
-  <diagram id="05-engine-state" name="UML state machine | Engine vehicle cycle">
+  <diagram id="05-engine-state" name="UML state machine | Multimedia-client automatic journey">
     <mxGraphModel dx="0" dy="0" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1430" pageHeight="720" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
-        <mxCell id="2" value="UML state machine | Engine vehicle cycle" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=23;fontColor=#173D5D;fontStyle=1;" vertex="1" parent="1">
+        <mxCell id="2" value="UML state machine | Multimedia-client automatic journey" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=23;fontColor=#173D5D;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="28" y="15" width="1374" height="35" as="geometry" />
         </mxCell>
-        <mxCell id="3" value="Monotonic phase deadlines; hold request is latched during travel and consumed at Halt." style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;fontStyle=0;" vertex="1" parent="1">
+        <mxCell id="3" value="Client monotonic deadlines; mode requests go via Controller to Engine." style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;fontStyle=0;" vertex="1" parent="1">
           <mxGeometry x="28" y="52" width="1374" height="22" as="geometry" />
         </mxCell>
         <mxCell id="4" value="Parking&lt;br&gt;held = true&lt;br&gt;40 ms / 100 ms" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#DDF1EC;strokeColor=#21665A;fontSize=16;fontColor=#263746;fontStyle=1;" vertex="1" parent="1">
@@ -75,7 +75,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="18" value="S / release hold" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=12;fontColor=#567080;" vertex="1" parent="1">
+        <mxCell id="18" value="S / start journey" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=12;fontColor=#567080;" vertex="1" parent="1">
           <mxGeometry x="181.16" y="278.68" width="117.68" height="18.64" as="geometry" />
         </mxCell>
         <mxCell id="19" value="«composite state» Traffic-light cycle (60 seconds; no reversing)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#F0F3F6;strokeColor=#567080;verticalAlign=top;align=left;spacingTop=9;spacingLeft=10;fontSize=17;fontStyle=1;fontColor=#567080;" vertex="1" parent="1">
@@ -157,7 +157,7 @@
             <mxPoint x="1385" y="492" as="targetPoint" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="34" value="During travel S sets hold_requested=true (does not skip phases). All modes except Fast use half peak; Fast uses 80 ms / 100 ms by default." style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=14;fontColor=#567080;fontStyle=0;" vertex="1" parent="1">
+        <mxCell id="34" value="S requests next Halt-to-Park; keys 0–4 cancel the cycle and select a manual mode. Engine lease expires without renewal." style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=14;fontColor=#567080;fontStyle=0;" vertex="1" parent="1">
           <mxGeometry x="32" y="674" width="1360" height="25" as="geometry" />
         </mxCell>
       </root>

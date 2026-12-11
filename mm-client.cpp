@@ -11,6 +11,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <vector>
+#include <dirent.h>
+#include <sys/stat.h>
 #include <iomanip>
 #include <climits>
 #include <map>
@@ -37,6 +40,8 @@
 #include "controller-profile-ui.hpp"
 #include "controller-dirty-state.hpp"
 #include "controller-auth.hpp"
+#include "drive-protocol.hpp"
+#include "demo-runner.hpp"
 #include "fast-warning.hpp"
 
 namespace {
@@ -68,6 +73,8 @@ controller_ui::DirtyState controller_changes;
 demo_profiles::Packet controller_profile_reply;
 bool controller_profile_seen = false;
 bool controller_online = false;
+std::vector<drive::Command> drive_replies;
+bool drive_link_lost=false;
 bool controller_seen = false;
 std::chrono::steady_clock::time_point controller_received_at{};
 std::atomic<bool> running{true};
@@ -107,6 +114,7 @@ void on_radio_availability(vsomeip::service_t, vsomeip::instance_t, bool availab
 
 void on_engine_availability(vsomeip::service_t, vsomeip::instance_t, bool available) {
     update_state([&](ClientState &s) { s.engine_availability(available); });
+    if (!available) {std::lock_guard<std::mutex> lock(controller_mutex);drive_link_lost=true;}
 }
 
 void on_engine_reverse_event(const std::shared_ptr<vsomeip::message> &event) {
@@ -203,7 +211,7 @@ void on_engine_health_event(const std::shared_ptr<vsomeip::message> &event) {
 void on_controller_availability(vsomeip::service_t, vsomeip::instance_t, bool online) {
     std::lock_guard<std::mutex> lock(controller_mutex);
     controller_online = online;
-    if (!online) { controller_seen = false; controller_profile_seen=false; }
+    if (!online) { controller_seen = false; controller_profile_seen=false; drive_link_lost=true; drive_replies.clear(); }
 }
 void on_controller_status(const std::shared_ptr<vsomeip::message> &msg) {
     auto payload = msg->get_payload();
@@ -263,11 +271,26 @@ void send_controller_profile(const demo_profiles::Packet &packet) {
     auto payload=vsomeip::runtime::get()->create_payload();
     payload->set_data(demo_profiles::encode(packet));request->set_payload(payload);app->send(request);
 }
+void on_drive_response(const std::shared_ptr<vsomeip::message> &msg) {
+    const auto payload=msg->get_payload(); drive::Command answer;
+    if (!payload || !drive::decode(payload->get_data(),payload->get_length(),answer)) return;
+    std::lock_guard<std::mutex> lock(controller_mutex);
+    if (drive_replies.size()<32) drive_replies.push_back(answer);
+}
+void send_drive(const drive::Command &cmd) {
+    auto req=vsomeip::runtime::get()->create_request();
+    req->set_service(CONTROLLER_SERVICE_ID); req->set_instance(CONTROLLER_INSTANCE_ID);
+    req->set_method(CONTROLLER_DRIVE_METHOD_ID);
+    auto payload=vsomeip::runtime::get()->create_payload();
+    payload->set_data(drive::encode(cmd)); req->set_payload(payload); app->send(req);
+}
 void request_controller_events() {
     app->register_availability_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
                                        on_controller_availability);
     app->register_message_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
             CONTROLLER_STATUS_EVENT_ID, on_controller_status);
+    app->register_message_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
+            CONTROLLER_DRIVE_METHOD_ID, on_drive_response);
     app->register_message_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
             CONTROLLER_SET_METHOD_ID, on_controller_response);
     app->register_message_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
@@ -515,6 +538,10 @@ public:
         controller_indicator_=indicator; return changed;
     }
 
+    bool set_demo_status(const std::string &drive_label,const std::string &runner_label) {
+        const bool changed=drive_label_!=drive_label||runner_label_!=runner_label;
+        drive_label_=drive_label;runner_label_=runner_label;return changed;
+    }
     void set_input_timeout(int milliseconds) const {
         wtimeout(stdscr, milliseconds);
     }
@@ -552,7 +579,8 @@ public:
         draw_volume(3, cols, s);
         draw_status(4, cols, s, parking_pending);
         draw_text(5, 1, content_width,
-                  "S Stop/Depart  +/- Vol SPC Station ESC Power M Mon V Video Q Quit", PairMuted);
+                  "S Auto/Stop 0 Park 1 Rev 2 Slow 3 Fast 4 Halt | +/- Vol SPC Station M Mon V Video Q Quit", PairMuted);
+        if (!monitor && rows>6) draw_text(6,1,content_width,"ESC Power | F6 Demo start/pause | F7 Abort/Park",PairMuted);
         if (monitor)
             draw_monitor(s, sensor_view, parking_pending, rows, cols);
         refresh();
@@ -919,7 +947,8 @@ private:
                   s.direction == Direction::Halt ? PairWarning : PairGood, true);
         }
         sep();
-        token(s.parking_label(pending,narrow), pending || s.parking_hold_enabled ? PairWarning : PairMuted, true);
+        token(pending ? "DRIVE:WAIT" : drive_label_, pending ? PairWarning : PairMuted, true);
+
         using Indicator=controller_auth::Indicator;
         if (controller_indicator_ != Indicator::Hidden) {
             sep(); token(controller_indicator_ == Indicator::Unsaved ? "C*" : "C",
@@ -940,6 +969,7 @@ private:
             token(ram_label, PairError, true);
         sep();
         draw_service_status(token, "SNS", s.sensors);
+        if (!runner_label_.empty()) { sep(); token(runner_label_,PairWarning,true); }
     }
 
     template <typename Add>
@@ -1059,7 +1089,7 @@ private:
             return;
         }
         draw_text(7, 1, cols - 2,
-                  "INTERFERENCE MONITOR (M close)  " + s.parking_label(pending),
+                  "INTERFERENCE MONITOR (M close)  " + (pending?"DRIVE:WAIT":drive_label_),
                   PairHeading, true);
         // Fixed columns keep the table readable even on a 200-column terminal.
         // 70 columns is sufficient: label + 3 x 16-character value columns.
@@ -1150,6 +1180,7 @@ public:
         if (accepting)
             draw_text(3, 2, width - 4, std::string(input.size(), '*'));
         draw_text(4, 2, width - 4, message, PairWarning);
+        if (height>8 && runner_label_.find("DEMO:PAUSE")==0) draw_text(7,2,width-4,runner_label_+" | Authenticate manually, F6 resume",PairMuted);
         draw_text(6, 2, width - 4, accepting ?
                   "Enter Confirm  Backspace Delete  Ctrl+U Clear  Esc Cancel" :
                   "Esc Cancel", PairMuted);
@@ -1160,7 +1191,7 @@ public:
         erase(); int rows,cols; getmaxyx(stdscr,rows,cols);
         if(rows<7||cols<32){draw_text(0,0,cols-1,"Resize terminal (min 32x7)",PairWarning);refresh();return;}
         using Mode=controller_ui::Profiles::Mode;
-        draw_text(0,2,cols-4,"TUNING PROFILES /etc/auto-apps",PairHeading,true);
+        draw_text(0,2,cols-4,"TUNING PROFILES /etc/auto-apps | "+runner_label_,PairHeading,true);
         draw_text(2,2,cols-4,p.message(),PairMuted);
         if(p.mode()==Mode::Name){
             draw_text(3,2,cols-4,"Name: "+p.name()+"_",PairNormal,true);
@@ -1191,7 +1222,7 @@ public:
                       "Controller requires a terminal of at least 80x24", PairWarning);
             refresh(); return;
         }
-        draw_text(0, 2, width - 4, "SYSTEM CONTROLLER / AUTOSD 10", PairHeading, true);
+        draw_text(0, 2, width - 4, "SYSTEM CONTROLLER / AUTOSD 10  |  "+runner_label_, PairHeading, true);
         draw_text(1, 2, width - 4,
                   std::string(online && fresh ? "CONNECTED" : "UNAVAILABLE / STALE") +
                   "  |  QM RESOURCE GUARD  |  " +
@@ -1369,6 +1400,7 @@ private:
     int video_cols_ = 0;
     int next_video_pair_ = PairVideoFirst;
     std::map<std::pair<int, int>, short> video_pairs_;
+    std::string drive_label_="S:DEPART", runner_label_;
     bool default_colors_ = false;
     SCREEN *screen_ = nullptr;
     FILE *screen_output_ = nullptr;
@@ -1377,13 +1409,40 @@ private:
     bool colors_ = false;
 };
 
-void set_parking_hold(bool requested) {
-    auto request = vsomeip::runtime::get()->create_request();
-    request->set_service(ENGINE_SERVICE_ID);
-    request->set_instance(ENGINE_INSTANCE_ID);
-    request->set_method(ENGINE_SET_PARKING_HOLD_METHOD_ID);
-    request->set_payload(payload_with_arg(requested ? 1u : 0u));
-    app->send(request);
+// Script commands are translated into precisely the same ncurses key events
+// as physical input. The password prompt never receives scripted keys.
+int demo_key(const std::string &name,wint_t &key) {
+    if (name.size()==1) {key=static_cast<unsigned char>(name[0]);return OK;}
+    if (name=="SPACE") {key=L' ';return OK;}
+    if (name=="ENTER") {key=L'\n';return OK;}
+    if (name=="ESC") {key=27;return OK;}
+    if (name=="UP") key=KEY_UP;
+    else if (name=="DOWN") key=KEY_DOWN;
+    else if (name=="PAGEUP") key=KEY_PPAGE;
+    else if (name=="PAGEDOWN") key=KEY_NPAGE;
+    else if (name=="BACKSPACE") key=KEY_BACKSPACE;
+    else return ERR;
+    return KEY_CODE_YES;
+}
+constexpr const char *kDemoDirectory="/etc/auto-apps/";
+bool load_demo(const std::string &name,std::vector<demo_runner::Step> &steps,std::string &error) {
+    if (!demo_runner::valid_name(name)) {error="Expected a .demo or .md filename, not a path";return false;}
+    const auto path=std::string(kDemoDirectory)+name;
+    const int fd=open(path.c_str(),O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
+    struct stat st{};
+    if (fd<0||fstat(fd,&st)!=0||!S_ISREG(st.st_mode)||st.st_size>1024*1024) {
+        if (fd>=0) close(fd);
+        error="Missing or invalid demo file: "+path;return false;
+    }
+    std::string contents; char buffer[4096]; ssize_t n;
+    while ((n=read(fd,buffer,sizeof(buffer)))>0) {
+        contents.append(buffer,static_cast<std::size_t>(n));
+        if (contents.size()>1024*1024) {close(fd);error="Demo file too large";return false;}
+    }
+    close(fd);
+    if (n<0) {error="Cannot read "+path;return false;}
+    std::istringstream in(contents);
+    return demo_runner::parse(in,name.substr(name.size()-3)==".md",steps,error);
 }
 
 void handle_key(wint_t key, bool &monitor_visible, bool &off_requested) {
@@ -1493,10 +1552,28 @@ bool controller_tuning_available() {
 int main(int argc, char **argv) {
     if (argc == 2 && std::strcmp(argv[1], "--set-controller-password") == 0)
         return configure_controller_password();
-    if (argc != 1) {
-        std::cerr << "Usage: multimedia-client [--set-controller-password]\n";
+    if (argc==2 && std::strcmp(argv[1],"--list-demos")==0) {
+        auto dir=opendir(kDemoDirectory);
+        if (!dir) {std::cerr<<"Cannot open "<<kDemoDirectory<<'\n';return EXIT_FAILURE;}
+        std::vector<std::string> names;
+        while (auto entry=readdir(dir)) if (demo_runner::valid_name(entry->d_name)) names.push_back(entry->d_name);
+        closedir(dir); std::sort(names.begin(),names.end());
+        for (const auto &name:names) std::cout<<name<<'\n';
+        return EXIT_SUCCESS;
+    }
+    std::string demo_name="presentation.md";
+    bool check_only=false;
+    if (argc==3 && (std::strcmp(argv[1],"--demo")==0||std::strcmp(argv[1],"--check-demo")==0)) {
+        demo_name=argv[2];check_only=std::strcmp(argv[1],"--check-demo")==0;
+    } else if (argc!=1) {
+        std::cerr<<"Usage: multimedia-client [--set-controller-password | --list-demos | --demo FILE | --check-demo FILE]\n";
         return EXIT_FAILURE;
     }
+    std::vector<demo_runner::Step> demo_steps; std::string demo_error;
+    const bool demo_loaded=load_demo(demo_name,demo_steps,demo_error);
+    if (!demo_loaded && argc!=1) {std::cerr<<demo_error<<'\n';return EXIT_FAILURE;}
+    if (check_only) {std::cout<<demo_name<<": "<<demo_steps.size()<<" commands OK\n";return EXIT_SUCCESS;}
+    demo_runner::Runner runner(std::move(demo_steps));
     if (!setup_vsomeip()) {
         std::cerr << "Couldn't initialize the multimedia client\n";
         return EXIT_FAILURE;
@@ -1528,8 +1605,8 @@ int main(int argc, char **argv) {
         std::string tuning_message;
         std::uint32_t controller_rendered_sequence = 0;
         bool parking_pending = false;
-        bool parking_target = false;
-        auto parking_request_at = std::chrono::steady_clock::time_point{};
+        drive::Journey journey;
+        drive::Session drive_session(controller_serial ^ 0x80000000u);
         bool video_visible = false;
         bool overlay_was_visible = false;
         bool last_media_active = false;
@@ -1547,13 +1624,27 @@ int main(int argc, char **argv) {
                 before_input = state;
             }
             const auto input_now = std::chrono::steady_clock::now();
-            if (parking_pending &&
-                ((before_input.parking_hold_seen &&
-                  before_input.parking_hold_enabled == parking_target) ||
-                 input_now - parking_request_at > std::chrono::seconds(3))) {
-                parking_pending = false;
-                redraw = true;
+            bool drive_online, link_lost;
+            std::vector<drive::Command> replies;
+            {
+                std::lock_guard<std::mutex> lock(controller_mutex);
+                drive_online=controller_online;
+                link_lost=drive_link_lost;drive_link_lost=false;replies.swap(drive_replies);
             }
+            const bool drive_ready=drive_online&&before_input.engine.availability==Availability::Available&&
+                before_input.mode_field_seen&&!before_input.mode_stale;
+            if (link_lost&&drive_session.active()) drive_session.fail("OFFLINE");
+            if (drive_session.expired(input_now)) drive_session.fail("TIMEOUT");
+            if ((!drive_ready||link_lost) && (runner.active()||runner.state()==demo_runner::Runner::State::Paused)) runner.abort();
+            for (const auto &reply:replies) redraw|=drive_session.observe(reply);
+            if (drive_session.active()&&journey.advance(input_now)) drive_session.select(journey.mode());
+            drive::Command outgoing;
+            if (drive_session.tick(input_now,drive_ready,outgoing)) send_drive(outgoing);
+            if (!drive_session.error().empty()) {
+                journey.manual(drive::Mode::Parking);
+                if (runner.active()||runner.state()==demo_runner::Runner::State::Paused) runner.abort();
+            }
+            parking_pending=drive_session.pending();
             const bool camera_before_input = sensors::show_reverse_camera(
                     before_input.direction == Direction::Reverse && !before_input.mode_stale,
                     monitor_visible, video_visible);
@@ -1563,7 +1654,9 @@ int main(int argc, char **argv) {
                     (video_visible && !fast_before_input
                      ? video.wait_ms(std::chrono::steady_clock::now()) : kRefreshMs));
             wint_t key = 0;
-            const int result = terminal.read_key(key);
+            int result = terminal.read_key(key);
+            const auto key_now=std::chrono::steady_clock::now();
+            bool injected=false;
             const bool tuning_available = controller_gate.visible() && controller_tuning_available();
             bool command_pending;
             {
@@ -1584,15 +1677,42 @@ int main(int argc, char **argv) {
                 redraw = true;
                 continue;
             }
+            // F6/F7 are reserved real keys, independent of the current view.
+            // Authentication is never automated; a script reaching a PIN prompt
+            // pauses and requires an explicit F6 after the operator authenticates.
+            if (controller_gate.prompting() && runner.active()) {runner.pause(key_now);redraw=true;}
+            if (result==KEY_CODE_YES && key==KEY_F(7)) {
+                runner.abort(); journey.manual(drive::Mode::Parking);
+                drive_session.select(journey.mode()); redraw=true; result=ERR;
+            } else if (result==KEY_CODE_YES && key==KEY_F(6) && !controller_gate.prompting()) {
+                if (runner.active()) runner.toggle(key_now);
+                else if (drive_ready && (runner.state()==demo_runner::Runner::State::Paused ||
+                        (!controller_gate.visible()&&!profiles.open()&&!monitor_visible&&!video_visible&&
+                         before_input.direction==Direction::Parking))) {
+                    drive_session.clear_error();runner.toggle(key_now);
+                }
+                redraw=true;result=ERR;
+            } else if (result==ERR && runner.active() && !controller_gate.prompting() && !parking_pending &&
+                       !command_pending && (!profiles.open()||profiles.mode()==controller_ui::Profiles::Mode::Name||
+                       profiles.mode()==controller_ui::Profiles::Mode::Select)) {
+                std::string next_key;
+                if (runner.due(key_now,next_key)) {result=demo_key(next_key,key);injected=true;redraw=true;}
+            } else if (runner.active() && result!=ERR && !(result==KEY_CODE_YES&&key==KEY_RESIZE)) {
+                // Manual interaction pauses the timeline before the physical key
+                // is handled; the presenter can then safely resume with F6.
+                runner.pause(key_now);redraw=true;
+            }
             if (result == KEY_CODE_YES && key == KEY_RESIZE) {
                 redraw = true;
             } else if (controller_gate.prompting()) {
                 if (controller_gate.challenge()==controller_auth::Challenge::Tune && !tuning_available) {
-                    controller_gate.cancel(); flushinp(); redraw=true; continue;
+                    controller_gate.cancel(); if (runner.state()==demo_runner::Runner::State::Paused) runner.abort();
+                    flushinp(); redraw=true; continue;
                 }
                 const auto auth_now = controller_auth::Clock::now();
                 if (result == OK && key == 27) {
                     controller_gate.cancel();
+                    if (runner.state()==demo_runner::Runner::State::Paused) runner.abort();
                     flushinp();
                     redraw = true;
                 } else if (controller_gate.configured() && !controller_gate.cooling_down(auth_now)) {
@@ -1602,7 +1722,7 @@ int main(int argc, char **argv) {
                         flushinp();
                         if (decision == controller_auth::Result::Success) {
                             controller_editing = false;
-                        }
+                        } else if (decision==controller_auth::Result::Unavailable && runner.state()==demo_runner::Runner::State::Paused) runner.abort();
                         redraw = true;
                     } else if (password_edit(controller_gate.input(), result, key)) {
                         redraw = true;
@@ -1653,6 +1773,7 @@ int main(int argc, char **argv) {
                 } else if (controller_diagnostics) {
                     if (result == OK && key == 27) { controller_diagnostics=false; redraw=true; }
                 } else if (result == OK && (key == L't' || key == L'T')) {
+                    if (injected&&!tuning_available) runner.abort();
                     controller_gate.begin_tune(tuning_available);
                     controller_editing = false; controller_proposed = 0; redraw = true;
                 } else if (controller_gate.can_tune(tuning_available) && result==OK && (key==L'w'||key==L'W'||key==L'l'||key==L'L')) {
@@ -1716,17 +1837,19 @@ int main(int argc, char **argv) {
                     }
                     controller_editing = false; redraw = true;
                 }
-            } else if (result == OK && (key == L's' || key == L'S')) {
-                // The authoritative setting is an Engine FIELD; never update
-                // the display optimistically before the Engine acknowledges it.
-                if (before_input.can_toggle_parking(monitor_visible, video_visible, parking_pending) &&
-                    (!before_input.parking_hold_enabled || before_input.direction == Direction::Parking)) {
-                    parking_target = before_input.direction != Direction::Parking;
-                    parking_pending = true;
-                    parking_request_at = input_now;
-                    set_parking_hold(parking_target);
-                    redraw = true;
+            } else if (result==OK && (key==L's'||key==L'S'||(key>=L'0'&&key<=L'4'))) {
+                if (drive_ready) {
+                    if (key==L's'||key==L'S') journey.toggle(key_now);
+                    else {
+                        const drive::Mode manual[]={drive::Mode::Parking,drive::Mode::Reverse,drive::Mode::Slow,drive::Mode::Fast,drive::Mode::Halt};
+                        journey.manual(manual[key-L'0']);
+                    }
+                    drive_session.select(journey.mode());
+                } else {
+                    drive_session.fail("OFFLINE");journey.manual(drive::Mode::Parking);
+                    if (injected) runner.abort();
                 }
+                redraw=true;
             } else if (camera_before_input) {
                 // The automatic camera is not dismissible with X/ESC. Only
                 // explicitly changing the monitor/video visibility can hide it.
@@ -1792,6 +1915,27 @@ int main(int argc, char **argv) {
                 }
                 redraw = true;
             }
+
+            if (injected && controller_gate.prompting()) runner.pause(key_now);
+            // Do not complete a script at the instant its last key is emitted:
+            // first allow the mode request / profile operation to finish.
+            if (!injected && !drive_session.pending() && !command_pending && !profiles.open() &&
+                !controller_gate.prompting()) redraw|=runner.finish();
+            // Dispatch a fresh request after input without waiting for another UI tick.
+            if (drive_session.tick(std::chrono::steady_clock::now(),drive_ready,outgoing)) send_drive(outgoing);
+            parking_pending=drive_session.pending();
+            using RS=demo_runner::Runner::State;
+            std::string demo_label;
+            if (!demo_loaded) demo_label="DEMO:--";
+            else {
+                const char *label=runner.state()==RS::Ready?"READY":runner.state()==RS::Running?"RUN":
+                    runner.state()==RS::Paused?"PAUSE":runner.state()==RS::Done?"DONE":"ABORT";
+                demo_label=std::string("DEMO:")+label+" "+std::to_string(runner.next())+"/"+std::to_string(runner.size());
+            }
+            std::string drive_label=!drive_session.error().empty()?"DRIVE:"+drive_session.error():
+                !drive_ready?"DRIVE:--":journey.stopping()?"S:STOP REQ":journey.automatic()?"S:AUTO":
+                journey.mode()==drive::Mode::Parking?"S:DEPART":"S:PARK";
+            redraw|=terminal.set_demo_status(drive_label,demo_label);
 
             // Continue receiving and aging telemetry while the video overlay
             // is visible. No video operation sends radio control messages.
@@ -1925,6 +2069,11 @@ int main(int argc, char **argv) {
             }
         }
 
+        // Best-effort Park on normal exit; Engine's bounded lease covers a
+        // lost client/Controller or an outstanding mode request.
+        journey.manual(drive::Mode::Parking); drive_session.select(journey.mode());
+        drive::Command park;
+        if (drive_session.tick(std::chrono::steady_clock::now(),true,park)) send_drive(park);
         // Release playback and the rear-camera lease before disconnecting.
         video.stop();
         if (last_media_active)

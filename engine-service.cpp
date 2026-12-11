@@ -26,6 +26,7 @@ using namespace std::literals::chrono_literals;
 #include "demo-health.hpp"
 #include "engine-memory.hpp"
 #include "demo-modes.hpp"
+#include "drive-protocol.hpp"
 #include "demo-tuning.hpp"
 #include "demo-profiles.hpp"
 #include "demo-cpu.hpp"
@@ -37,7 +38,6 @@ public:
             app(vsomeip::runtime::get()->create_application("Engine")),
             main_running(true),
             mode_(demo_modes::EngineMode::Parking),
-            cycle_(),
             cpu_config_{demo_profiles::active().engine_period,demo_profiles::active().engine_deadline},
             tuning_({demo_profiles::active().get(controller::Target::Engine,controller::Knob::DemoCpu),
                      demo_profiles::active().get(controller::Target::Engine,controller::Knob::DemoRam),
@@ -70,8 +70,8 @@ public:
                           std::placeholders::_1));
         app->register_message_handler(
                 ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
-                ENGINE_SET_PARKING_HOLD_METHOD_ID,
-                std::bind(&engine_service::on_set_parking_hold, this,
+                ENGINE_SET_MODE_METHOD_ID,
+                std::bind(&engine_service::on_set_mode, this,
                           std::placeholders::_1));
 
         std::set<vsomeip::eventgroup_t> its_groups;
@@ -197,31 +197,29 @@ public:
         if (!is_registered.load()) return;
         app->notify(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
                     ENGINE_PARKING_HOLD_EVENT_ID,
-                    payload_with_arg(cycle_.parking_hold_requested() ? 1u : 0u), true);
+                    payload_with_arg(mode_ == demo_modes::EngineMode::Parking ? 1u : 0u), true);
     }
 
-    void on_set_parking_hold(const std::shared_ptr<vsomeip::message> &request) {
-        const auto payload = request->get_payload();
-        if (!payload || payload->get_length() != 4)
-            return;
-        const auto value = payload_get_arg(payload);
-        if (value > 1)
-            return;
-        std::uint32_t actual = 0;
-        {
+    void on_set_mode(const std::shared_ptr<vsomeip::message> &request) {
+        const auto payload=request->get_payload();
+        drive::Command cmd;
+        if (!payload || !drive::decode(payload->get_data(),payload->get_length(),cmd)) return;
+        if (request->get_client()!=CONTROLLER_SERVICE_ID) {
+            vsomeip_identity::denied("ENGINE",request->get_client(),CONTROLLER_SERVICE_ID);
+            cmd.status=drive::Status::Denied;
+        } else if (cmd.status!=drive::Status::Pending) cmd.status=drive::Status::Invalid;
+        else {
             std::lock_guard<std::mutex> lock(main_mutex);
-            if (cycle_.set_parking_hold(value == 1,
-                                        std::chrono::steady_clock::now())) {
-                publish_parking_hold_state();
-                if (mode_ != cycle_.mode()) {
-                    mode_ = cycle_.mode();
-                    publish_mode_state(false);
-                }
-                main_condition.notify_all();
+            if (lease_.apply(cmd.mode,drive::Lease::Clock::now())) {
+                mode_=lease_.mode(); ++mode_generation_;
+                publish_mode_state(false); publish_parking_hold_state();
             }
-            actual = cycle_.parking_hold_requested() ? 1u : 0u;
+            main_condition.notify_all();
+            cmd.status=drive::Status::Ok;
         }
-        app->send(response(request, actual));
+        auto reply=vsomeip::runtime::get()->create_response(request);
+        auto data=vsomeip::runtime::get()->create_payload();
+        data->set_data(drive::encode(cmd)); reply->set_payload(data); app->send(reply);
     }
 
     void on_tune(const std::shared_ptr<vsomeip::message> &request) {
@@ -371,12 +369,10 @@ public:
         demo_health::Message health;
         auto next_health_report=demo_cpu::Clock::now();
         std::uint64_t prepared_generation=0, prepared_bytes=UINT64_MAX;
-        std::uint32_t phase_late=demo_health::kUnknown;
         std::unique_lock<std::mutex> lock(main_mutex);
         if (!main_running) return;
-        // The cycle is already held in Parking at construction. Do not reset
-        // it here or on routing reconnect: an operator release is authoritative.
-        offer(); mode_=cycle_.mode();
+        // No autonomous journey in Engine; start parked.
+        offer();
         publish_mode_state(true); publish_parking_hold_state();
         std::cout << "ENGINE: fixed CPU period=" << cpu_config_.period_ms
                   << "ms cycle_deadline=" << cpu_config_.deadline_ms << "ms peak_budget="
@@ -387,18 +383,17 @@ public:
                 publish_mode_state(true);
                 publish_parking_hold_state();
             }
-            const auto due=cycle_.deadline();
-            bool changed=cycle_.advance(now);
+            bool changed=lease_.expire(now);
             if (changed) {
-                const auto late=demo_cpu::bounded(std::max(0.0,demo_cpu::ms(now-due)));
-                phase_late=phase_late==demo_health::kUnknown?late:std::max(phase_late,late);
-                mode_=cycle_.mode(); publish_mode_state(false);
+                mode_=lease_.mode(); ++mode_generation_;
+                publish_mode_state(false); publish_parking_hold_state();
+                std::cerr << "ENGINE: drive lease expired; parking\n";
             }
             const auto settings=tuning_.read();
             const auto bytes=std::uint64_t(settings.ram_mib)*1048576ULL;
-            if (prepared_generation!=cycle_.generation() || prepared_bytes!=bytes) {
-                prepared_generation=cycle_.generation(); prepared_bytes=bytes;
-                std::cout << "ENGINE: " << demo_modes::name(mode_) << (cycle_.parked()?" (holding)":"") << "..." << std::endl;
+            if (prepared_generation!=mode_generation_ || prepared_bytes!=bytes) {
+                prepared_generation=mode_generation_; prepared_bytes=bytes;
+                std::cout << "ENGINE: " << demo_modes::name(mode_) << (mode_ == demo_modes::EngineMode::Parking?" (holding)":"") << "..." << std::endl;
                 request_ram(bytes); changed=true;
             }
             const bool heartbeat=now>=next_health_report;
@@ -408,7 +403,7 @@ public:
                     cpu_window_.take(health,demo_cpu::Clock::now(),settings.cpu_ms!=0,
                                      demo_cpu::read_thread_cpu(cpu_thread.native_handle()));
                 }
-                health.phase_late_ms=phase_late; phase_late=demo_health::kUnknown;
+                health.phase_late_ms=demo_health::kUnknown; // journey timing now belongs to the UI
                 demo_cpu::log("ENGINE",health);
                 next_health_report=now+std::chrono::seconds(1);
             }
@@ -433,7 +428,7 @@ public:
             }
             // No CPU work or RAM allocation in the control loop. The demo
             // mutex can still deliberately block it. Wake on mode/tuning.
-            main_condition.wait_until(lock,std::min(cycle_.deadline(),next_health_report));
+            main_condition.wait_until(lock,std::min(lease_.deadline(),next_health_report));
         }
     }
 
@@ -448,7 +443,8 @@ private:
 
     // Engine state:
     demo_modes::EngineMode mode_;
-    demo_modes::ParkingCycle cycle_;
+    drive::Lease lease_;
+    std::uint64_t mode_generation_=1;
     bool mode_announced_ = false;
     bool reverse_announced_ = false;
     demo_modes::EngineMode announced_mode_ = demo_modes::EngineMode::Parking;

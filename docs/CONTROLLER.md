@@ -311,8 +311,9 @@ release; missed slots are counted and not replayed. A synthetic CPU warning
 remains visible for two seconds after a miss; setting the budget to zero
 clears it on the next health report while retaining cumulative counters.
 Neither synthetic threshold is a validated functional safety deadline.
-Engine phase lateness is observed separately; it is not a communication
-latency measurement or an end-to-end safety claim.
+The legacy Engine phase-lateness field is now unknown (`--`): journey
+scheduling moved to the multimedia client. It is not a communication latency
+measurement or an end-to-end safety claim.
 
 Work wall/off-CPU sums cover completed jobs, excluding intentional sleep.
 Worker CPU share uses CPU-clock deltas between health reports (initial or

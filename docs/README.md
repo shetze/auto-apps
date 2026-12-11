@@ -57,8 +57,9 @@ Their Quadlets wait for host tmpfiles and the local boot profile (and Controller
 routing socket unit, or the existence of `vsomeip-0`. Container readiness is
 conmon readiness, not SOME/IP registration. The application clients use the
 vSomeIP asynchronous registration/reconnection path; they cannot elect
-themselves as routing hosts. The Engine cycle and CPU/RAM workloads continue
-locally, Sensors reports no valid direction while disconnected and still runs
+themselves as routing hosts. The Engine CPU/RAM workloads continue locally; its motion lease expires
+and the mode returns to Parking without client renewal. Sensors reports no
+valid direction while disconnected and still runs
 its local health/load loop, and Controller keeps observing Root resources.
 SOME/IP offers/telemetry and remote tuning require connectivity. Loss of QM
 therefore demonstrates functional communication dependence, **not** a need to
@@ -173,45 +174,27 @@ For a repeatable cross-partition interference comparison, see
 
 ### engine-service
 
-The Engine owns a simulated vehicle state and starts held in **PARK**, even
-when QM is unavailable or no client is connected. Press `S` (Stop/Depart) in
-radio, monitor, video or camera to depart. The first cycle is:
+The Engine owns the **applied** simulated vehicle state and starts in PARK,
+including when QM is unavailable. It no longer schedules a vehicle journey.
+The multimedia client selects modes either directly or through its own
+monotonic timed state machine. See [Driving and Demo Runner](DEMO-RUNNER.md)
+for the keys, cycle timings and runnable presentation examples.
 
-| Phase | Duration | Elapsed |
-| --- | ---: | ---: |
-| Reverse | 10 s | 0–10 s |
-| Slow | 15 s | 10–25 s |
-| Fast | 15 s | 25–40 s |
-| Slow | 15 s | 40–55 s |
-| Halt | 5 s | 55–60 s |
+Every drive command goes from the multimedia client (`0x1002`) through
+Controller (`0x1004`, method `0x0003`) to Engine (`0x1001`, method `0x0003`).
+The old direct parking-hold SET `0x0002` is retired. The Controller relays
+Engine's correlated reply. The Engine publishes actual mode on field `0x8003`
+and actual Parking on `0x8004`, both in eventgroup `0x4008` at 1 Hz.
+The wire modes stay `Slow=0`, `Reverse=1`, `Fast=2`, `Parking=3`, `Halt=4`.
+The reverse field `0x8001`/`0x4002` and GET method `0x0001` remain unchanged.
+Only Reverse activates the simulated rear camera.
 
-Pressing `S` during travel latches a stop request (`S:STOP REQ`), like a bus
-stop button. At the next Halt, the Engine enters PARK immediately and stays
-there until `S` is pressed again. A request during Halt enters PARK immediately.
-Repeated requests while driving do not cancel the request. Without a stop
-request the five-second Halt is a traffic-light stop, followed by repeating
-60-second cycles without reversing:
-
-| Phase | Duration | Elapsed |
-| --- | ---: | ---: |
-| Slow | 10 s | 0–10 s |
-| Fast | 35 s | 10–45 s |
-| Slow | 10 s | 45–55 s |
-| Halt | 5 s | 55–60 s |
-
-The Engine retains its state on radio-client exit and SOME/IP reconnect;
-restarting Engine starts a new held PARK session. Deadlines are monotonic and
-anchored, independent of CPU/RAM worker completion. Scheduler stalls can
-still delay transition publication. The 60-second durations apply when the
-vehicle is not held in PARK.
-
-The authoritative mode field is event `0x8003` in eventgroup `0x4008` of
-service `0x1001`: `Slow=0`, `Reverse=1`, `Fast=2`, `Parking=3`, `Halt=4`.
-The idempotent stop/hold method `0x0002` accepts 0 (release) or 1 (request);
-field `0x8004` reports the hold state. Both fields refresh at 1 Hz. The
-reverse boolean field (`0x8001`, eventgroup `0x4002`) and `get_reverse`
-method provide the reverse-only interface used by Sensors. Only Reverse
-activates the simulated rear camera.
+For non-Parking modes the client renews the command once per second; a five
+second Engine-side lease returns to Parking without renewal, subject to
+scheduling and local lock delays. This is demo behavior, not a safety guarantee.
+An acknowledged Parking command needs no renewal. The client cancels its
+journey on a failed or timed-out command or loss of connectivity. Reconnection
+does not resume a journey automatically. CPU/RAM workers remain independent.
 
 `engine.cpu_ms` is the peak CPU-time budget per work cycle in the boot
 profile. Slow, Reverse, Halt and Parking use half the budget; Fast uses the
@@ -281,12 +264,15 @@ the normal radio display remains visible and the automatic volume boost is
 applied by multimedia-service. The client keeps Fast video blocked if the
 last known Fast field becomes stale rather than assuming driving speed is low.
 
-`S` requests a stop while moving or departs from PARK. The shared status line
-is always present, including at the top of video, rear camera and Fast warning.
-It shows `S:DEPART`, `S:CONTINUE` (no stop request; `S:---` on narrow terminals),
-`S:STOP REQ`, `S:WAIT` or `S:--`. State changes
-are acknowledged by the Engine field, not displayed optimistically. Only one
-request may be outstanding (three-second timeout). The hidden `C` shortcut
+`S` starts the automatic journey from Parking, requests the next Halt-to-Park
+transition while the automatic journey runs, or parks from a manual mode.
+`0` parks directly; `1` reverses, `2` selects Slow, `3` Fast, and `4` Halt.
+A direct command cancels the timed journey. The shared status line is present
+in radio, monitor, video, camera and Fast warning. `S:AUTO`, `S:STOP REQ`,
+`S:PARK` and `S:DEPART` report the local journey; `DRIVE:WAIT` and error labels
+report command state. The vehicle mode itself remains an Engine field.
+`F6` starts or pauses the [Demo Runner](DEMO-RUNNER.md); `F7` aborts and requests
+Parking. The hidden `C` shortcut
 opens the PIN dialog; after authentication the status indicator is visible
 and changes colour when tuning is granted. Password and profile dialogs own
 their keyboard input. The compact monitor uses fixed-width
@@ -432,14 +418,17 @@ format, simulation, state transitions, freshness handling and larger frames.
 
 ## Vehicle-cycle and Sensors-health verification
 
-Run `demo-modes-test`, `sensors-test` and the deployment regression tests
-through CTest. The mode test covers held PARK, departure and traffic-light
-cycles, stop requests during travel and Halt, monotonic deadline catch-up,
-mode decoding, camera gating and volume policy. On a disposable target,
-`radio` must initially show PARK and `S:DEPART`. Press `S`, observe Reverse,
-Slow, Fast, Slow, Halt, then Slow without Reverse. Request a stop in the
-next cycle and verify the vehicle stays in PARK until `S` is pressed. Watch
-Engine/Sensors health and verify the top status line during camera and video.
+Run `demo-modes-test`, `drive-runner-test`, `sensors-test` and the deployment
+regression tests through CTest. The drive test covers the protocol, lease,
+manual and automatic transitions, matching replies, timeout, parser, pause,
+late-cue behavior and identical example timelines.
+On a disposable target, start `radio`, verify PARK and use `1`, `2`, `3`,
+`4`, `0`. Verify the Engine's reported mode and automatic volume/camera
+behavior. Press `S` to start the original timed departure and traffic-light
+cycles; request a stop and verify PARK at the next Halt. Close the client
+or interrupt Controller while moving and verify that Engine returns to PARK
+without restarting, and no movement resumes on reconnect. Run the default
+presentation using F6 and test manual PIN/resume and F7 abort.
 This simulation is not a real vehicle-control or functional-safety system.
 
 ## Controller resource sockets (systemd socket activation)

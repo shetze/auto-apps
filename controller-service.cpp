@@ -7,6 +7,7 @@
 #include "services.hpp"
 #include "vsomeip-identity.hpp"
 #include "demo-health.hpp"
+#include "drive-protocol.hpp"
 #include "controller-auto-policy.hpp"
 #include "demo-tuning.hpp"
 #include "demo-profiles.hpp"
@@ -60,6 +61,7 @@ public:
             if (!online) {
                 // No deferred tuning writes across a lost routing session.
                 queued_.clear();
+                pending_drive_request_.reset();
                 agent_online_ = false;
                 const auto now = Clock::now();
                 if (pending_auto_serial_) auto_policy_.result(false, 0, now, true);
@@ -94,6 +96,12 @@ public:
         app_->register_message_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
                 CONTROLLER_PROFILE_METHOD_ID,
                 [this](const std::shared_ptr<vsomeip::message> &request) { handle_profile(request); });
+        app_->register_message_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
+                CONTROLLER_DRIVE_METHOD_ID,
+                [this](const std::shared_ptr<vsomeip::message> &request) { handle_drive(request); });
+        app_->register_message_handler(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
+                ENGINE_SET_MODE_METHOD_ID,
+                [this](const std::shared_ptr<vsomeip::message> &reply) { receive_drive(reply); });
         app_->offer_event(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
                 CONTROLLER_STATUS_EVENT_ID,
                 std::set<vsomeip::eventgroup_t>{CONTROLLER_EVENTGROUP_ID},
@@ -174,6 +182,48 @@ public:
     }
     void stop() { app_->stop(); }
 private:
+    void reply_drive(const std::shared_ptr<vsomeip::message> &request, const drive::Command &cmd) {
+        auto reply=vsomeip::runtime::get()->create_response(request);
+        auto payload=vsomeip::runtime::get()->create_payload();
+        payload->set_data(drive::encode(cmd)); reply->set_payload(payload); app_->send(reply);
+    }
+    void handle_drive(const std::shared_ptr<vsomeip::message> &request) {
+        const auto payload=request->get_payload();
+        drive::Command cmd;
+        if (!payload || !drive::decode(payload->get_data(),payload->get_length(),cmd)) return;
+        if (request->get_client()!=MULTIMEDIA_CLIENT_ID) {
+            vsomeip_identity::denied("CONTROLLER drive",request->get_client(),MULTIMEDIA_CLIENT_ID);
+            cmd.status=drive::Status::Denied;
+        } else if (cmd.status!=drive::Status::Pending) cmd.status=drive::Status::Invalid;
+        else {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!registered_ || !state_.nodes[1].available) cmd.status=drive::Status::Unavailable;
+            else if (pending_drive_request_) cmd.status=drive::Status::Failed;
+            else {
+                pending_drive_request_=request;
+                pending_drive_=cmd;
+                pending_drive_at_=Clock::now();
+            }
+        }
+        if (cmd.status!=drive::Status::Pending) { reply_drive(request,cmd); return; }
+        auto forwarded=vsomeip::runtime::get()->create_request();
+        forwarded->set_service(ENGINE_SERVICE_ID); forwarded->set_instance(ENGINE_INSTANCE_ID);
+        forwarded->set_method(ENGINE_SET_MODE_METHOD_ID);
+        auto data=vsomeip::runtime::get()->create_payload(); data->set_data(drive::encode(cmd));
+        forwarded->set_payload(data); app_->send(forwarded);
+    }
+    void receive_drive(const std::shared_ptr<vsomeip::message> &msg) {
+        const auto payload=msg->get_payload(); drive::Command cmd;
+        if (!payload || !drive::decode(payload->get_data(),payload->get_length(),cmd) ||
+            cmd.status==drive::Status::Pending) return;
+        std::shared_ptr<vsomeip::message> original;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!pending_drive_request_ || cmd.serial!=pending_drive_.serial || cmd.mode!=pending_drive_.mode) return;
+            original=std::move(pending_drive_request_);
+        }
+        reply_drive(original,cmd); // acknowledge only the Engine's actual reply
+    }
     struct WindowCount { Clock::time_point at; std::uint32_t duration, misses; };
     void update_diagnostics(unsigned i,const demo_health::Message &data,Clock::time_point now) {
         auto &d=state_.nodes[i].cpu;
@@ -618,6 +668,12 @@ private:
         // Maintain local state even before first registration.
         while (running_) {
             const auto now = Clock::now();
+            if (pending_drive_request_ && (now-pending_drive_at_>=std::chrono::seconds(2) || !state_.nodes[1].available)) {
+                auto original=std::move(pending_drive_request_);
+                auto cmd=pending_drive_;
+                cmd.status=state_.nodes[1].available?drive::Status::Timeout:drive::Status::Unavailable;
+                lock.unlock(); reply_drive(original,cmd); lock.lock();
+            }
             if (last_health_[0] != Clock::time_point{})
                 state_.nodes[0].age_ms = static_cast<std::uint32_t>(std::min<std::int64_t>(0xfffffffeLL,
                     std::chrono::duration_cast<std::chrono::milliseconds>(now-last_health_[0]).count()));
@@ -701,6 +757,9 @@ private:
     std::array<std::uint32_t,4> window_sequences_{};
     std::array<Clock::time_point,4> window_times_{};
     std::deque<controller::Command> queued_;
+    std::shared_ptr<vsomeip::message> pending_drive_request_;
+    drive::Command pending_drive_;
+    Clock::time_point pending_drive_at_{};
     Clock::time_point pending_at_{};
     controller_auto::Policy auto_policy_;
     std::uint32_t pending_auto_serial_ = 0;
