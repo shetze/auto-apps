@@ -1,9 +1,9 @@
 # Driving controls and timed Demo Runner
 
 Auto Apps models a vehicle, not a real driving system. The multimedia client
-owns both the interactive and timed drive intent; the Root Controller relays
-bounded mode commands to Engine. Engine remains authoritative for its applied
-mode, workload and published reverse/mode/parking fields. Radio, video and
+owns both the interactive and timed drive intent; the Root Controller validates
+transitions and issues authorized commands to Engine. Engine remains authoritative
+for physical speed, applied mode, workload and published motion telemetry. Radio, video and
 sensor reactions still follow Engine telemetry. No automatic driving occurs
 at service startup, without a client or on reconnect.
 
@@ -17,7 +17,7 @@ Start `radio` on Root. In radio, monitor, video, camera and Fast warning:
 | Left | Slower: Fast → Slow → Halt → Reverse; from Park, Reverse |
 | `C` | Start the automatic journey from confirmed Park |
 | `s` | Request Park at the next Halt in automatic mode; manually, Halt first, then Park on the next press |
-| `S` (Shift+s), or `sss` | Emergency Park immediately requested, cancel automatic journey/presentation, reset local monitor counters |
+| `S` (Shift+s), or `sss` | Emergency braking immediately requested; PARK after standstill, cancel automatic journey/presentation, reset local monitor counters |
 | `D` | Start / pause / resume an explicitly loaded demo |
 | `A` | Abort an explicitly loaded demo and request Park |
 | `?` | Keyboard help; close with `?` or Escape |
@@ -53,9 +53,14 @@ has its own `DEMO:PAUSE` progress indicator, but the second field reports the
 underlying journey. There is no demo progress field without `--demo`. Routine
 lease renewals never change the second field; a separate `DRV:ACK WAIT` warning
 appears for a pending ACK of at least 500 ms, and `DRV:OFFLINE` or other errors
-remain visible. The first field continues to report Engine telemetry.
+remain visible. The first field reports Engine mode and signed actual km/h (`-- km/h` if stale).
+`BRAKE` indicates emergency braking; `CL:C`, `CL:M`, or `CL:CM` marks local
+client CPU/RAM fault injection independently of service health.
 
-The familiar automatic cycle is scheduled by the client with steady-clock deadlines:
+The familiar automatic cycle is scheduled by the client with steady-clock deadlines.
+Phase times below are nominal: the phase clock waits for confirmed mode
+transitions and for actual standstill in Halt. The Guardian mediates the
+Reverse → Slow request through Halt and physical standstill:
 
 | Phase | First departure | Following cycles |
 | --- | ---: | ---: |
@@ -65,22 +70,22 @@ The familiar automatic cycle is scheduled by the client with steady-clock deadli
 | Slow | 15 s | 10 s |
 | Halt | 5 s | 5 s |
 
-The Controller routes the new ATD1 protocol; see [PROTOCOLS](PROTOCOLS.md).
-Motion requires Controller and fresh Engine mode telemetry. Park may be
-requested with a connected Controller even if the Engine mode is stale.
-The client sends one request at a time; when a change is pending, new manual
-intent supersedes the queued intent but never overlaps the in-flight request.
-An emergency Park supersedes queued motion; if a non-Park request is already
-in flight, the client sends Park when the slot clears, including after a
-negative reply. No keyboard action guarantees instantaneous application.
-Non-Parking commands renew once a second (a renewal is also acknowledged).
-Controller error, link loss or a four-second client timeout cancels local
-intent and stops renewals. Engine parks after its five-second lease expires
-if no further valid command arrives. The actual field is never replaced by
-an optimistic display. On normal exit the client requests Park best effort;
-an outstanding command or unavailable route can prevent the final request.
-The lease is a demo fallback, not an independently guaranteed real-time or
-functional safety mechanism; scheduler or lock delays can extend reaction.
+The Controller validates ATD1 intent (see [PROTOCOLS](PROTOCOLS.md)). Motion
+requires Controller and fresh Engine motion telemetry. Park may be requested
+with a connected Controller even if the Engine telemetry is stale. Regular
+requests have one outstanding UI slot. Emergency Park supersedes that slot
+with a new serial and requests immediate emergency braking rather than an
+instantaneous Park. The Controller admission ACK is not the applied mode:
+ATV1 feedback confirms the transition and exact standstill. The demo runner
+waits for these confirmations before emitting subsequent timed cues; overdue
+cues may run later than their nominal time. Non-Parking intent renews once a
+second; missing renewals for 3 s, missing Engine feedback for 1 s or missing
+Engine ACK for 1 s trigger the Guardian's emergency action. Engine itself
+brakes when its five-second lease expires. Controller error, link loss or a
+four-second client timeout cancels local intent and stops renewals. A new
+explicit command is required after a fault and confirmed Park. Normal exit
+requests Park best effort. None of these timings is a guaranteed real-time
+safety bound. See [Vehicle model](VEHICLE-DYNAMICS.md).
 The resource tuning PIN, profile logic and local/Shared Mutex demonstrations
 remain separate and unchanged in their authorization model.
 

@@ -63,6 +63,9 @@
 // The legacy reverse boolean above stays available to sensors-service.
 #define ENGINE_MODE_EVENTGROUP_ID 0x4008
 #define ENGINE_MODE_EVENT_ID 0x8000 + 3
+// Atomic mode/signed speed/standstill/emergency FIELD, 5 Hz.
+#define ENGINE_MOTION_EVENTGROUP_ID 0x400b
+#define ENGINE_MOTION_EVENT_ID 0x8005
 // Actual Parking state (FIELD, same eventgroup as Engine mode).
 #define ENGINE_PARKING_HOLD_EVENT_ID 0x8000 + 4
 

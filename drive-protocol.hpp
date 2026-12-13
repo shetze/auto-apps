@@ -2,21 +2,25 @@
 #include "controller-protocol.hpp"
 #include "demo-modes.hpp"
 #include <string>
+#include <cmath>
+#include <chrono>
 
 // Demo-only mode request/reply, independent of resource tuning (ATC1).
 namespace drive {
 using Mode = demo_modes::EngineMode;
 using Status = controller::Status;
-constexpr std::uint32_t kMagic = 0x41544431u; // ATD1
-constexpr std::size_t kBytes = 16;
+constexpr std::uint32_t kMagic = 0x41544431u; // ATD1 (fixed message-type identifier)
+constexpr std::size_t kBytes = 20;
+constexpr std::uint32_t kRenew = 1u, kEmergency = 2u;
 struct Command {
     std::uint32_t serial = 0;
     Mode mode = Mode::Parking;
     Status status = Status::Pending;
+    std::uint32_t flags = 0;
 };
 inline controller::Bytes encode(const Command &c) {
     controller::Bytes b;
-    for (auto v : {kMagic,c.serial,static_cast<std::uint32_t>(c.mode),static_cast<std::uint32_t>(c.status)})
+    for (auto v : {kMagic,c.serial,static_cast<std::uint32_t>(c.mode),static_cast<std::uint32_t>(c.status),c.flags})
         controller::put(b,v);
     return b;
 }
@@ -24,7 +28,46 @@ inline bool decode(const std::uint8_t *p,std::size_t n,Command &c) {
     Mode mode;
     if (!p || n!=kBytes || controller::get(p)!=kMagic || !controller::get(p+4) ||
         !demo_modes::decode_mode(controller::get(p+8),mode) || controller::get(p+12)>8) return false;
-    c={controller::get(p+4),mode,static_cast<Status>(controller::get(p+12))}; return true;
+    const auto flags=controller::get(p+16);
+    if (flags>kEmergency || (flags==kEmergency && mode!=Mode::Parking) ||
+        (flags==kRenew && mode==Mode::Parking)) return false;
+    c={controller::get(p+4),mode,static_cast<Status>(controller::get(p+12)),flags}; return true;
+}
+// Atomic Engine feedback: signed mm/s, exact standstill and emergency latch.
+// A fresh sequence is required for every heartbeat, including standstill.
+constexpr std::uint32_t kMotionMagic=0x41545631u; // ATV1
+constexpr std::size_t kMotionBytes=20;
+constexpr auto kMotionFresh=std::chrono::milliseconds(1000);
+struct Motion {
+    std::uint32_t sequence=0;
+    Mode mode=Mode::Parking;
+    std::int32_t speed_mm_s=0;
+    bool stopped=true, emergency=false;
+    bool reversing() const { return mode==Mode::Reverse || speed_mm_s<0; }
+    int kmh() const { return static_cast<int>(std::lround(speed_mm_s*0.0036)); }
+};
+inline bool newer(std::uint32_t a,std::uint32_t b) {
+    return a!=b && std::uint32_t(a-b)<0x80000000u;
+}
+inline controller::Bytes encode_motion(const Motion &m) {
+    controller::Bytes b;
+    for (auto v:{kMotionMagic,m.sequence,static_cast<std::uint32_t>(m.mode),
+                 static_cast<std::uint32_t>(m.speed_mm_s),(m.stopped?1u:0u)|(m.emergency?2u:0u)}) controller::put(b,v);
+    return b;
+}
+inline bool decode_motion(const std::uint8_t *p,std::size_t n,Motion &m) {
+    Mode mode;
+    if (!p || n!=kMotionBytes || controller::get(p)!=kMotionMagic ||
+        !controller::get(p+4) || !demo_modes::decode_mode(controller::get(p+8),mode)) return false;
+    const auto raw=controller::get(p+12), flags=controller::get(p+16);
+    const auto signed_speed=raw<=0x7fffffffu?std::int64_t(raw):std::int64_t(raw)-0x100000000LL;
+    if (flags>3 || signed_speed < -15000 || signed_speed > 15000 ||
+        (bool(flags&1u) != (signed_speed==0)) || (mode==Mode::Parking && !(flags&1u)) ||
+        (mode==Mode::Reverse && signed_speed>0) ||
+        ((mode==Mode::Slow || mode==Mode::Fast) && signed_speed<0) ||
+        ((flags&2u) && mode!=Mode::Halt && mode!=Mode::Parking)) return false;
+    m={controller::get(p+4),mode,static_cast<std::int32_t>(signed_speed),bool(flags&1u),bool(flags&2u)};
+    return true;
 }
 // A lost UI, Controller or routing session must not leave the simulated car
 // moving indefinitely. This is a demonstration lease, not a safety mechanism.
@@ -84,7 +127,7 @@ public:
     void manual(Mode m) { automatic_=false; manual_=m; cycle_.reset(); }
     bool start(Time now) {
         if (automatic_ || mode()!=Mode::Parking) return false;
-        cycle_.reset(); cycle_.set_parking_hold(false,now); automatic_=true;
+        cycle_.reset(); cycle_.set_parking_hold(false,now); automatic_=true; last_tick_=now;
         return true;
     }
     void stop(Time now) {
@@ -95,14 +138,17 @@ public:
             manual(mode()==Mode::Halt ? Mode::Parking : Mode::Halt);
         }
     }
-    bool advance(Time now) {
+    bool advance(Time now,bool settled=true) {
         if (!automatic_) return false;
+        if (!settled) { cycle_.delay(now-last_tick_); last_tick_=now; return false; }
+        last_tick_=now;
         const bool changed=cycle_.advance(now);
         if (cycle_.parked()) manual(Mode::Parking);
         return changed;
     }
 private:
     demo_modes::ParkingCycle cycle_;
+    Time last_tick_{};
     Mode manual_=Mode::Parking;
     bool automatic_=false;
 };
@@ -118,9 +164,12 @@ class Session {
 public:
     using Time=Lease::Time;
     explicit Session(std::uint32_t seed):serial_(seed) {}
-    void select(Mode m) {
-        if (active_ && desired_==m) return;
-        desired_=m; active_=true; dirty_=true; error_.clear();
+    void select(Mode m, bool emergency=false) {
+        if (active_ && desired_==m && !emergency) return;
+        desired_=m; active_=true; dirty_=true; emergency_=emergency; error_.clear();
+        // Emergency supersedes any outstanding request; its late reply cannot
+        // match the new serial. It is not blocked by a routine renewal.
+        if (emergency) pending_=false;
     }
     // Do not mistake routine lease renewals for a change of mode.
     bool changing() const {
@@ -131,7 +180,7 @@ public:
     }
     bool ack_late(Time now) const { return pending_ && now-sent_>=std::chrono::milliseconds(500); }
     bool parking_requested() const { return active_ && desired_==Mode::Parking; }
-    void fail(const std::string &reason) { active_=pending_=dirty_=sent_once_=confirmed_=false; error_=reason; }
+    void fail(const std::string &reason) { active_=pending_=dirty_=sent_once_=confirmed_=emergency_=false; error_=reason; }
     bool active() const { return active_; }
     bool pending() const { return pending_; }
     bool expired(Time now) const { return active_ && sent_once_ && now-sent_>=std::chrono::seconds(4); }
@@ -146,11 +195,12 @@ public:
         }
         if (!dirty_ && (desired_==Mode::Parking || now-sent_<std::chrono::seconds(1))) return false;
         if (++serial_==0) ++serial_;
-        current_={serial_,desired_,Status::Pending}; out=current_; sent_=now;
+        current_={serial_,desired_,Status::Pending,emergency_?kEmergency:dirty_?0u:kRenew}; out=current_; sent_=now;
+        emergency_=false;
         pending_=true; dirty_=false; sent_once_=true; return true;
     }
     bool observe(const Command &answer) {
-        if (!pending_||answer.serial!=current_.serial||answer.mode!=current_.mode||answer.status==Status::Pending) return false;
+        if (!pending_||answer.serial!=current_.serial||answer.mode!=current_.mode||answer.flags!=current_.flags||answer.status==Status::Pending) return false;
         pending_=false;
         if (answer.status!=Status::Ok) {
             // A queued emergency Park must not be discarded just because the
@@ -168,7 +218,7 @@ private:
     Mode desired_=Mode::Parking, acknowledged_=Mode::Parking;
     Command current_;
     Time sent_{};
-    bool active_=false,pending_=false,dirty_=false,sent_once_=false,confirmed_=false;
+    bool active_=false,pending_=false,dirty_=false,sent_once_=false,confirmed_=false,emergency_=false;
     std::string error_;
 };
 } // namespace drive

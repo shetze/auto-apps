@@ -68,8 +68,9 @@ middleware activity), the currently held injected memory and the signed RAM
 rate. CPU values use 100% for one logical CPU; they can exceed 100% on a
 multi-CPU mask. The RAM value is the injected, touched mapping size, not the
 process's full RSS and not a guarantee that every page remains resident if
-swap is enabled. The compact full-screen status shows the local requested
-CPU, held RAM and rate while the fault is active. The Controller view also
+swap is enabled. The compact status marks `CL:C` (CPU), `CL:M` (RAM, including held memory)
+or `CL:CM` (both); CPU is yellow, RAM and allocation/worker errors red.
+A wide full-screen status can also show the detailed load figures. The Controller view also
 shows a separate local status; nothing is sent to the Controller as a SET.
 
 The service monitor continues to show independently reported Engine,
@@ -113,8 +114,13 @@ reports `RAM ERR`, retains previously allocated blocks, and pauses growth
 instead of pretending that an OOM kill occurred. Negative rates still
 release the held blocks.
 
-The existing Engine lease expires in the absence of valid renewals (best
-effort demo fallback), not an independently guaranteed safety mechanism.
+A lost client stops renewing its drive intent. The Controller watchdog
+initiates emergency braking; if the Controller or routing is also lost,
+Engine independently brakes when its five-second lease expires. Observe
+`journalctl -u engine.service -f` and `journalctl -u controller.service -f`
+from Root to verify speed, brake reaction and PARK after a client kill.
+See [Vehicle model](VEHICLE-DYNAMICS.md); this is a best-effort demo fallback,
+not an independently guaranteed safety mechanism.
 An OOM SIGKILL prevents the client's graceful Park/cleanup path from running.
 If the terminal does not restore after a kill, use `reset` in the shell.
 

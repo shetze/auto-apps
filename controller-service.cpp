@@ -8,6 +8,7 @@
 #include "vsomeip-identity.hpp"
 #include "demo-health.hpp"
 #include "drive-protocol.hpp"
+#include "drive-state-machine.hpp"
 #include "controller-auto-policy.hpp"
 #include "demo-tuning.hpp"
 #include "demo-profiles.hpp"
@@ -61,7 +62,7 @@ public:
             if (!online) {
                 // No deferred tuning writes across a lost routing session.
                 queued_.clear();
-                pending_drive_request_.reset();
+                guardian_.disconnect(); drive_pending_=false; drive_sent_=false;
                 agent_online_ = false;
                 const auto now = Clock::now();
                 if (pending_auto_serial_) auto_policy_.result(false, 0, now, true);
@@ -102,6 +103,11 @@ public:
         app_->register_message_handler(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
                 ENGINE_SET_MODE_METHOD_ID,
                 [this](const std::shared_ptr<vsomeip::message> &reply) { receive_drive(reply); });
+        app_->register_message_handler(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MOTION_EVENT_ID,
+                [this](const std::shared_ptr<vsomeip::message> &msg) { receive_motion(msg); });
+        app_->request_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MOTION_EVENT_ID,
+                std::set<vsomeip::eventgroup_t>{ENGINE_MOTION_EVENTGROUP_ID},vsomeip::event_type_e::ET_FIELD);
+        app_->subscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MOTION_EVENTGROUP_ID);
         app_->offer_event(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
                 CONTROLLER_STATUS_EVENT_ID,
                 std::set<vsomeip::eventgroup_t>{CONTROLLER_EVENTGROUP_ID},
@@ -112,6 +118,7 @@ public:
                     [this,i](vsomeip::service_t, vsomeip::instance_t, bool available) {
                         std::lock_guard<std::mutex> lock(mutex_);
                         state_.nodes[i].available = available ? 1u : 0u;
+                        if (i==1 && !available) { guardian_.disconnect(); drive_pending_=false; drive_sent_=false; }
                         if (!available) {
                     state_.nodes[i].health = 4;
                     state_.nodes[i].cpu = controller::CpuDiagnostics{}; state_.nodes[i].shared_mutex={};
@@ -167,6 +174,7 @@ public:
         // Keep the 1Hz status heartbeat independent of blocking systemctl
         // calls. A slow systemd manager must not make the UI appear stale.
         std::thread worker([this] { loop(); });
+        std::thread driving([this] { drive_loop(); });
         std::thread observer([this] { observe_systemd(); });
         std::thread demo_observer([this] { observe_demo_values(); });
         std::thread dispatcher([this] { dispatch_commands(); });
@@ -176,7 +184,7 @@ public:
             running_ = false;
         }
         cv_.notify_all();
-        worker.join();
+        worker.join(); driving.join();
         observer.join();
         demo_observer.join(); dispatcher.join();
     }
@@ -197,32 +205,71 @@ private:
         } else if (cmd.status!=drive::Status::Pending) cmd.status=drive::Status::Invalid;
         else {
             std::lock_guard<std::mutex> lock(mutex_);
-            if (!registered_ || !state_.nodes[1].available) cmd.status=drive::Status::Unavailable;
-            else if (pending_drive_request_) cmd.status=drive::Status::Failed;
-            else {
-                pending_drive_request_=request;
-                pending_drive_=cmd;
-                pending_drive_at_=Clock::now();
-            }
+            if (!registered_) cmd.status=drive::Status::Unavailable;
+            else if (!state_.nodes[1].available && cmd.mode!=drive::Mode::Parking) cmd.status=drive::Status::Unavailable;
+            else cmd.status=guardian_.request(cmd,Clock::now());
         }
-        if (cmd.status!=drive::Status::Pending) { reply_drive(request,cmd); return; }
-        auto forwarded=vsomeip::runtime::get()->create_request();
-        forwarded->set_service(ENGINE_SERVICE_ID); forwarded->set_instance(ENGINE_INSTANCE_ID);
-        forwarded->set_method(ENGINE_SET_MODE_METHOD_ID);
-        auto data=vsomeip::runtime::get()->create_payload(); data->set_data(drive::encode(cmd));
-        forwarded->set_payload(data); app_->send(forwarded);
+        // ACK means admission of intent, NOT execution. The Engine's motion
+        // FIELD is authoritative; a mediated transition may take seconds.
+        reply_drive(request,cmd);
+    }
+    void receive_motion(const std::shared_ptr<vsomeip::message> &msg) {
+        const auto payload=msg->get_payload(); drive::Motion motion;
+        if (!payload || !drive::decode_motion(payload->get_data(),payload->get_length(),motion)) return;
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (registered_ && state_.nodes[1].available) guardian_.observe(motion,Clock::now());
     }
     void receive_drive(const std::shared_ptr<vsomeip::message> &msg) {
         const auto payload=msg->get_payload(); drive::Command cmd;
         if (!payload || !drive::decode(payload->get_data(),payload->get_length(),cmd) ||
             cmd.status==drive::Status::Pending) return;
-        std::shared_ptr<vsomeip::message> original;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            if (!pending_drive_request_ || cmd.serial!=pending_drive_.serial || cmd.mode!=pending_drive_.mode) return;
-            original=std::move(pending_drive_request_);
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!drive_pending_ || cmd.serial!=engine_command_.serial || cmd.mode!=engine_command_.mode ||
+            cmd.flags!=engine_command_.flags) return;
+        drive_pending_=false;
+        if (cmd.status!=drive::Status::Ok) {
+            guardian_.trip(); drive_sent_=false;
+            std::cerr << "CONTROLLER DRIVE: Engine rejected command: " << controller::status_name(cmd.status) << '\n';
         }
-        reply_drive(original,cmd); // acknowledge only the Engine's actual reply
+    }
+    void drive_loop() {
+        std::unique_lock<std::mutex> lock(mutex_);
+        while (running_) {
+            const auto now=Clock::now();
+            if (registered_ && state_.nodes[1].available) {
+                if (drive_pending_ && now-drive_sent_at_>=std::chrono::seconds(1)) {
+                    guardian_.trip(); drive_pending_=drive_sent_=false;
+                    std::cerr << "CONTROLLER DRIVE: Engine ACK timeout\n";
+                }
+                const bool was_fault=guardian_.fault();
+                const auto action=guardian_.tick(now);
+                if (!was_fault && guardian_.fault())
+                    std::cerr << "CONTROLLER DRIVE: supervision timeout; emergency braking\n";
+                const bool changed=!drive_sent_ || action.mode!=engine_command_.mode ||
+                    action.emergency!=(engine_command_.flags==drive::kEmergency);
+                // A braking action supersedes a pending motion request. A
+                // regular renewal never supersedes an unacknowledged one.
+                if (changed)
+                    std::cerr << "CONTROLLER DRIVE: authorize " << demo_modes::name(action.mode)
+                              << (action.emergency?" (emergency)":"")
+                              << "; feedback=" << (guardian_.fresh(now)?std::to_string(guardian_.motion().kmh())+" km/h":"STALE") << '\n';
+                if (changed || (!drive_pending_ && action.mode!=drive::Mode::Parking &&
+                                now-drive_sent_at_>=std::chrono::milliseconds(500))) {
+                    if (++engine_serial_==0) ++engine_serial_;
+                    const auto flags=action.emergency?drive::kEmergency:
+                        !changed && action.mode!=drive::Mode::Parking?drive::kRenew:0u;
+                    engine_command_={engine_serial_,action.mode,drive::Status::Pending,flags};
+                    drive_pending_=drive_sent_=true; drive_sent_at_=now;
+                    auto request=vsomeip::runtime::get()->create_request();
+                    request->set_service(ENGINE_SERVICE_ID); request->set_instance(ENGINE_INSTANCE_ID);
+                    request->set_method(ENGINE_SET_MODE_METHOD_ID);
+                    auto data=vsomeip::runtime::get()->create_payload(); data->set_data(drive::encode(engine_command_));
+                    request->set_payload(data);
+                    lock.unlock(); app_->send(request); lock.lock();
+                }
+            } else guardian_.disconnect();
+            cv_.wait_for(lock,std::chrono::milliseconds(50),[&]{return !running_;});
+        }
     }
     struct WindowCount { Clock::time_point at; std::uint32_t duration, misses; };
     void update_diagnostics(unsigned i,const demo_health::Message &data,Clock::time_point now) {
@@ -668,12 +715,6 @@ private:
         // Maintain local state even before first registration.
         while (running_) {
             const auto now = Clock::now();
-            if (pending_drive_request_ && (now-pending_drive_at_>=std::chrono::seconds(2) || !state_.nodes[1].available)) {
-                auto original=std::move(pending_drive_request_);
-                auto cmd=pending_drive_;
-                cmd.status=state_.nodes[1].available?drive::Status::Timeout:drive::Status::Unavailable;
-                lock.unlock(); reply_drive(original,cmd); lock.lock();
-            }
             if (last_health_[0] != Clock::time_point{})
                 state_.nodes[0].age_ms = static_cast<std::uint32_t>(std::min<std::int64_t>(0xfffffffeLL,
                     std::chrono::duration_cast<std::chrono::milliseconds>(now-last_health_[0]).count()));
@@ -757,9 +798,11 @@ private:
     std::array<std::uint32_t,4> window_sequences_{};
     std::array<Clock::time_point,4> window_times_{};
     std::deque<controller::Command> queued_;
-    std::shared_ptr<vsomeip::message> pending_drive_request_;
-    drive::Command pending_drive_;
-    Clock::time_point pending_drive_at_{};
+    drive::Guardian guardian_;
+    drive::Command engine_command_;
+    std::uint32_t engine_serial_=0;
+    bool drive_pending_=false,drive_sent_=false;
+    Clock::time_point drive_sent_at_{};
     Clock::time_point pending_at_{};
     controller_auto::Policy auto_policy_;
     std::uint32_t pending_auto_serial_ = 0;

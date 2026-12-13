@@ -92,6 +92,7 @@ public:
     EngineMode mode() const { return held_ ? EngineMode::Parking : phase(phase_index_, departing_).mode; }
     std::size_t phase_index() const { return phase_index_; }
     Time deadline() const { return deadline_; }
+    void delay(Clock::duration elapsed) { if (!held_ && elapsed>Clock::duration::zero()) deadline_+=elapsed; }
     bool parking_hold_requested() const { return hold_requested_; }
     bool parked() const { return held_; }
     std::uint64_t generation() const { return generation_; }

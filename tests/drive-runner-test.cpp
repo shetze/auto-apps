@@ -15,14 +15,19 @@ int main(int argc,char **argv) {
     const Time t{};
     drive::Command cmd{42,Mode::Fast,Status::Pending},decoded;
     auto bytes=drive::encode(cmd);
-    assert(bytes.size()==16 && drive::decode(bytes.data(),bytes.size(),decoded));
+    assert(bytes.size()==20 && drive::decode(bytes.data(),bytes.size(),decoded));
     assert(decoded.serial==42 && decoded.mode==Mode::Fast && decoded.status==Status::Pending);
-    for (auto size:{0u,15u,17u}) assert(!drive::decode(bytes.data(),size,decoded));
+    for (auto size:{0u,16u,19u,21u}) assert(!drive::decode(bytes.data(),size,decoded));
     auto invalid=bytes;invalid[11]=5;assert(!drive::decode(invalid.data(),invalid.size(),decoded));
     invalid=bytes;invalid[15]=9;assert(!drive::decode(invalid.data(),invalid.size(),decoded));
     invalid=bytes;invalid[7]=0;assert(!drive::decode(invalid.data(),invalid.size(),decoded));
     invalid=bytes;invalid[0]=0;assert(!drive::decode(invalid.data(),invalid.size(),decoded));
 
+    invalid=bytes;invalid[19]=3;assert(!drive::decode(invalid.data(),invalid.size(),decoded));
+    invalid=bytes;invalid[19]=drive::kEmergency;assert(!drive::decode(invalid.data(),invalid.size(),decoded));
+    cmd={43,Mode::Parking,Status::Pending,drive::kEmergency};bytes=drive::encode(cmd);
+    assert(drive::decode(bytes.data(),bytes.size(),decoded)&&decoded.flags==drive::kEmergency);
+    invalid=bytes;invalid[19]=drive::kRenew;assert(!drive::decode(invalid.data(),invalid.size(),decoded));
     drive::Lease lease;
     assert(lease.mode()==Mode::Parking && !lease.expire(t+100s));
     assert(lease.apply(Mode::Reverse,t));

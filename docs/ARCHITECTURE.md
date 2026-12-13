@@ -55,9 +55,9 @@ container using `qmc exec` followed by `podman exec`.
 
 | Unit or executable | Runtime placement | Responsibility |
 | --- | --- | --- |
-| `engine.service` / `engine-service` | Root, `ipc_t` | Vehicle state and synthetic CPU/RAM/mutex workload; bounded RT option |
+| `engine.service` / `engine-service` | Root, `ipc_t` | Physical vehicle dynamics, local watchdog and synthetic CPU/RAM/mutex workload; bounded RT option |
 | `sensors.service` / `sensors-service` | Root, `ipc_t` | Simulated reverse camera, ultrasonic data and sensor health |
-| `controller.service` / `controller-service` | Root, `ipc_t` | Status aggregation, dispatch, policy, profile orchestration |
+| `controller.service` / `controller-service` | Root, `ipc_t` | Drive Guardian, status aggregation, dispatch, policy, profile orchestration |
 | `auto-apps-controller-host-agent.service` | Root native | Root resource scope; persistent profile storage |
 | `qm.service` | Root-managed qmc/crun | Outer resource boundary for all QM processes |
 | `multimedia.service` / `multimedia-service`, `multimedia-client` | QM, `qm_container_ipc_t` | Radio, load, server-side media decoding/streaming, terminal UI |
@@ -197,17 +197,24 @@ for the exact message layouts.
 
 [Editable draw.io client journey state machine](diagrams/05-engine-state.drawio)
 
-The Engine starts in Parking and only applies validated mode commands from
-Controller. The multimedia client uses the existing 60-second departure and
-traffic-light cycles (`demo-modes.hpp`, `drive::Journey`), or selects a mode
-manually. Commands are relayed through Controller and acknowledged by Engine
-using ATD1. See [Driving and Demo Runner](DEMO-RUNNER.md) for precise timings.
-The UI uses monotonic anchored deadlines; a missed client cycle is not replayed
-as multiple motor commands. Engine publishes actual mode and Parking fields
-on transitions and as 1 Hz heartbeats. A non-Parking mode has a renewable
-five-second lease. Engine has no autonomous drive sequencer and no dependency
-on a client for its periodic CPU/RAM workload. The lease is best effort under
-interference, not a certified stop or real vehicle safety mechanism.
+The Engine starts in Parking with zero speed and only applies drive commands
+from Controller. The multimedia client uses the nominal 60-second departure
+and traffic-light cycles (`demo-modes.hpp`, `drive::Journey`) or selects a mode
+manually. The always-active Controller Guardian (`drive-state-machine.hpp`)
+validates intent, mediates direction changes via Halt and confirmed standstill,
+and supervises client renewal, Engine feedback and acknowledgements. Engine
+(`vehicle-dynamics.hpp`) integrates traction, rolling/air resistance and
+braking with monotonic elapsed time. It publishes ATV1 atomic motion at 5 Hz
+alongside legacy fields. Its independent five-second lease triggers emergency
+braking on loss of Controller/routing. A normal or emergency Park is only
+reported after actual standstill. The UI phase clock waits for confirmed
+transitions; the automatic journey does not bypass the Guardian.
+
+See [Vehicle model and Guardian](VEHICLE-DYNAMICS.md) for parameters,
+state transitions, timing, protocol and fault experiments. The 60-second
+cycle timing in the UML above is nominal and the diagram shows **client
+intent**, not the physical state machine. These mechanisms remain best-effort
+under interference, not a certified stop or real vehicle safety mechanism.
 
 ### 4.1 CPU, RAM and mutex interference
 

@@ -119,29 +119,10 @@ void on_engine_availability(vsomeip::service_t, vsomeip::instance_t, bool availa
     if (!available) {std::lock_guard<std::mutex> lock(controller_mutex);drive_link_lost=true;}
 }
 
-void on_engine_reverse_event(const std::shared_ptr<vsomeip::message> &event) {
-    const bool reversed = get_arg0(event) != 0;
-    update_state([&](ClientState &s) { s.reverse_event(reversed); });
-}
-
-void on_engine_parking_hold_event(const std::shared_ptr<vsomeip::message> &event) {
-    const auto payload = event->get_payload();
-    if (!payload || payload->get_length() != 4)
-        return;
-    const std::uint32_t enabled = payload_get_arg(payload);
-    if (enabled > 1)
-        return;
-    update_state([&](ClientState &s) { s.parking_hold_event(enabled == 1); });
-}
-
-void on_engine_mode_event(const std::shared_ptr<vsomeip::message> &event) {
-    const auto payload = event->get_payload();
-    if (!payload || payload->get_length() != 4)
-        return;
-    demo_modes::EngineMode mode;
-    if (!demo_modes::decode_mode(payload_get_arg(payload), mode))
-        return;
-    update_state([&](ClientState &s) { s.mode_event(mode); });
+void on_engine_motion_event(const std::shared_ptr<vsomeip::message> &event) {
+    const auto payload=event->get_payload(); drive::Motion motion;
+    if (!payload || !drive::decode_motion(payload->get_data(),payload->get_length(),motion)) return;
+    update_state([&](ClientState &s) { s.motion_event(motion,std::chrono::steady_clock::now()); });
 }
 
 void on_radio_health_event(const std::shared_ptr<vsomeip::message> &event) {
@@ -362,30 +343,16 @@ void request_radio_events() {
 
 void request_engine_events() {
     app->register_message_handler(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
-                                  ENGINE_REVERSE_EVENT_ID, on_engine_reverse_event);
+                                  ENGINE_MOTION_EVENT_ID, on_engine_motion_event);
     app->register_message_handler(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
                                   ENGINE_HEALTH_EVENT_ID, on_engine_health_event);
-    app->register_message_handler(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
-                                  ENGINE_MODE_EVENT_ID, on_engine_mode_event);
-    app->register_message_handler(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
-                                  ENGINE_PARKING_HOLD_EVENT_ID, on_engine_parking_hold_event);
-    const std::set<vsomeip::eventgroup_t> reverse_group{ENGINE_EVENTGROUP_ID};
-    app->request_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
-                       ENGINE_REVERSE_EVENT_ID, reverse_group,
+    app->request_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MOTION_EVENT_ID,
+                       std::set<vsomeip::eventgroup_t>{ENGINE_MOTION_EVENTGROUP_ID},
                        vsomeip::event_type_e::ET_FIELD);
-    const std::set<vsomeip::eventgroup_t> mode_group{ENGINE_MODE_EVENTGROUP_ID};
-    app->request_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
-                       ENGINE_MODE_EVENT_ID, mode_group,
+    app->request_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_HEALTH_EVENT_ID,
+                       std::set<vsomeip::eventgroup_t>{ENGINE_HEALTH_EVENTGROUP_ID},
                        vsomeip::event_type_e::ET_FIELD);
-    app->request_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
-                       ENGINE_PARKING_HOLD_EVENT_ID, mode_group,
-                       vsomeip::event_type_e::ET_FIELD);
-    const std::set<vsomeip::eventgroup_t> health_group{ENGINE_HEALTH_EVENTGROUP_ID};
-    app->request_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
-                       ENGINE_HEALTH_EVENT_ID, health_group,
-                       vsomeip::event_type_e::ET_FIELD);
-    app->subscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_EVENTGROUP_ID);
-    app->subscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MODE_EVENTGROUP_ID);
+    app->subscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MOTION_EVENTGROUP_ID);
     app->subscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_HEALTH_EVENTGROUP_ID);
 }
 
@@ -995,6 +962,8 @@ private:
                 token("? DIR", PairWarning, true);
         } else if (s.mode_stale) {
             token(std::string("~ ") + direction_text(s.direction), PairWarning, true);
+        } else if (s.motion.emergency && !s.motion.stopped) {
+            token("BRAKE", PairError, true);
         } else if (s.direction == Direction::Reverse) {
             token("< REV", PairWarning, true);
         } else if (s.direction == Direction::Fast) {
@@ -1005,8 +974,20 @@ private:
             token(s.direction == Direction::Halt ? "HALT" : "> SLOW",
                   s.direction == Direction::Halt ? PairWarning : PairGood, true);
         }
+        const bool speed_fresh=s.motion_fresh(std::chrono::steady_clock::now());
+        token(speed_fresh ? " " + std::to_string(s.motion.kmh()) + " km/h" : " -- km/h",
+              speed_fresh ? PairNormal : PairWarning, true);
         sep();
         token(drive_label_, PairMuted, true);
+        // Separate client injection from the Radio SERVICE health. Letters
+        // are also readable on terminals without color, including RAM hold.
+        if (client_load_.active()) {
+            const bool cpu=client_load_.cpu_percent || client_load_.cpu_error;
+            const bool ram=client_load_.ram_bytes || client_load_.ram_rate_mibs || client_load_.ram_error;
+            sep(); token(std::string("CL:")+(cpu?"C":"")+(ram?"M":"")+
+                         (client_load_.cpu_error||client_load_.ram_error?"!":""),
+                         ram||client_load_.cpu_error?PairError:PairWarning,true);
+        }
         if (!drive_warning_.empty()) { sep(); token(drive_warning_,PairWarning,true); }
 
         using Indicator=controller_auth::Indicator;
@@ -1029,10 +1010,10 @@ private:
             token(ram_label, PairError, true);
         sep();
         draw_service_status(token, "SNS", s.sensors);
-        if (client_load_.active() && (window || cols < 70)) {
-            sep(); token(client_load_text(true), PairWarning, true);
-        }
         if (!runner_label_.empty()) { sep(); token(runner_label_,PairWarning,true); }
+        if (client_load_.active() && window && limit-x>static_cast<int>(client_load_text(true).size()+3)) {
+            sep(); token(client_load_text(true),PairWarning,true);
+        }
     }
 
     template <typename Add>
@@ -1207,6 +1188,7 @@ private:
         case sensors::CameraState::Fault: camera = "FAULT"; break;
         case sensors::CameraState::Unknown: break;
         }
+        direction += s.motion_fresh(now)? " "+std::to_string(s.motion.kmh())+"km/h":" --km/h";
         line(20, "Mode / Camera", "--", direction, camera);
         std::string distances = "--";
         if (const auto *echoes = view.fresh_ultrasonic(now)) {
@@ -1703,16 +1685,23 @@ int main(int argc, char **argv) {
                 link_lost=drive_link_lost;drive_link_lost=false;replies.swap(drive_replies);
             }
             const bool drive_ready=drive_online&&before_input.engine.availability==Availability::Available&&
-                before_input.mode_field_seen&&!before_input.mode_stale&&before_input.direction!=Direction::Unknown;
+                before_input.motion_fresh(input_now)&&before_input.direction!=Direction::Unknown;
             const drive::Mode actual_mode=before_input.direction==Direction::Reverse?drive::Mode::Reverse:
                 before_input.direction==Direction::Fast?drive::Mode::Fast:
                 before_input.direction==Direction::Slow?drive::Mode::Slow:
                 before_input.direction==Direction::Halt?drive::Mode::Halt:drive::Mode::Parking;
             if (link_lost&&drive_session.active()) drive_session.fail("OFFLINE");
             if (drive_session.expired(input_now)) drive_session.fail("TIMEOUT");
+            if ((!drive_ready||link_lost) && drive_session.active() && !drive_session.parking_requested())
+                drive_session.fail("OFFLINE");
             if ((!drive_ready||link_lost) && (runner.active()||runner.state()==demo_runner::Runner::State::Paused)) runner.abort();
             for (const auto &reply:replies) redraw|=drive_session.observe(reply);
-            if (drive_session.active()&&journey.advance(input_now)) drive_session.select(journey.mode());
+            // Do not advance the automatic phase clock while the Guardian is
+            // mediating a transition or while Halt is still braking.
+            const bool settled=drive_ready && !before_input.motion.emergency &&
+                !drive_session.awaiting_telemetry(actual_mode) &&
+                (actual_mode!=drive::Mode::Halt || before_input.motion.stopped);
+            if (drive_session.active()&&journey.advance(input_now,settled)) drive_session.select(journey.mode());
             drive::Command outgoing;
             if (drive_session.tick(input_now,drive_online&&(drive_ready||drive_session.parking_requested()),outgoing)) send_drive(outgoing);
             if (!drive_session.error().empty()) {
@@ -1720,7 +1709,7 @@ int main(int argc, char **argv) {
                 if (runner.active()||runner.state()==demo_runner::Runner::State::Paused) runner.abort();
             }
             const bool camera_before_input = sensors::show_reverse_camera(
-                    before_input.direction == Direction::Reverse && !before_input.mode_stale,
+                    before_input.reversing_now(input_now),
                     monitor_visible, video_visible);
             const bool fast_before_input = before_input.fast_or_last_known_fast();
             terminal.set_input_timeout((controller_gate.visible() || controller_gate.prompting()) ? kRefreshMs :
@@ -1776,7 +1765,8 @@ int main(int argc, char **argv) {
                 }
                 result=ERR;
             } else if (result==ERR && runner.active() && !controller_gate.prompting() &&
-                       !drive_session.awaiting_telemetry(actual_mode) && !command_pending &&
+                       !drive_session.awaiting_telemetry(actual_mode) &&
+                       (actual_mode!=drive::Mode::Halt || before_input.motion.stopped) && !command_pending &&
                        (!profiles.open()||profiles.mode()==controller_ui::Profiles::Mode::Name||
                        profiles.mode()==controller_ui::Profiles::Mode::Select)) {
                 std::string next_key;
@@ -1820,7 +1810,7 @@ int main(int argc, char **argv) {
                 if (!injected && demo_loaded && (runner.active()||runner.state()==demo_runner::Runner::State::Paused)) runner.abort();
                 if (profiles.open()) profiles.cancel();
                 journey.manual(drive::Mode::Parking);
-                drive_session.select(journey.mode());
+                drive_session.select(journey.mode(),true);
                 update_state([](ClientState &s){s.emergency_reset_overruns();});
                 help_visible=false; redraw=true;
             } else if (profiles.open()) {
@@ -1850,7 +1840,7 @@ int main(int argc, char **argv) {
             } else if ((result==KEY_CODE_YES && (key==KEY_LEFT||key==KEY_RIGHT)) ||
                        (result==OK && (key==L'c'||key==L'C'||key==L's'))) {
                 if (drive_ready) {
-                    const bool awaiting=drive_session.awaiting_telemetry(actual_mode);
+                    const bool awaiting=drive_session.awaiting_telemetry(actual_mode) || before_input.motion.emergency;
                     if (result==KEY_CODE_YES && !awaiting) {
                         // Always step from the confirmed Engine field; repeated
                         // keys must not skip Halt or queue a direct reversal.
@@ -2046,7 +2036,8 @@ int main(int argc, char **argv) {
             if (injected && controller_gate.prompting()) runner.pause(key_now);
             // Do not complete a script at the instant its last key is emitted:
             // first allow the mode request / profile operation to finish.
-            if (!injected && !drive_session.awaiting_telemetry(actual_mode) && !command_pending && !profiles.open() &&
+            if (!injected && !drive_session.awaiting_telemetry(actual_mode) &&
+                       (actual_mode!=drive::Mode::Halt || before_input.motion.stopped) && !command_pending && !profiles.open() &&
                 !controller_gate.prompting()) redraw|=runner.finish();
             // Dispatch a fresh request after input without waiting for another UI tick.
             if (drive_session.tick(std::chrono::steady_clock::now(),
@@ -2077,7 +2068,7 @@ int main(int argc, char **argv) {
             }
             const auto now = std::chrono::steady_clock::now();
             const bool camera_visible = sensors::show_reverse_camera(
-                    snapshot.direction == Direction::Reverse && !snapshot.mode_stale,
+                    snapshot.reversing_now(now),
                     monitor_visible, video_visible);
             const bool fast_warning = snapshot.fast_or_last_known_fast() && video_visible;
             const bool controller_overlay = controller_gate.visible() || controller_gate.prompting();
@@ -2221,12 +2212,9 @@ int main(int argc, char **argv) {
             app->release_event(RADIO_SERVICE_ID, RADIO_INSTANCE_ID, id);
         app->release_service(RADIO_SERVICE_ID, RADIO_INSTANCE_ID);
         app->unsubscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_HEALTH_EVENTGROUP_ID);
-        app->unsubscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MODE_EVENTGROUP_ID);
-        app->unsubscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_EVENTGROUP_ID);
-        app->release_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MODE_EVENT_ID);
-        app->release_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_PARKING_HOLD_EVENT_ID);
+        app->unsubscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MOTION_EVENTGROUP_ID);
+        app->release_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MOTION_EVENT_ID);
         app->release_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_HEALTH_EVENT_ID);
-        app->release_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_REVERSE_EVENT_ID);
         app->release_service(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID);
         for (auto group : {SENSORS_CAMERA_EVENTGROUP_ID, SENSORS_ULTRASONIC_EVENTGROUP_ID,
                            SENSORS_CAMERA_STATUS_EVENTGROUP_ID, SENSORS_HEALTH_EVENTGROUP_ID})

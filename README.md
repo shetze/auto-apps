@@ -10,6 +10,7 @@ It is a demonstration, not a certified functional-safety platform.
 
 - [Demo overview, usage and build](docs/README.md)
 - [Driving controls and timed Demo Runner](docs/DEMO-RUNNER.md)
+- [Controller drive Guardian and physical vehicle model](docs/VEHICLE-DYNAMICS.md)
 - [Architecture and editable UML diagrams](docs/ARCHITECTURE.md)
 - [Controller and resource diagnostics](docs/CONTROLLER.md)
 - [Communication protocols and wire layouts](docs/PROTOCOLS.md)
@@ -25,7 +26,9 @@ It is a demonstration, not a certified functional-safety platform.
 Run `radio` on Root. Use `?` for keyboard help, Right/Left to step
 through the driving modes, `C` to start the automatic journey from Park,
 `s` for a normal stop, or `S` (Shift+s) / `sss` for emergency Park and local
-monitor counter reset. To enable the timed presentation, run
+monitor counter reset. The status shows applied mode and actual signed km/h;
+Controller validates direction changes and Engine brakes to real simulated
+standstill. `CL:C` / `CL:M` / `CL:CM` identify injected client load. To enable the timed presentation, run
 `radio --demo presentation.md`; `D` starts/pauses/resumes and `A` aborts
 and requests Park. Open the Controller with `O`, authenticate, then use
 `T` to unlock tuning with a second authentication. `U` toggles automatic

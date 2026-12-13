@@ -49,11 +49,11 @@ target_link_libraries(multimedia-client  vsomeip3 ${Boost_LIBRARIES} ${CURSES_LI
 add_executable(auto-apps-profile-config auto-apps-profile-config.cpp demo-profiles.hpp demo-profile-store.hpp demo-shared-mutex.hpp)
 target_link_libraries(auto-apps-profile-config pthread)
 
-add_executable(engine-service engine-service.cpp vsomeip-identity.hpp services.hpp demo-health.hpp engine-memory.hpp demo-modes.hpp drive-protocol.hpp)
+add_executable(engine-service engine-service.cpp vsomeip-identity.hpp services.hpp demo-health.hpp engine-memory.hpp demo-modes.hpp drive-protocol.hpp vehicle-dynamics.hpp)
 target_link_libraries(engine-service  vsomeip3 ${Boost_LIBRARIES} pthread)
 
 add_executable(controller-service controller-service.cpp controller-auto-policy.hpp vsomeip-identity.hpp controller-systemd.hpp
-               controller-protocol.hpp demo-tuning.hpp services.hpp demo-health.hpp drive-protocol.hpp)
+               controller-protocol.hpp demo-tuning.hpp services.hpp demo-health.hpp drive-protocol.hpp drive-state-machine.hpp)
 target_link_libraries(controller-service vsomeip3 ${Boost_LIBRARIES})
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SYSTEMD REQUIRED IMPORTED_TARGET libsystemd)
@@ -99,6 +99,9 @@ install(DIRECTORY animations/
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(vehicle-drive-test tests/vehicle-drive-test.cpp vehicle-dynamics.hpp drive-state-machine.hpp)
+    target_include_directories(vehicle-drive-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME vehicle-drive-test COMMAND vehicle-drive-test)
     add_executable(mm-client-load-test tests/mm-client-load-test.cpp mm-client-load.hpp)
     target_include_directories(mm-client-load-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(mm-client-load-test pthread)

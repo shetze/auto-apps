@@ -3,7 +3,7 @@
 This document specifies the current application payloads of the demo, not
 SOME/IP itself. The authoritative implementations are `services.hpp`,
 `controller-protocol.hpp`, `demo-health.hpp`, `demo-profiles.hpp`,
-`sensors-protocol.hpp`, `mm-video-protocol.hpp`, and `demo-modes.hpp` in the repository root.
+`sensors-protocol.hpp`, `mm-video-protocol.hpp`, `drive-protocol.hpp`, and `demo-modes.hpp` in the repository root.
 For deployment, trust boundaries and execution sequences see
 [ARCHITECTURE.md](ARCHITECTURE.md) and [CONTROLLER.md](CONTROLLER.md).
 
@@ -59,7 +59,7 @@ are `0x1002`, `0x1004` and `0x1005`, respectively (see `services.hpp` and
 | `0x1000`, `0x1001`, `0x1003` | `0x0008` | Workload GET/SET | ATC1; Controller is the permitted sender |
 | `0x1004` Controller | `0x0001` | Tuning SET | ATC1; multimedia-client request and reply |
 | | `0x0002` | Profile List/Load/Save | ATP1; multimedia-client request and reply |
-| | `0x0003` | Drive mode relay | ATD1; multimedia-client request, correlated Engine reply |
+| | `0x0003` | Validated drive intent | ATD1; Controller admission ACK, independent Engine commands |
 | `0x1005` QM agent | `0x0001` | QM resource GET/SET or batched read | ATC1 or ATR1; Controller to QM proxy |
 
 Scalar values use a four-byte network-order argument (`payload_with_arg` /
@@ -69,12 +69,12 @@ need a request argument; the UI's generic request helper sends a scalar.
 The older scalar helpers read the first four bytes and return zero for a
 short payload; they are not the strict structured decoders described below.
 
-#### ATD1 drive command (16 bytes)
+#### ATD1 drive command (20 bytes)
 
-All four words are unsigned 32-bit network order. The same payload is used
-on the client→Controller and Controller→Engine method `0x0003` of their
-respective service IDs. Serial zero, unknown mode/status, wrong magic and
-incorrect lengths are rejected. Only `Pending` is valid for a request.
+All five words are unsigned 32-bit network order. The same payload type is
+used on client→Controller and Controller→Engine method `0x0003`; Controller
+allocates its own Engine serials. The fixed magic is unchanged, and the old
+16-byte layout is rejected. Only `Pending` is valid for a request.
 
 | Offset | Field | Value |
 | ---: | --- | --- |
@@ -82,17 +82,42 @@ incorrect lengths are rejected. Only `Pending` is valid for a request.
 | 4 | serial | nonzero request correlation ID |
 | 8 | mode | 0 Slow, 1 Reverse, 2 Fast, 3 Parking, 4 Halt |
 | 12 | status | 5 Pending; 0 Ok, 1 Invalid, 2 Unavailable, 3 Denied, 4 Failed, 8 Timeout; other shared status values reserved |
+| 16 | flags | 0 new intent/command, 1 renewal of non-Park, 2 emergency Park; all other values invalid |
 
 Controller permits the configured multimedia client ID `0x1002`, Engine
 permits Controller ID `0x1004`. These are demo consistency checks, not
-cryptographic authentication. Controller keeps at most one outstanding drive
-request and forwards the matching Engine reply with the original SOME/IP
-request context. The relay times out after about two to three seconds;
-the client has a four-second command deadline. Engine renews a five-second
-non-Parking lease on each valid mode command; Parking clears it. Applied mode
-and Parking FIELD events are authoritative for display. Driving is independent
-of the PIN-gated resource tuning, not a mechanism to bypass tuning privileges.
-Mixed-version clients/servers are unsupported; rebuild all peers together.
+cryptographic authentication or proof of partition isolation. Controller
+acknowledges admission of the requested intent, not completed execution.
+The Guardian issues independent Engine commands and correlates their serial,
+mode and flags. Emergency supersedes an outstanding motion command; a late
+response cannot match the new pending command. Engine feedback determines
+actual motion. The client renews non-Park intent at 1 Hz (3 s Controller
+lease); the Controller renews authorized non-Park commands nominally every
+500 ms (5 s Engine lease), monitors a 1 s Engine ACK deadline and 1 s
+motion freshness. Loss of either lease results in emergency braking, not an
+instantaneous speed change. A renewal cannot start a new journey after a
+fault or restart. Mixed builds are unsupported. Driving is independent of
+resource tuning. See [Driving and physical model](VEHICLE-DYNAMICS.md).
+
+#### ATV1 Engine motion FIELD (20 bytes)
+
+| Offset | Field | Value |
+| ---: | --- | --- |
+| 0 | magic | `0x41545631` (ATV1) |
+| 4 | sequence | nonzero increasing heartbeat serial, wraps past zero |
+| 8 | mode | applied Engine mode, same enum as ATD1 |
+| 12 | velocity | signed 32-bit two's-complement mm/s (forward positive) |
+| 16 | flags | bit 0 exact standstill; bit 1 emergency latch; remaining bits zero |
+
+Nominally published at 5 Hz, additionally on mode changes and reconnect.
+A nonzero velocity that rounds below one mm/s is encoded as ±1 to preserve
+its direction until actual standstill. PARK requires exact standstill;
+emergency can only accompany HALT/PARK. Receivers reject invalid lengths,
+flags, inconsistent signs and unreasonable speeds. Duplicate/out-of-order
+sequence numbers cannot refresh the observation age. Controller requires two
+successive fresh samples after connection or a gap before admitting motion.
+The legacy mode/parking fields remain available at 1 Hz and the reverse
+field covers selected Reverse **or physical reverse motion** until stopped.
 
 ### 2.2 Fields and events (publish/subscribe)
 
@@ -108,6 +133,7 @@ Mixed-version clients/servers are unsupported; rebuild all peers together.
 | | `0x8002` | `0x4003` | ATH1 health |
 | | `0x8003` | `0x4008` | Scalar engine mode (authoritative) |
 | | `0x8004` | `0x4008` | Scalar actual Parking state (0/1) |
+| | `0x8005` | `0x400b` | ATV1 atomic mode / signed velocity / standstill / emergency FIELD |
 | `0x1003` Sensors | `0x8001` | `0x4005` | CAM1 camera frame |
 | | `0x8002` | `0x4006` | ULT1 ultrasonic distances |
 | | `0x8003` | `0x4007` | CST1 camera state |

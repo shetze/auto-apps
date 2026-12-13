@@ -58,7 +58,7 @@ routing socket unit, or the existence of `vsomeip-0`. Container readiness is
 conmon readiness, not SOME/IP registration. The application clients use the
 vSomeIP asynchronous registration/reconnection path; they cannot elect
 themselves as routing hosts. The Engine CPU/RAM workloads continue locally; its motion lease expires
-and the mode returns to Parking without client renewal. Sensors reports no
+and it brakes autonomously to Parking without Controller renewal. Sensors reports no
 valid direction while disconnected and still runs
 its local health/load loop, and Controller keeps observing Root resources.
 SOME/IP offers/telemetry and remote tuning require connectivity. Loss of QM
@@ -186,21 +186,22 @@ The multimedia client selects modes either directly or through its own
 monotonic timed state machine. See [Driving and Demo Runner](DEMO-RUNNER.md)
 for the keys, cycle timings and runnable presentation examples.
 
-Every drive command goes from the multimedia client (`0x1002`) through
-Controller (`0x1004`, method `0x0003`) to Engine (`0x1001`, method `0x0003`).
-The old direct parking-hold SET `0x0002` is retired. The Controller relays
-Engine's correlated reply. The Engine publishes actual mode on field `0x8003`
-and actual Parking on `0x8004`, both in eventgroup `0x4008` at 1 Hz.
-The wire modes stay `Slow=0`, `Reverse=1`, `Fast=2`, `Parking=3`, `Halt=4`.
-The reverse field `0x8001`/`0x4002` and GET method `0x0001` remain unchanged.
-Only Reverse activates the simulated rear camera.
+Every drive intent goes from multimedia-client (`0x1002`) to Controller
+(`0x1004`, method `0x0003`). Controller validates the requested mode and
+issues independent authorized commands to Engine (`0x1001`, method `0x0003`).
+The old direct parking-hold SET `0x0002` is retired. Engine publishes atomic
+mode/velocity/standstill/emergency telemetry on `0x8005`/`0x400b` at 5 Hz;
+legacy mode `0x8003` and actual Parking `0x8004` remain at 1 Hz. The reverse
+field `0x8001`/`0x4002` and GET method `0x0001` retain their wire layout and
+remain true while Reverse is selected or physical velocity is negative.
 
-For non-Parking modes the client renews the command once per second; a five
-second Engine-side lease returns to Parking without renewal, subject to
-scheduling and local lock delays. This is demo behavior, not a safety guarantee.
-An acknowledged Parking command needs no renewal. The client cancels its
-journey on a failed or timed-out command or loss of connectivity. Reconnection
-does not resume a journey automatically. CPU/RAM workers remain independent.
+Client renews non-Park intent once per second; Controller's three-second
+watchdog detects a lost client. Controller renews authorized Engine commands
+every 500 ms; Engine's five-second watchdog autonomously applies emergency
+braking if those commands stop. Parking means actual standstill, not an
+instantaneous change of speed. A fresh explicit intent is needed after a
+fault. See [Vehicle model](VEHICLE-DYNAMICS.md) for timings and limitations.
+CPU/RAM workers retain their independent synthetic workload settings.
 
 `engine.cpu_ms` is the peak CPU-time budget per work cycle in the boot
 profile. Slow, Reverse, Halt and Parking use half the budget; Fast uses the

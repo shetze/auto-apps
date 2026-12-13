@@ -2,6 +2,7 @@
 // ATS1 and Engine mode/hold fields as multimedia-client. Never issue SET.
 #include "services.hpp"
 #include "demo-modes.hpp"
+#include "drive-protocol.hpp"
 #include "demo-profiles.hpp"
 #include "vsomeip-identity.hpp"
 #include <chrono>
@@ -19,7 +20,8 @@ int main() {
     std::condition_variable cv;
     bool passed = false;
     bool engine_parked = false, parking_hold = false;
-    unsigned consecutive = 0;
+    unsigned consecutive = 0, motion_parked = 0;
+    std::uint32_t motion_sequence = 0;
     std::uint32_t previous = 0;
     bool seen = false;
     app->register_message_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
@@ -109,19 +111,34 @@ int main() {
     app->request_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
         ENGINE_PARKING_HOLD_EVENT_ID, engine_mode_group, vsomeip::event_type_e::ET_FIELD);
     app->subscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MODE_EVENTGROUP_ID);
+    app->register_message_handler(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
+        ENGINE_MOTION_EVENT_ID, [&](const std::shared_ptr<vsomeip::message> &msg) {
+            const auto payload = msg->get_payload(); drive::Motion motion;
+            if (!payload || !drive::decode_motion(payload->get_data(),payload->get_length(),motion)) return;
+            std::lock_guard<std::mutex> lock(mutex);
+            if (motion_sequence && !drive::newer(motion.sequence,motion_sequence)) return;
+            motion_sequence=motion.sequence;
+            motion_parked=(motion.mode==drive::Mode::Parking && motion.stopped && !motion.emergency)
+                ? motion_parked+1 : 0;
+            cv.notify_all();
+        });
+    app->request_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MOTION_EVENT_ID,
+        std::set<vsomeip::eventgroup_t>{ENGINE_MOTION_EVENTGROUP_ID},vsomeip::event_type_e::ET_FIELD);
+    app->subscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MOTION_EVENTGROUP_ID);
     app->request_service(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID);
     std::thread worker([&] { app->start(); });
     {
         std::unique_lock<std::mutex> lock(mutex);
         passed = cv.wait_for(lock, std::chrono::seconds(150), [&] {
-            return consecutive >= 2 && engine_parked && parking_hold;
+            return consecutive >= 2 && engine_parked && parking_hold && motion_parked>=2;
         });
         std::cout << "CI: Engine Parking=" << engine_parked << " hold=" << parking_hold
+                  << " valid zero-speed motion samples=" << motion_parked
                   << " valid controller snapshots=" << consecutive << '\n' << std::flush;
     }
     app->stop();
     worker.join();
-    if (!passed) { std::cerr << "CI: resource snapshots or Engine Parking/hold not verified before deadline\n"; return 1; }
+    if (!passed) { std::cerr << "CI: resource snapshots or Engine Parking/hold/zero speed not verified before deadline\n"; return 1; }
     std::cout << "CI: controller resource/health smoke test passed\n";
     return 0;
 }

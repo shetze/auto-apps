@@ -8,7 +8,7 @@
         <mxCell id="2" value="UML state machine | Multimedia-client automatic journey" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=23;fontColor=#173D5D;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="28" y="15" width="1374" height="35" as="geometry" />
         </mxCell>
-        <mxCell id="3" value="Client monotonic deadlines; mode requests go via Controller to Engine." style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;fontStyle=0;" vertex="1" parent="1">
+        <mxCell id="3" value="Client intent; phase clock waits for confirmed transitions. Controller guards physical movement." style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;fontStyle=0;" vertex="1" parent="1">
           <mxGeometry x="28" y="52" width="1374" height="22" as="geometry" />
         </mxCell>
         <mxCell id="4" value="Parking&lt;br&gt;held = true&lt;br&gt;40 ms / 100 ms" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#DDF1EC;strokeColor=#21665A;fontSize=16;fontColor=#263746;fontStyle=1;" vertex="1" parent="1">
@@ -23,7 +23,7 @@
             <mxPoint x="120" y="330" as="targetPoint" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="7" value="«composite state» Departure cycle (60 seconds)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#F0F3F6;strokeColor=#567080;verticalAlign=top;align=left;spacingTop=9;spacingLeft=10;fontSize=17;fontStyle=1;fontColor=#567080;" vertex="1" parent="1">
+        <mxCell id="7" value="«composite state» Departure cycle (nominal 60 seconds)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#F0F3F6;strokeColor=#567080;verticalAlign=top;align=left;spacingTop=9;spacingLeft=10;fontSize=17;fontStyle=1;fontColor=#567080;" vertex="1" parent="1">
           <mxGeometry x="275" y="100" width="1125" height="225" as="geometry" />
         </mxCell>
         <mxCell id="8" value="Reverse&lt;br&gt;10 s" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#173D5D;fontSize=16;fontColor=#263746;fontStyle=1;" vertex="1" parent="1">
@@ -78,7 +78,7 @@
         <mxCell id="18" value="C / start journey" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=12;fontColor=#567080;" vertex="1" parent="1">
           <mxGeometry x="181.16" y="278.68" width="117.68" height="18.64" as="geometry" />
         </mxCell>
-        <mxCell id="19" value="«composite state» Traffic-light cycle (60 seconds; no reversing)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#F0F3F6;strokeColor=#567080;verticalAlign=top;align=left;spacingTop=9;spacingLeft=10;fontSize=17;fontStyle=1;fontColor=#567080;" vertex="1" parent="1">
+        <mxCell id="19" value="«composite state» Traffic-light cycle (nominal 60 seconds; no reversing)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#F0F3F6;strokeColor=#567080;verticalAlign=top;align=left;spacingTop=9;spacingLeft=10;fontSize=17;fontStyle=1;fontColor=#567080;" vertex="1" parent="1">
           <mxGeometry x="275" y="375" width="1125" height="245" as="geometry" />
         </mxCell>
         <mxCell id="20" value="Slow&lt;br&gt;10 s" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#173D5D;fontSize=16;fontColor=#263746;fontStyle=1;" vertex="1" parent="1">
@@ -148,7 +148,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="32" value="[hold requested at Halt] / park immediately" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+        <mxCell id="32" value="[hold requested at Halt] / request Park" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
           <mxGeometry x="527.0699999999999" y="636.07" width="315.86" height="19.86" as="geometry" />
         </mxCell>
         <mxCell id="33" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=none;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.5;exitPerimeter=0;" edge="1" parent="1" source="23">
@@ -157,7 +157,7 @@
             <mxPoint x="1385" y="492" as="targetPoint" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="34" value="s requests Park at next Halt; arrows select adjacent manual modes. S / sss requests Park directly. Engine lease expires without renewal." style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=14;fontColor=#567080;fontStyle=0;" vertex="1" parent="1">
+        <mxCell id="34" value="s requests Park at next Halt; arrows select adjacent modes. S / sss requests emergency braking. Park requires standstill." style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=14;fontColor=#567080;fontStyle=0;" vertex="1" parent="1">
           <mxGeometry x="32" y="674" width="1360" height="25" as="geometry" />
         </mxCell>
       </root>

@@ -27,6 +27,7 @@ using namespace std::literals::chrono_literals;
 #include "engine-memory.hpp"
 #include "demo-modes.hpp"
 #include "drive-protocol.hpp"
+#include "vehicle-dynamics.hpp"
 #include "demo-tuning.hpp"
 #include "demo-profiles.hpp"
 #include "demo-cpu.hpp"
@@ -108,6 +109,11 @@ public:
                 vsomeip::event_type_e::ET_FIELD, std::chrono::milliseconds::zero(),
                 false, true, nullptr, vsomeip::reliability_type_e::RT_UNKNOWN);
 
+        app->offer_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MOTION_EVENT_ID,
+                std::set<vsomeip::eventgroup_t>{ENGINE_MOTION_EVENTGROUP_ID},
+                vsomeip::event_type_e::ET_FIELD, std::chrono::milliseconds::zero(),
+                false, true, nullptr, vsomeip::reliability_type_e::RT_UNKNOWN);
+
         main_thread = std::thread(&engine_service::run,this);
         cpu_thread = std::thread(&engine_service::run_cpu,this);
         const auto rt = demo_profiles::active().get(controller::Target::Engine,controller::Knob::RtPriority);
@@ -159,7 +165,7 @@ public:
 
     // Call with lock held
     std::shared_ptr<vsomeip::payload> get_reverse_payload() {
-        return payload_with_arg (mode_ == demo_modes::EngineMode::Reverse ? 1 : 0);
+        return payload_with_arg (vehicle_.reversing() ? 1 : 0);
     }
 
     void on_get_reverse(const std::shared_ptr<vsomeip::message> &_message) {
@@ -178,7 +184,7 @@ public:
     // avoids waiting for the next 1 Hz health/mode heartbeat.
     void publish_mode_state(bool force) {
         if (!is_registered.load()) return;
-        const bool reverse = mode_ == demo_modes::EngineMode::Reverse;
+        const bool reverse = vehicle_.reversing();
         if (force || !mode_announced_ || reverse != reverse_announced_) {
             app->notify(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
                         ENGINE_REVERSE_EVENT_ID, get_reverse_payload(), force);
@@ -200,6 +206,24 @@ public:
                     payload_with_arg(mode_ == demo_modes::EngineMode::Parking ? 1u : 0u), true);
     }
 
+    void publish_motion() {
+        if (!is_registered.load()) return;
+        if (++motion_sequence_==0) ++motion_sequence_;
+        auto payload=vsomeip::runtime::get()->create_payload();
+        payload->set_data(drive::encode_motion(vehicle_.motion(motion_sequence_)));
+        app->notify(ENGINE_SERVICE_ID,ENGINE_INSTANCE_ID,ENGINE_MOTION_EVENT_ID,payload,true);
+    }
+
+    // Synchronize legacy mode/parking/reverse fields with the physical model.
+    // Called after integrating or accepting a command, under main_mutex.
+    bool sync_vehicle() {
+        const bool changed=mode_!=vehicle_.mode();
+        if (changed) { mode_=vehicle_.mode(); ++mode_generation_; }
+        publish_mode_state(false);
+        if (changed) publish_parking_hold_state();
+        return changed;
+    }
+
     void on_set_mode(const std::shared_ptr<vsomeip::message> &request) {
         const auto payload=request->get_payload();
         drive::Command cmd;
@@ -210,12 +234,11 @@ public:
         } else if (cmd.status!=drive::Status::Pending) cmd.status=drive::Status::Invalid;
         else {
             std::lock_guard<std::mutex> lock(main_mutex);
-            if (lease_.apply(cmd.mode,drive::Lease::Clock::now())) {
-                mode_=lease_.mode(); ++mode_generation_;
-                publish_mode_state(false); publish_parking_hold_state();
-            }
+            const auto before=vehicle_.motion(1);
+            cmd.status=vehicle_.apply(cmd.mode,cmd.flags,drive::Lease::Clock::now());
+            sync_vehicle();
+            if (before.mode!=vehicle_.mode() || before.emergency!=vehicle_.emergency()) publish_motion();
             main_condition.notify_all();
-            cmd.status=drive::Status::Ok;
         }
         auto reply=vsomeip::runtime::get()->create_response(request);
         auto data=vsomeip::runtime::get()->create_payload();
@@ -368,26 +391,33 @@ public:
     void run() {
         demo_health::Message health;
         auto next_health_report=demo_cpu::Clock::now();
+        auto next_motion_report=next_health_report;
+        auto previous_tick=next_health_report;
         std::uint64_t prepared_generation=0, prepared_bytes=UINT64_MAX;
         std::unique_lock<std::mutex> lock(main_mutex);
         if (!main_running) return;
         // No autonomous journey in Engine; start parked.
         offer();
-        publish_mode_state(true); publish_parking_hold_state();
+        publish_mode_state(true); publish_parking_hold_state(); publish_motion();
         std::cout << "ENGINE: fixed CPU period=" << cpu_config_.period_ms
                   << "ms cycle_deadline=" << cpu_config_.deadline_ms << "ms peak_budget="
                   << tuning_.read().cpu_ms << "ms" << std::endl;
         while (main_running) {
             const auto now=demo_cpu::Clock::now();
-            if (refresh_fields.exchange(false)) {
-                publish_mode_state(true);
-                publish_parking_hold_state();
+            const bool was_emergency=vehicle_.emergency();
+            if (now-previous_tick>std::chrono::milliseconds(100))
+                std::cerr << "ENGINE: vehicle simulation late by " << demo_cpu::ms(now-previous_tick) << "ms (elapsed time)\n";
+            previous_tick=now;
+            vehicle_.advance(now);
+            bool changed=sync_vehicle();
+            if (!was_emergency && vehicle_.emergency()) {
+                std::cerr << "ENGINE: drive lease expired; emergency braking\n";
+                changed=true;
             }
-            bool changed=lease_.expire(now);
-            if (changed) {
-                mode_=lease_.mode(); ++mode_generation_;
-                publish_mode_state(false); publish_parking_hold_state();
-                std::cerr << "ENGINE: drive lease expired; parking\n";
+            const bool refresh=refresh_fields.exchange(false);
+            if (refresh) { publish_mode_state(true); publish_parking_hold_state(); }
+            if (refresh || changed || now>=next_motion_report) {
+                publish_motion(); next_motion_report=now+std::chrono::milliseconds(200);
             }
             const auto settings=tuning_.read();
             const auto bytes=std::uint64_t(settings.ram_mib)*1048576ULL;
@@ -405,6 +435,9 @@ public:
                 }
                 health.phase_late_ms=demo_health::kUnknown; // journey timing now belongs to the UI
                 demo_cpu::log("ENGINE",health);
+                std::cout << "ENGINE: motion " << demo_modes::name(mode_) << " "
+                          << vehicle_.motion(1).kmh() << " km/h"
+                          << (vehicle_.emergency()?" emergency":"") << std::endl;
                 next_health_report=now+std::chrono::seconds(1);
             }
             if (heartbeat || changed) {
@@ -428,7 +461,7 @@ public:
             }
             // No CPU work or RAM allocation in the control loop. The demo
             // mutex can still deliberately block it. Wake on mode/tuning.
-            main_condition.wait_until(lock,std::min(lease_.deadline(),next_health_report));
+            main_condition.wait_until(lock, now+std::chrono::milliseconds(20));
         }
     }
 
@@ -443,7 +476,8 @@ private:
 
     // Engine state:
     demo_modes::EngineMode mode_;
-    drive::Lease lease_;
+    drive::Vehicle vehicle_{drive::Lease::Clock::now()};
+    std::uint32_t motion_sequence_=0;
     std::uint64_t mode_generation_=1;
     bool mode_announced_ = false;
     bool reverse_announced_ = false;

@@ -10,6 +10,7 @@
 
 #include "demo-health.hpp"
 #include "demo-modes.hpp"
+#include "drive-protocol.hpp"
 
 // Independent of vsomeip and ncurses so the state model can be tested alone.
 namespace mm_ui {
@@ -200,6 +201,9 @@ struct ClientState {
     bool mode_field_seen = false;
     bool mode_stale = false;
     std::chrono::steady_clock::time_point mode_received_at{};
+    drive::Motion motion;
+    bool motion_seen = false;
+    std::chrono::steady_clock::time_point motion_at{};
     bool parking_hold_seen = false;
     bool parking_hold_enabled = false;
 
@@ -394,6 +398,7 @@ struct ClientState {
         if (!online) {
             direction = Direction::Unknown;
             mode_field_seen = false;
+            motion_seen = false;
             mode_stale = false;
             parking_hold_seen = false;
             parking_hold_enabled = false;
@@ -494,6 +499,23 @@ struct ClientState {
             ++generation;
     }
 
+    bool motion_fresh(std::chrono::steady_clock::time_point now) const {
+        return engine.availability==Availability::Available && motion_seen && now-motion_at<=drive::kMotionFresh;
+    }
+    void motion_event(const drive::Motion &value, std::chrono::steady_clock::time_point now) {
+        if (engine.availability==Availability::Unavailable ||
+            (motion_seen && !drive::newer(value.sequence,motion.sequence))) return;
+        const bool changed=!motion_seen || motion.kmh()!=value.kmh() ||
+            motion.stopped!=value.stopped || motion.emergency!=value.emergency ||
+            motion.reversing()!=value.reversing() || !motion_fresh(now);
+        motion=value; motion_at=now; motion_seen=true;
+        mode_event(value.mode,now);
+        parking_hold_event(value.mode==drive::Mode::Parking && value.stopped);
+        if (changed) ++generation;
+    }
+    bool reversing_now(std::chrono::steady_clock::time_point now) const {
+        return motion_fresh(now) && motion.reversing();
+    }
     void parking_hold_event(bool enabled) {
         if (engine.availability == Availability::Unavailable)
             return;
@@ -507,7 +529,7 @@ struct ClientState {
 
     void refresh_engine_mode(std::chrono::steady_clock::time_point now) {
         if (mode_field_seen && !mode_stale &&
-            now - mode_received_at > std::chrono::seconds(4)) {
+            now - mode_received_at > (motion_seen ? drive::kMotionFresh : std::chrono::milliseconds(4000))) {
             // Keep the last known mode visible (with STALE indication) instead
             // of displaying '? DIR' for seconds between phase changes. The
             // Fast video interlock stays active while its state is unverified.
