@@ -143,11 +143,14 @@ protocol; in this deployment middleware uses its local IPC configuration.
 Engine is authoritative for the applied vehicle mode and actual Parking state. Multimedia
 subscribes to mode, temporarily reducing the radio volume to 30% in Reverse
 and raising normal volume by 10 percentage points in Fast (capped at 100%).
-Sensors subscribes to reverse state and enables the simulated camera only in
-Reverse. The client subscribes to the mode and decides whether to render
+Sensors subscribes to atomic Engine motion and derives the fixed obstacle’s
+clearance from position. The camera remains active through a stop and forward
+clearance. Independent PAR1 range feedback goes to the always-active Controller
+Parking Assistant, which limits reverse speed and latches a protective stop.
+The client subscribes to mode and assist status and decides whether to render
 radio, video, camera, monitor or Controller overlays; it does not invent an
 Engine state when telemetry is stale. The multimedia client owns the journey state machine and Demo Runner. Both
-manual and timed drive commands use the Controller relay; the UI waits for
+manual and timed drive commands use the Controller Guardian; the UI waits for
 the authoritative Engine field rather than changing the displayed mode
 optimistically. Radio/video controls keep their existing direct service paths.
 
@@ -205,12 +208,12 @@ validates intent, mediates direction changes via Halt and confirmed standstill,
 and supervises client renewal, Engine feedback and acknowledgements. Engine
 (`vehicle-dynamics.hpp`) integrates traction, rolling/air resistance and
 braking with monotonic elapsed time. It publishes ATV1 atomic motion at 5 Hz
-alongside legacy fields. Its independent five-second lease triggers emergency
+alongside legacy fields. Its independent five-second lease (600 ms in Reverse) triggers emergency
 braking on loss of Controller/routing. A normal or emergency Park is only
 reported after actual standstill. The UI phase clock waits for confirmed
 transitions; the automatic journey does not bypass the Guardian.
 
-See [Vehicle model and Guardian](VEHICLE-DYNAMICS.md) for parameters,
+See [Parking assistant](PARKING-ASSISTANT.md) and [Vehicle model and Guardian](VEHICLE-DYNAMICS.md) for parameters,
 state transitions, timing, protocol and fault experiments. The 60-second
 cycle timing in the UML above is nominal and the diagram shows **client
 intent**, not the physical state machine. These mechanisms remain best-effort

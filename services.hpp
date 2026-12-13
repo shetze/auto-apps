@@ -12,6 +12,8 @@
 #define CONTROLLER_DRIVE_METHOD_ID 0x0003
 #define CONTROLLER_EVENTGROUP_ID 0x4010
 #define CONTROLLER_STATUS_EVENT_ID 0x8010
+#define CONTROLLER_PARKING_EVENT_ID 0x8011
+#define CONTROLLER_PARKING_EVENTGROUP_ID 0x4011
 // QM-local systemd agent, never allowed to modify host/root units.
 #define CONTROLLER_AGENT_SERVICE_ID 0x1005
 #define CONTROLLER_AGENT_INSTANCE_ID 1
@@ -60,10 +62,10 @@
 #define ENGINE_HEALTH_EVENTGROUP_ID 0x4003
 #define ENGINE_HEALTH_EVENT_ID 0x8000 + 2
 // Authoritative Slow/Reverse/Fast/Parking/Halt field, with a 1 Hz heartbeat.
-// The legacy reverse boolean above stays available to sensors-service.
+// The legacy reverse boolean above remains available to consumers.
 #define ENGINE_MODE_EVENTGROUP_ID 0x4008
 #define ENGINE_MODE_EVENT_ID 0x8000 + 3
-// Atomic mode/signed speed/standstill/emergency FIELD, 5 Hz.
+// Atomic mode/signed speed/standstill/emergency/position/parking origin FIELD, 5 Hz.
 #define ENGINE_MOTION_EVENTGROUP_ID 0x400b
 #define ENGINE_MOTION_EVENT_ID 0x8005
 // Actual Parking state (FIELD, same eventgroup as Engine mode).
@@ -82,6 +84,8 @@
 #define SENSORS_CAMERA_STATUS_EVENT_ID 0x8003
 #define SENSORS_HEALTH_EVENTGROUP_ID 0x4009
 #define SENSORS_HEALTH_EVENT_ID 0x8004
+#define SENSORS_REAR_RANGE_EVENT_ID 0x8005
+#define SENSORS_REAR_RANGE_EVENTGROUP_ID 0x400c
 
 static uint32_t inline
 payload_get_arg(std::shared_ptr<vsomeip::payload> its_payload)

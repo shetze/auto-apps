@@ -2,6 +2,7 @@
 #include "controller-protocol.hpp"
 #include "demo-modes.hpp"
 #include <string>
+#include <algorithm>
 #include <cmath>
 #include <chrono>
 
@@ -10,17 +11,22 @@ namespace drive {
 using Mode = demo_modes::EngineMode;
 using Status = controller::Status;
 constexpr std::uint32_t kMagic = 0x41544431u; // ATD1 (fixed message-type identifier)
-constexpr std::size_t kBytes = 20;
+constexpr std::size_t kBytes = 24;
+constexpr std::uint32_t kMaxReverseMmS = 2778;
+constexpr auto kReverseLease=std::chrono::milliseconds(600);
+constexpr auto kReverseRenewal=std::chrono::milliseconds(150);
 constexpr std::uint32_t kRenew = 1u, kEmergency = 2u;
 struct Command {
     std::uint32_t serial = 0;
     Mode mode = Mode::Parking;
     Status status = Status::Pending;
     std::uint32_t flags = 0;
+    // Only the Controller may set a nonzero reverse speed ceiling.
+    std::uint32_t reverse_limit_mm_s = 0;
 };
 inline controller::Bytes encode(const Command &c) {
     controller::Bytes b;
-    for (auto v : {kMagic,c.serial,static_cast<std::uint32_t>(c.mode),static_cast<std::uint32_t>(c.status),c.flags})
+    for (auto v : {kMagic,c.serial,static_cast<std::uint32_t>(c.mode),static_cast<std::uint32_t>(c.status),c.flags,c.reverse_limit_mm_s})
         controller::put(b,v);
     return b;
 }
@@ -31,20 +37,31 @@ inline bool decode(const std::uint8_t *p,std::size_t n,Command &c) {
     const auto flags=controller::get(p+16);
     if (flags>kEmergency || (flags==kEmergency && mode!=Mode::Parking) ||
         (flags==kRenew && mode==Mode::Parking)) return false;
-    c={controller::get(p+4),mode,static_cast<Status>(controller::get(p+12)),flags}; return true;
+    const auto limit=controller::get(p+20);
+    if (limit>kMaxReverseMmS || (limit && mode!=Mode::Reverse)) return false;
+    c={controller::get(p+4),mode,static_cast<Status>(controller::get(p+12)),flags,limit}; return true;
 }
 // Atomic Engine feedback: signed mm/s, exact standstill and emergency latch.
 // A fresh sequence is required for every heartbeat, including standstill.
 constexpr std::uint32_t kMotionMagic=0x41545631u; // ATV1
-constexpr std::size_t kMotionBytes=20;
+constexpr std::size_t kMotionBytes=36;
 constexpr auto kMotionFresh=std::chrono::milliseconds(1000);
 struct Motion {
     std::uint32_t sequence=0;
     Mode mode=Mode::Parking;
     std::int32_t speed_mm_s=0;
     bool stopped=true, emergency=false;
+    std::int64_t position_mm=0; // signed longitudinal position in the simulated world
+    std::int64_t parking_origin_mm=0; // origin of the current virtual parking scene
     bool reversing() const { return mode==Mode::Reverse || speed_mm_s<0; }
     int kmh() const { return static_cast<int>(std::lround(speed_mm_s*0.0036)); }
+    std::string display_kmh() const {
+        if(!stopped && std::abs(speed_mm_s)<278) {
+            const int tenths=std::max(1,static_cast<int>(std::lround(std::abs(speed_mm_s)*0.036)));
+            return std::string(speed_mm_s<0?"-":"")+std::to_string(tenths/10)+"."+std::to_string(tenths%10);
+        }
+        return std::to_string(kmh());
+    }
 };
 inline bool newer(std::uint32_t a,std::uint32_t b) {
     return a!=b && std::uint32_t(a-b)<0x80000000u;
@@ -52,7 +69,11 @@ inline bool newer(std::uint32_t a,std::uint32_t b) {
 inline controller::Bytes encode_motion(const Motion &m) {
     controller::Bytes b;
     for (auto v:{kMotionMagic,m.sequence,static_cast<std::uint32_t>(m.mode),
-                 static_cast<std::uint32_t>(m.speed_mm_s),(m.stopped?1u:0u)|(m.emergency?2u:0u)}) controller::put(b,v);
+                 static_cast<std::uint32_t>(m.speed_mm_s),(m.stopped?1u:0u)|(m.emergency?2u:0u),
+                 static_cast<std::uint32_t>(static_cast<std::uint64_t>(m.position_mm)>>32),
+                 static_cast<std::uint32_t>(m.position_mm),
+                 static_cast<std::uint32_t>(static_cast<std::uint64_t>(m.parking_origin_mm)>>32),
+                 static_cast<std::uint32_t>(m.parking_origin_mm)}) controller::put(b,v);
     return b;
 }
 inline bool decode_motion(const std::uint8_t *p,std::size_t n,Motion &m) {
@@ -66,7 +87,14 @@ inline bool decode_motion(const std::uint8_t *p,std::size_t n,Motion &m) {
         (mode==Mode::Reverse && signed_speed>0) ||
         ((mode==Mode::Slow || mode==Mode::Fast) && signed_speed<0) ||
         ((flags&2u) && mode!=Mode::Halt && mode!=Mode::Parking)) return false;
-    m={controller::get(p+4),mode,static_cast<std::int32_t>(signed_speed),bool(flags&1u),bool(flags&2u)};
+    const auto read_position=[](const std::uint8_t *q) {
+        const auto pos=(std::uint64_t(controller::get(q))<<32)|controller::get(q+4);
+        return pos<=0x7fffffffffffffffULL?static_cast<std::int64_t>(pos):-1-static_cast<std::int64_t>(~pos);
+    };
+    const auto signed_pos=read_position(p+20),origin=read_position(p+28);
+    // Bound the demo world to +/- 1 million km, including arithmetic in Sensors.
+    if (signed_pos < -1000000000000LL || signed_pos > 1000000000000LL || origin < 0 || origin > 1000000000000LL) return false;
+    m={controller::get(p+4),mode,static_cast<std::int32_t>(signed_speed),bool(flags&1u),bool(flags&2u),signed_pos,origin};
     return true;
 }
 // A lost UI, Controller or routing session must not leave the simulated car
@@ -138,6 +166,10 @@ public:
             manual(mode()==Mode::Halt ? Mode::Parking : Mode::Halt);
         }
     }
+    bool finish_reverse(Time now) {
+        if (!automatic_ || mode()!=Mode::Reverse) return false;
+        last_tick_=now; return cycle_.finish_reverse(now);
+    }
     bool advance(Time now,bool settled=true) {
         if (!automatic_) return false;
         if (!settled) { cycle_.delay(now-last_tick_); last_tick_=now; return false; }
@@ -200,7 +232,7 @@ public:
         pending_=true; dirty_=false; sent_once_=true; return true;
     }
     bool observe(const Command &answer) {
-        if (!pending_||answer.serial!=current_.serial||answer.mode!=current_.mode||answer.flags!=current_.flags||answer.status==Status::Pending) return false;
+        if (!pending_||answer.serial!=current_.serial||answer.mode!=current_.mode||answer.flags!=current_.flags||answer.reverse_limit_mm_s!=current_.reverse_limit_mm_s||answer.status==Status::Pending) return false;
         pending_=false;
         if (answer.status!=Status::Ok) {
             // A queued emergency Park must not be discarded just because the

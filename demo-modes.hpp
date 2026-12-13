@@ -78,6 +78,11 @@ public:
         }
         return changed;
     }
+    // An acknowledged parking-assist stop completes the departure's reverse phase.
+    bool finish_reverse(Time now) {
+        if (held_ || !departing_ || phase_index_!=0) return false;
+        deadline_=now; return advance(now);
+    }
     bool set_parking_hold(bool requested, Time now) {
         if (requested == hold_requested_) return false;
         hold_requested_ = requested;

@@ -13,19 +13,19 @@ int main() {
     Activation activation;
     assert(activation.state() == CameraState::Fault);
     assert(!activation.active());
-    activation.engine_reverse(true); // ignored before engine discovery
+    activation.engine_motion({1,drive::Mode::Reverse,-1000,false,false,-1000}); // ignored before engine discovery
     assert(!activation.active());
     activation.engine_availability(true);
     assert(activation.state() == CameraState::Fault); // no direction yet
-    activation.engine_reverse(false);
+    activation.engine_motion({2,drive::Mode::Parking,0,true,false,0});
     assert(activation.state() == CameraState::Inactive);
-    activation.engine_reverse(true);
+    activation.engine_motion({3,drive::Mode::Reverse,-1000,false,false,-1000});
     assert(activation.state() == CameraState::Active);
     const auto epoch = activation.epoch();
 
     SimulationConfig config;
-    auto frame = simulate_camera(config, 16, epoch, 1);
-    auto ranges = simulate_ultrasonic(16, epoch, 1);
+    auto frame = simulate_camera(config, 1600, epoch, 1);
+    auto ranges = simulate_ultrasonic(1600, epoch, 1);
     assert(frame.width == 100 && frame.height == 30 && frame.cells.size() == 3000);
     assert(ranges.valid_mask == 0x0f);
     for (auto distance : ranges.millimeters)
@@ -112,7 +112,7 @@ int main() {
 
     config.width = 160;
     config.height = 50;
-    frame = simulate_camera(config, 38, epoch, 44);
+    frame = simulate_camera(config, 3800, epoch, 44);
     assert(frame.cells.size() == 160u * 50u);
     const auto big_encoded = encode(frame);
     assert(decode(big_encoded.data(), big_encoded.size(), decoded));

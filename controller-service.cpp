@@ -108,6 +108,20 @@ public:
         app_->request_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MOTION_EVENT_ID,
                 std::set<vsomeip::eventgroup_t>{ENGINE_MOTION_EVENTGROUP_ID},vsomeip::event_type_e::ET_FIELD);
         app_->subscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MOTION_EVENTGROUP_ID);
+        app_->register_message_handler(SENSORS_SERVICE_ID,SENSORS_INSTANCE_ID,SENSORS_REAR_RANGE_EVENT_ID,
+                [this](const std::shared_ptr<vsomeip::message> &msg) {
+                    const auto p=msg->get_payload(); parking::Range r;
+                    if (!p || !parking::decode(p->get_data(),p->get_length(),r)) return;
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    if (registered_ && state_.nodes[3].available) guardian_.observe_range(r,Clock::now());
+                });
+        app_->request_event(SENSORS_SERVICE_ID,SENSORS_INSTANCE_ID,SENSORS_REAR_RANGE_EVENT_ID,
+                std::set<vsomeip::eventgroup_t>{SENSORS_REAR_RANGE_EVENTGROUP_ID},vsomeip::event_type_e::ET_FIELD,
+                vsomeip::reliability_type_e::RT_RELIABLE);
+        app_->subscribe(SENSORS_SERVICE_ID,SENSORS_INSTANCE_ID,SENSORS_REAR_RANGE_EVENTGROUP_ID);
+        app_->offer_event(CONTROLLER_SERVICE_ID,CONTROLLER_INSTANCE_ID,CONTROLLER_PARKING_EVENT_ID,
+                std::set<vsomeip::eventgroup_t>{CONTROLLER_PARKING_EVENTGROUP_ID},vsomeip::event_type_e::ET_FIELD,
+                std::chrono::milliseconds::zero(),false,true,nullptr,vsomeip::reliability_type_e::RT_UNKNOWN);
         app_->offer_event(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
                 CONTROLLER_STATUS_EVENT_ID,
                 std::set<vsomeip::eventgroup_t>{CONTROLLER_EVENTGROUP_ID},
@@ -119,6 +133,7 @@ public:
                         std::lock_guard<std::mutex> lock(mutex_);
                         state_.nodes[i].available = available ? 1u : 0u;
                         if (i==1 && !available) { guardian_.disconnect(); drive_pending_=false; drive_sent_=false; }
+                        if (i==3 && !available) guardian_.sensor_lost();
                         if (!available) {
                     state_.nodes[i].health = 4;
                     state_.nodes[i].cpu = controller::CpuDiagnostics{}; state_.nodes[i].shared_mutex={};
@@ -225,7 +240,7 @@ private:
             cmd.status==drive::Status::Pending) return;
         std::lock_guard<std::mutex> lock(mutex_);
         if (!drive_pending_ || cmd.serial!=engine_command_.serial || cmd.mode!=engine_command_.mode ||
-            cmd.flags!=engine_command_.flags) return;
+            cmd.flags!=engine_command_.flags || cmd.reverse_limit_mm_s!=engine_command_.reverse_limit_mm_s) return;
         drive_pending_=false;
         if (cmd.status!=drive::Status::Ok) {
             guardian_.trip(); drive_sent_=false;
@@ -234,6 +249,8 @@ private:
     }
     void drive_loop() {
         std::unique_lock<std::mutex> lock(mutex_);
+        auto next_report=Clock::time_point{};
+        auto previous=parking::State::Inactive;
         while (running_) {
             const auto now=Clock::now();
             if (registered_ && state_.nodes[1].available) {
@@ -245,20 +262,22 @@ private:
                 const auto action=guardian_.tick(now);
                 if (!was_fault && guardian_.fault())
                     std::cerr << "CONTROLLER DRIVE: supervision timeout; emergency braking\n";
-                const bool changed=!drive_sent_ || action.mode!=engine_command_.mode ||
+                const bool mode_changed=!drive_sent_ || action.mode!=engine_command_.mode ||
                     action.emergency!=(engine_command_.flags==drive::kEmergency);
+                const bool changed=mode_changed || action.reverse_limit_mm_s!=engine_command_.reverse_limit_mm_s;
+                const bool urgent=action.emergency || (mode_changed && (action.mode==drive::Mode::Halt || action.mode==drive::Mode::Parking));
                 // A braking action supersedes a pending motion request. A
                 // regular renewal never supersedes an unacknowledged one.
-                if (changed)
+                if (changed && (!drive_pending_ || urgent))
                     std::cerr << "CONTROLLER DRIVE: authorize " << demo_modes::name(action.mode)
-                              << (action.emergency?" (emergency)":"")
+                              << (action.emergency?" (emergency)":"") << " cap=" << action.reverse_limit_mm_s << " mm/s"
                               << "; feedback=" << (guardian_.fresh(now)?std::to_string(guardian_.motion().kmh())+" km/h":"STALE") << '\n';
-                if (changed || (!drive_pending_ && action.mode!=drive::Mode::Parking &&
-                                now-drive_sent_at_>=std::chrono::milliseconds(500))) {
+                if ((changed && (!drive_pending_ || urgent)) || (!drive_pending_ && action.mode!=drive::Mode::Parking &&
+                                now-drive_sent_at_>=(action.mode==drive::Mode::Reverse?drive::kReverseRenewal:std::chrono::milliseconds(500)))) {
                     if (++engine_serial_==0) ++engine_serial_;
                     const auto flags=action.emergency?drive::kEmergency:
-                        !changed && action.mode!=drive::Mode::Parking?drive::kRenew:0u;
-                    engine_command_={engine_serial_,action.mode,drive::Status::Pending,flags};
+                        !mode_changed && action.mode!=drive::Mode::Parking?drive::kRenew:0u;
+                    engine_command_={engine_serial_,action.mode,drive::Status::Pending,flags,action.reverse_limit_mm_s};
                     drive_pending_=drive_sent_=true; drive_sent_at_=now;
                     auto request=vsomeip::runtime::get()->create_request();
                     request->set_service(ENGINE_SERVICE_ID); request->set_instance(ENGINE_INSTANCE_ID);
@@ -268,6 +287,15 @@ private:
                     lock.unlock(); app_->send(request); lock.lock();
                 }
             } else guardian_.disconnect();
+            const auto pa=state_.nodes[1].available?guardian_.parking_state():parking::State::Fault;
+            if (registered_ && (pa!=previous || now>=next_report)) {
+                if (++parking_sequence_==0) ++parking_sequence_;
+                if(pa!=previous) std::cerr << "CONTROLLER PARKING: " << parking::label(pa) << '\n';
+                previous=pa; next_report=now+std::chrono::milliseconds(200);
+                auto data=vsomeip::runtime::get()->create_payload();
+                data->set_data(parking::encode(parking::Report{parking_sequence_,pa}));
+                lock.unlock(); app_->notify(CONTROLLER_SERVICE_ID,CONTROLLER_INSTANCE_ID,CONTROLLER_PARKING_EVENT_ID,data); lock.lock();
+            }
             cv_.wait_for(lock,std::chrono::milliseconds(50),[&]{return !running_;});
         }
     }
@@ -799,6 +827,7 @@ private:
     std::array<Clock::time_point,4> window_times_{};
     std::deque<controller::Command> queued_;
     drive::Guardian guardian_;
+    std::uint32_t parking_sequence_=0;
     drive::Command engine_command_;
     std::uint32_t engine_serial_=0;
     bool drive_pending_=false,drive_sent_=false;

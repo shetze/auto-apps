@@ -111,10 +111,11 @@ private:
     std::uint64_t generation_ = 0;
 };
 
-// Reverse is sourced from engine-service, not inferred from a sensor frame.
-inline bool show_reverse_camera(bool engine_reverse, bool monitor_visible,
+// Caller supplies authoritative reverse motion OR the fresh camera activation
+// latch from Sensors; do not infer activation from a received image.
+inline bool show_reverse_camera(bool camera_requested, bool monitor_visible,
                                 bool video_visible) {
-    return engine_reverse && (monitor_visible || video_visible);
+    return camera_requested && (monitor_visible || video_visible);
 }
 
 } // namespace sensors

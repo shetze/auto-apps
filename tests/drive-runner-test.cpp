@@ -15,9 +15,9 @@ int main(int argc,char **argv) {
     const Time t{};
     drive::Command cmd{42,Mode::Fast,Status::Pending},decoded;
     auto bytes=drive::encode(cmd);
-    assert(bytes.size()==20 && drive::decode(bytes.data(),bytes.size(),decoded));
+    assert(bytes.size()==drive::kBytes && drive::decode(bytes.data(),bytes.size(),decoded));
     assert(decoded.serial==42 && decoded.mode==Mode::Fast && decoded.status==Status::Pending);
-    for (auto size:{0u,16u,19u,21u}) assert(!drive::decode(bytes.data(),size,decoded));
+    for (auto size:{0u,16u,19u,20u,23u,25u}) assert(!drive::decode(bytes.data(),size,decoded));
     auto invalid=bytes;invalid[11]=5;assert(!drive::decode(invalid.data(),invalid.size(),decoded));
     invalid=bytes;invalid[15]=9;assert(!drive::decode(invalid.data(),invalid.size(),decoded));
     invalid=bytes;invalid[7]=0;assert(!drive::decode(invalid.data(),invalid.size(),decoded));

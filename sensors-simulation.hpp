@@ -11,10 +11,10 @@ struct SimulationConfig {
 };
 
 // Pure deterministic simulation: no real camera, capture device or USB access.
-// The same step drives the moving rear-view scene and the ultrasonic echoes.
-Ultrasonic simulate_ultrasonic(std::uint32_t step, std::uint32_t epoch,
+// The same signed obstacle clearance drives the scene and ultrasonic echoes.
+Ultrasonic simulate_ultrasonic(std::int32_t distance_mm, std::uint32_t epoch,
                                std::uint32_t sequence);
-CameraFrame simulate_camera(const SimulationConfig &config, std::uint32_t step,
+CameraFrame simulate_camera(const SimulationConfig &config, std::int32_t distance_mm,
                             std::uint32_t epoch, std::uint32_t sequence);
 
 } // namespace sensors

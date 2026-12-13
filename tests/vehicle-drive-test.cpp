@@ -13,11 +13,11 @@ int main() {
     Guardian guardian;
     std::uint32_t seq=0, serial=0;
     auto sample=[&](Lease::Time now){ vehicle.advance(now); auto m=vehicle.motion(++seq);
-        assert(guardian.observe(m,now)); return m; };
+        assert(guardian.observe(m,now)); assert(guardian.observe_range({m.sequence,m.position_mm,100000},now)); return m; };
     auto request=[&](Mode mode,Lease::Time now,std::uint32_t flags=0){
         return guardian.request({++serial,mode,Status::Pending,flags},now); };
     auto apply=[&](Lease::Time now){ auto a=guardian.tick(now);
-        assert(vehicle.apply(a.mode,a.emergency?kEmergency:0,now)==Status::Ok); return a; };
+        assert(vehicle.apply(a.mode,a.emergency?kEmergency:0,now,a.reverse_limit_mm_s)==Status::Ok); return a; };
     assert(request(Mode::Slow,t)==Status::Unavailable);
     sample(t); assert(!guardian.fresh(t)); sample(t+200ms);
     assert(request(Mode::Fast,t+200ms)==Status::Invalid);
@@ -96,15 +96,16 @@ int main() {
     racing.observe({3,Mode::Parking,0,true,true},t+400ms);
     assert(!racing.tick(t+400ms).emergency);
     racing.observe({4,Mode::Parking,0,true,false},t+600ms);
+    racing.observe_range({4,0,6000},t+600ms);
     assert(racing.request({4,Mode::Reverse,Status::Pending,0},t+600ms)==Status::Ok);
     Vehicle stale_renewal(t);
     assert(stale_renewal.apply(Mode::Slow,0,t)==Status::Ok);
     assert(stale_renewal.apply(Mode::Halt,0,t+1s)==Status::Ok);
     assert(stale_renewal.apply(Mode::Slow,kRenew,t+1100ms)==Status::Denied);
     // Signed atomic telemetry + strict validation and UI stale behavior.
-    Motion source{42,Mode::Halt,-1234,false,true}, decoded;
+    Motion source{42,Mode::Halt,-1234,false,true,-4567,8901}, decoded;
     auto bytes=encode_motion(source);
-    assert(decode_motion(bytes.data(),bytes.size(),decoded)&&decoded.speed_mm_s==-1234 && decoded.emergency);
+    assert(decode_motion(bytes.data(),bytes.size(),decoded)&&decoded.speed_mm_s==-1234 && decoded.emergency && decoded.position_mm==-4567 && decoded.parking_origin_mm==8901);
     assert(!decode_motion(bytes.data(),19,decoded));
     auto bad=bytes;bad[19]=3;assert(!decode_motion(bad.data(),bad.size(),decoded));
     bad=bytes;bad[11]=3;assert(!decode_motion(bad.data(),bad.size(),decoded));

@@ -116,7 +116,7 @@ release the held blocks.
 
 A lost client stops renewing its drive intent. The Controller watchdog
 initiates emergency braking; if the Controller or routing is also lost,
-Engine independently brakes when its five-second lease expires. Observe
+Engine independently brakes when its five-second lease expires (600 ms in Reverse). Observe
 `journalctl -u engine.service -f` and `journalctl -u controller.service -f`
 from Root to verify speed, brake reaction and PARK after a client kill.
 See [Vehicle model](VEHICLE-DYNAMICS.md); this is a best-effort demo fallback,

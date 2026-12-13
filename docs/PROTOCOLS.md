@@ -69,12 +69,12 @@ need a request argument; the UI's generic request helper sends a scalar.
 The older scalar helpers read the first four bytes and return zero for a
 short payload; they are not the strict structured decoders described below.
 
-#### ATD1 drive command (20 bytes)
+#### ATD1 drive command (24 bytes)
 
-All five words are unsigned 32-bit network order. The same payload type is
+All six words are unsigned 32-bit network order. The same payload type is
 used on client→Controller and Controller→Engine method `0x0003`; Controller
 allocates its own Engine serials. The fixed magic is unchanged, and the old
-16-byte layout is rejected. Only `Pending` is valid for a request.
+16- and 20-byte layouts are rejected. Only `Pending` is valid for a request.
 
 | Offset | Field | Value |
 | ---: | --- | --- |
@@ -83,23 +83,24 @@ allocates its own Engine serials. The fixed magic is unchanged, and the old
 | 8 | mode | 0 Slow, 1 Reverse, 2 Fast, 3 Parking, 4 Halt |
 | 12 | status | 5 Pending; 0 Ok, 1 Invalid, 2 Unavailable, 3 Denied, 4 Failed, 8 Timeout; other shared status values reserved |
 | 16 | flags | 0 new intent/command, 1 renewal of non-Park, 2 emergency Park; all other values invalid |
+| 20 | reverse ceiling | 0 for QM intent or non-Reverse; 1–2778 mm/s for authorized Engine Reverse commands |
 
 Controller permits the configured multimedia client ID `0x1002`, Engine
 permits Controller ID `0x1004`. These are demo consistency checks, not
 cryptographic authentication or proof of partition isolation. Controller
 acknowledges admission of the requested intent, not completed execution.
 The Guardian issues independent Engine commands and correlates their serial,
-mode and flags. Emergency supersedes an outstanding motion command; a late
+mode, flags and reverse ceiling. The Controller rejects a nonzero ceiling in QM intent; Engine rejects Reverse without a nonzero ceiling. Emergency supersedes an outstanding motion command; a late
 response cannot match the new pending command. Engine feedback determines
 actual motion. The client renews non-Park intent at 1 Hz (3 s Controller
 lease); the Controller renews authorized non-Park commands nominally every
-500 ms (5 s Engine lease), monitors a 1 s Engine ACK deadline and 1 s
+500 ms (5 s Engine lease), except Reverse at 150 ms (600 ms Engine lease). It monitors a 1 s Engine ACK deadline and 1 s
 motion freshness. Loss of either lease results in emergency braking, not an
 instantaneous speed change. A renewal cannot start a new journey after a
 fault or restart. Mixed builds are unsupported. Driving is independent of
 resource tuning. See [Driving and physical model](VEHICLE-DYNAMICS.md).
 
-#### ATV1 Engine motion FIELD (20 bytes)
+#### ATV1 Engine motion FIELD (36 bytes)
 
 | Offset | Field | Value |
 | ---: | --- | --- |
@@ -108,6 +109,8 @@ resource tuning. See [Driving and physical model](VEHICLE-DYNAMICS.md).
 | 8 | mode | applied Engine mode, same enum as ATD1 |
 | 12 | velocity | signed 32-bit two's-complement mm/s (forward positive) |
 | 16 | flags | bit 0 exact standstill; bit 1 emergency latch; remaining bits zero |
+| 20 | position | signed 64-bit two’s-complement mm (forward positive) |
+| 28 | parking origin | signed 64-bit mm; origin of current virtual parking scene (nonnegative) |
 
 Nominally published at 5 Hz, additionally on mode changes and reconnect.
 A nonzero velocity that rounds below one mm/s is encoded as ±1 to preserve
@@ -116,7 +119,7 @@ emergency can only accompany HALT/PARK. Receivers reject invalid lengths,
 flags, inconsistent signs and unreasonable speeds. Duplicate/out-of-order
 sequence numbers cannot refresh the observation age. Controller requires two
 successive fresh samples after connection or a gap before admitting motion.
-The legacy mode/parking fields remain available at 1 Hz and the reverse
+The old 20-byte motion layout is rejected. The legacy mode/parking fields remain available at 1 Hz and the reverse
 field covers selected Reverse **or physical reverse motion** until stopped.
 
 ### 2.2 Fields and events (publish/subscribe)
@@ -129,16 +132,32 @@ field covers selected Reverse **or physical reverse motion** until stopped.
 | | `0x8004` | `0x4001` | Artist (raw string bytes) |
 | | `0x8005` | `0x4004` | ATH1 health |
 | | `0x8006` | `0x400a` | VFR1 video frame (reliable EVENT, not a FIELD) |
-| `0x1001` Engine | `0x8001` | `0x4002` | Scalar reverse state (0/1), used by Sensors |
+| `0x1001` Engine | `0x8001` | `0x4002` | Legacy scalar reverse state (0/1) |
 | | `0x8002` | `0x4003` | ATH1 health |
 | | `0x8003` | `0x4008` | Scalar engine mode (authoritative) |
 | | `0x8004` | `0x4008` | Scalar actual Parking state (0/1) |
-| | `0x8005` | `0x400b` | ATV1 atomic mode / signed velocity / standstill / emergency FIELD |
+| | `0x8005` | `0x400b` | ATV1 atomic mode / signed velocity / standstill / emergency / position / parking origin FIELD |
 | `0x1003` Sensors | `0x8001` | `0x4005` | CAM1 camera frame |
 | | `0x8002` | `0x4006` | ULT1 ultrasonic distances |
 | | `0x8003` | `0x4007` | CST1 camera state |
 | | `0x8004` | `0x4009` | ATH1 health |
+| | `0x8005` | `0x400c` | PAR1 rear clearance, independent of camera activation |
 | `0x1004` Controller | `0x8010` | `0x4010` | ATS1 full status snapshot, nominally 1 Hz |
+| | `0x8011` | `0x4011` | PAS1 parking assist state, nominally 5 Hz |
+
+**PAR1 rear clearance (20 bytes):** big-endian magic `0x50415231` (offset 0),
+nonzero source ATV1 sequence (4), signed 64-bit sampled position in mm (8),
+signed 32-bit clearance in mm (16). Negative clearance represents penetration;
+range saturates at ±100 m. Sensors publishes only on new, fresh Engine motion.
+Controller requires an exact recent ATV1 sequence/position match, no more than
+600 ms old, and compensates intervening displacement in the same scene.
+A duplicate sample cannot extend validity. The range is independent of CAM1/ULT1.
+
+**PAS1 parking assist state (12 bytes):** big-endian magic `0x50415331` (0),
+nonzero increasing report sequence (4), state (8): 0 Inactive, 1 Approach,
+2 Limiting, 3 Blocked, 4 Clearing, 5 Fault. Controller publishes it every
+200 ms and on state change. Client expires it after 1 s. Neither report nor
+camera presentation can authorize motion. See [Parking assistant](PARKING-ASSISTANT.md).
 
 Engine modes: `0` Slow, `1` Reverse, `2` Fast, `3` Parking, `4` Halt.
 Reverse state and the mode field remain distinct active interfaces; neither

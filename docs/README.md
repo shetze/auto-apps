@@ -190,14 +190,14 @@ Every drive intent goes from multimedia-client (`0x1002`) to Controller
 (`0x1004`, method `0x0003`). Controller validates the requested mode and
 issues independent authorized commands to Engine (`0x1001`, method `0x0003`).
 The old direct parking-hold SET `0x0002` is retired. Engine publishes atomic
-mode/velocity/standstill/emergency telemetry on `0x8005`/`0x400b` at 5 Hz;
+mode/velocity/standstill/emergency/position/parking-origin telemetry on `0x8005`/`0x400b` at 5 Hz;
 legacy mode `0x8003` and actual Parking `0x8004` remain at 1 Hz. The reverse
 field `0x8001`/`0x4002` and GET method `0x0001` retain their wire layout and
 remain true while Reverse is selected or physical velocity is negative.
 
 Client renews non-Park intent once per second; Controller's three-second
 watchdog detects a lost client. Controller renews authorized Engine commands
-every 500 ms; Engine's five-second watchdog autonomously applies emergency
+every 500 ms (150 ms in Reverse); Engine's five-second watchdog (600 ms in Reverse) autonomously applies emergency
 braking if those commands stop. Parking means actual standstill, not an
 instantaneous change of speed. A fresh explicit intent is needed after a
 fault. See [Vehicle model](VEHICLE-DYNAMICS.md) for timings and limitations.
@@ -241,8 +241,9 @@ radio metadata and synthetic RAM operations retain their separate main thread.
 
 ### sensors-service
 
-This independent simulation service listens to engine direction and generates
-rear-view camera frames plus four ultrasonic distances over local SOME/IP IPC.
+This independent simulation service listens to Engine pose and motion and generates
+rear-view camera frames plus four ultrasonic distances and an independent
+Controller rear-clearance field over local SOME/IP IPC.
 It requires no actual camera or ultrasonic hardware. It additionally publishes
 an independent **1 Hz health heartbeat** (`0x8004`, eventgroup `0x4009`) using
 the same 164-byte `ATH1` format as Engine and Multimedia. Sensors leaves
@@ -261,7 +262,7 @@ are displayed on the screen. `V` opens a full-screen remote ASCII/ANSI video
 library with a minimum terminal size of 100x31 characters (including the status line). Select animations
 with the arrow keys and Enter. Playback loops until `X` returns to the video
 selection; `V` returns directly to radio, and `Q` quits. `ESC` returns to the
-selection while playing and to radio from the selection. With Reverse active, the camera preempts the monitor or video library,
+selection while playing and to radio from the selection. With the parking camera active, it preempts the monitor or video library,
 but not the basic radio view. In **Fast**, an open video library or an active
 animation is replaced by a **static safety notice** (no moving images); the
 server-side playback clock pauses and resumes when a non-Fast mode returns.
@@ -358,31 +359,32 @@ Export Durdraw `.dur` files to ANSI; native `.dur` is not supported.
 ## Simulated rear camera and parking sensors
 
 `sensors-service` is a **simulation only**: it does not open a camera device or
-read real hardware. It listens to the engine's reverse field event via SOME/IP
-and publishes a deterministic rear-view ASCII/ANSI animation together with four
-matching ultrasonic distance readings. Engine-service remains authoritative for
-reverse; sensors-service never changes vehicle direction.
+read real hardware. It listens to atomic Engine pose/motion via SOME/IP and
+renders the FRONT of a stationary obstacle, together with four consistent
+ultrasonic readings. The Controller consumes independent rear clearance and
+limits reverse speed before latching a protective stop. The camera stays
+active at standstill and during departure until the obstacle is 5 m away.
+See [Parking assistant](PARKING-ASSISTANT.md) for rules and experiments.
 
 The multimedia-client uses the following display priority:
 
-| Engine | UI state | Visible content |
+| Vehicle / camera state | UI state | Visible content |
 | --- | --- | --- |
-| Slow / Halt / Parking / Unknown | Radio, monitor closed | Radio |
-| Reverse | Radio, monitor closed | Radio (no camera) |
-| Slow / Halt / Parking / Unknown | Monitor expanded (`M`) | Radio + interference monitor |
-| Reverse | Monitor expanded (`M`) | Full-screen simulated rear camera |
-| Slow / Halt / Parking / Unknown | Video library/player (`V`) | Local animation / browser |
-| Reverse | Video library/player (`V`) | Full-screen simulated rear camera |
+| Any mode | Radio, monitor closed | Radio (no forced camera) |
+| Camera inactive, non-Fast | Monitor expanded (`M`) | Radio + interference monitor |
+| Camera active (including assist stop and clearing) | Monitor expanded (`M`) | Full-screen simulated rear camera |
+| Camera inactive, non-Fast | Video library/player (`V`) | Remote animation / browser |
+| Camera active (including assist stop and clearing) | Video library/player (`V`) | Full-screen simulated rear camera |
 | Fast | Video library/player (`V`) | Static warning |
 | Fast | Radio, monitor closed or expanded | Radio or radio + monitor |
 
 Local animation playback **pauses**, rather than restarting, while the camera
-has priority. On leaving reverse, the same frame and the selection state are
-restored. While reverse is active, `V` may close an open video library and `M`
+has priority. When rear clearance reaches 5 m during forward departure, the selection and playback state are
+restored. While the parking camera is active, `V` may close an open video library and `M`
 may collapse an open monitor; `X` cannot dismiss the automatic camera overlay.
 `Q` still exits. The simple radio display never forces the camera open.
 
-Four independent SOME/IP fields/eventgroups are provided by service
+Five independent SOME/IP fields/eventgroups are provided by service
 `0x1003`, instance `0x0001`:
 
 | Event | Eventgroup | Meaning / wire format |
@@ -391,12 +393,13 @@ Four independent SOME/IP fields/eventgroups are provided by service
 | `0x8002` | `0x4006` | `ULT1`: four ultrasonic distances in mm, validity mask, epoch, sequence |
 | `0x8003` | `0x4007` | `CST1`: inactive/active/fault, epoch and sequence (1 Hz heartbeat) |
 | `0x8004` | `0x4009` | `ATH1`: CPU/RAM health, real sensors-worker CPU share, frame overrun, buffer bytes, health sequence (1 Hz) |
+| `0x8005` | `0x400c` | `PAR1`: rear clearance with source motion sequence and position, independent of camera |
 
 **Transport:** Applications use the shared Unix-domain SOME/IP IPC route
 (`/usr/share/auto-apps/vsomeip-ipc.json`); the sensor service is not exposed as
 an IP/UDP service by this configuration. A 100x30 camera event contains
 approximately 6 KiB of data. The ultrasound event is 5 Hz, and camera frames
-are sent only while the engine reports Reverse. Frames use bounded 2-byte cells
+are sent only while the parking camera is active and Engine motion is fresh. Frames use bounded 2-byte cells
 (printable ASCII + 4-bit foreground and background ANSI color indexes). The
 client renders the received cells directly with ncursesw. Each
 sensor value is simulated and must not be used for real driver assistance or
@@ -408,14 +411,14 @@ By default the camera runs at **100x30, 10 FPS**. Set
 columns and 30–80 rows; FPS may be 1–30. The terminal must fit the native
 frame plus one status row and one ultrasonic footer (minimum 100x32).
 The overlay displays ultrasonic measurements in millimeters; values under
-1500 mm are yellow and under 500 mm red (demo thresholds).
+3000 mm are yellow and at or below 650 mm red (demo thresholds).
 
 On service loss, fault status, expired status heartbeat (3 s), expired frame
 (1.2 s), or expired ultrasonic sample (2 s), the client displays an explicit
 unavailable/stale indication. It never reuses the last frame as live video.
-A camera epoch prevents frames from an earlier Reverse period from being replayed.
+A camera epoch prevents frames from an earlier camera activation period from being replayed.
 The Sensors health event is subscribed independently of the camera, so its
-performance remains visible while Slow/Fast/Halt/Parking have disabled frames.
+performance remains visible when the parking camera is inactive.
 CPU share is measured for the sensors worker thread, not all vsomeip helper
 threads. Allocated RAM denotes the retained camera-frame payload buffer
 capacity, not the resident memory of the entire service. The monitor marks

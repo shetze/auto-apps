@@ -1,11 +1,12 @@
 #pragma once
 
 #include "sensors-protocol.hpp"
+#include "parking-protocol.hpp"
 
 namespace sensors {
 
-// engine-service is the sole source of direction; a lost engine connection
-// immediately disables the simulated camera and invalidates its old epoch.
+// Camera activation follows actual motion and rear clearance; hold the view
+// across standstill and forward departure. Fault invalidates old frames.
 class Activation {
 public:
     void engine_availability(bool online) {
@@ -15,11 +16,14 @@ public:
         update(CameraState::Fault);
     }
 
-    void engine_reverse(bool reverse) {
-        if (!engine_online_)
-            return;
-        update(reverse ? CameraState::Active : CameraState::Inactive);
+    void engine_motion(const drive::Motion &m) {
+        if (!engine_online_) return;
+        const auto d=parking::distance(m);
+        if (m.reversing() || (m.stopped && d<=parking::kReleaseMm)) engaged_=true;
+        if (m.speed_mm_s>0 && d>=parking::kCameraOffMm) engaged_=false;
+        update(engaged_?CameraState::Active:CameraState::Inactive);
     }
+    void stale() { update(CameraState::Fault); }
 
     CameraState state() const { return state_; }
     bool active() const { return state_ == CameraState::Active; }
@@ -32,7 +36,7 @@ private:
             ++epoch_;
         }
     }
-    bool engine_online_ = false;
+    bool engine_online_ = false, engaged_ = false;
     CameraState state_ = CameraState::Fault;
     std::uint32_t epoch_ = 0;
 };

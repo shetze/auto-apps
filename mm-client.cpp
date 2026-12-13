@@ -43,6 +43,7 @@
 #include "controller-dirty-state.hpp"
 #include "controller-auth.hpp"
 #include "drive-protocol.hpp"
+#include "parking-protocol.hpp"
 #include "demo-runner.hpp"
 #include "fast-warning.hpp"
 
@@ -78,6 +79,8 @@ bool controller_online = false;
 std::vector<drive::Command> drive_replies;
 bool drive_link_lost=false;
 bool controller_seen = false;
+parking::Report parking_report;
+drive::Lease::Time parking_received_at{};
 std::chrono::steady_clock::time_point controller_received_at{};
 std::atomic<bool> running{true};
 
@@ -194,7 +197,7 @@ void on_engine_health_event(const std::shared_ptr<vsomeip::message> &event) {
 void on_controller_availability(vsomeip::service_t, vsomeip::instance_t, bool online) {
     std::lock_guard<std::mutex> lock(controller_mutex);
     controller_online = online;
-    if (!online) { controller_seen = false; controller_profile_seen=false; drive_link_lost=true; drive_replies.clear(); }
+    if (!online) { controller_seen = false; controller_profile_seen=false; drive_link_lost=true; drive_replies.clear(); parking_report={}; parking_received_at={}; }
 }
 void on_controller_status(const std::shared_ptr<vsomeip::message> &msg) {
     auto payload = msg->get_payload();
@@ -267,6 +270,14 @@ void send_drive(const drive::Command &cmd) {
     auto payload=vsomeip::runtime::get()->create_payload();
     payload->set_data(drive::encode(cmd)); req->set_payload(payload); app->send(req);
 }
+void on_parking_report(const std::shared_ptr<vsomeip::message> &msg) {
+    const auto p=msg->get_payload(); parking::Report r;
+    if(!p||!parking::decode(p->get_data(),p->get_length(),r)) return;
+    std::lock_guard<std::mutex> lock(controller_mutex);
+    if(controller_online && (!parking_report.sequence || drive::newer(r.sequence,parking_report.sequence))) {
+        parking_report=r; parking_received_at=drive::Lease::Clock::now();
+    }
+}
 void request_controller_events() {
     app->register_availability_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
                                        on_controller_availability);
@@ -283,6 +294,10 @@ void request_controller_events() {
             std::set<vsomeip::eventgroup_t>{CONTROLLER_EVENTGROUP_ID},
             vsomeip::event_type_e::ET_FIELD);
     app->subscribe(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID, CONTROLLER_EVENTGROUP_ID);
+    app->register_message_handler(CONTROLLER_SERVICE_ID,CONTROLLER_INSTANCE_ID,CONTROLLER_PARKING_EVENT_ID,on_parking_report);
+    app->request_event(CONTROLLER_SERVICE_ID,CONTROLLER_INSTANCE_ID,CONTROLLER_PARKING_EVENT_ID,
+        std::set<vsomeip::eventgroup_t>{CONTROLLER_PARKING_EVENTGROUP_ID},vsomeip::event_type_e::ET_FIELD);
+    app->subscribe(CONTROLLER_SERVICE_ID,CONTROLLER_INSTANCE_ID,CONTROLLER_PARKING_EVENTGROUP_ID);
     app->request_service(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID);
 }
 
@@ -513,6 +528,9 @@ public:
         const bool changed=drive_label_!=drive_label||runner_label_!=runner_label||drive_warning_!=drive_warning;
         drive_label_=drive_label;runner_label_=runner_label;drive_warning_=drive_warning;return changed;
     }
+    bool set_parking_state(parking::State value) {
+        const bool changed=parking_state_!=value; parking_state_=value; return changed;
+    }
     bool set_client_load(const mm_client_load::Snapshot &load, int actual_cpu) {
         const auto old = client_load_;
         const bool changed = old.cpu_percent != load.cpu_percent ||
@@ -663,23 +681,23 @@ public:
             return;
         const sensors::CameraFrame *frame = view.fresh_frame(now);
         if (cols < sensors::kMinCameraWidth || rows < sensors::kMinCameraHeight + 2) {
-            video_line(1, "REAR CAMERA / REVERSE", PairWarning, true);
+            video_line(1, "REAR CAMERA / PARKING ASSIST", PairWarning, true);
             video_line(3, "Resize terminal to at least 100x32 characters", PairWarning);
         } else if (!frame) {
-            video_line(1, "REAR CAMERA / REVERSE", PairHeading, true);
+            video_line(1, "REAR CAMERA / PARKING ASSIST", PairHeading, true);
             if (!view.online())
                 video_line(3, "SENSORS SERVICE UNAVAILABLE", PairError, true);
             else if (view.camera_state(now) == sensors::CameraState::Fault)
-                video_line(3, "CAMERA UNAVAILABLE: ENGINE DIRECTION UNKNOWN", PairError, true);
+                video_line(3, "CAMERA UNAVAILABLE: ENGINE MOTION UNKNOWN", PairError, true);
             else if (view.camera_state(now) == sensors::CameraState::Inactive)
-                video_line(3, "CAMERA STARTING / AWAITING REVERSE", PairWarning);
+                video_line(3, "CAMERA STARTING / AWAITING MOTION", PairWarning);
             else if (view.camera_state(now) == sensors::CameraState::Unknown)
                 video_line(3, "CAMERA STATUS UNAVAILABLE OR STALE", PairError, true);
             else
                 video_line(3, "NO FRESH CAMERA FRAMES", PairError, true);
             video_line(5, "Old camera frames are never displayed as live video.", PairMuted);
         } else if (cols < frame->width || rows < frame->height + 2) {
-            video_line(1, "REAR CAMERA / REVERSE", PairHeading, true);
+            video_line(1, "REAR CAMERA / PARKING ASSIST", PairHeading, true);
             video_line(3, "Camera requires a terminal of at least " +
                        std::to_string(frame->width) + "x" +
                        std::to_string(frame->height + 2), PairWarning);
@@ -707,11 +725,12 @@ public:
                     const std::string mid_left = distance(1);
                     const std::string mid_right = distance(2);
                     const std::string right = distance(3);
-                    const int color = minimum < 500 ? PairError :
-                                      minimum < 1500 ? PairWarning : PairGood;
+                    const int color = minimum <= parking::kStopMm ? PairError :
+                                      minimum < 3000 ? PairWarning : PairGood;
                     const int label_row = rows - 1;
                     video_line(label_row, "REAR ULTRASONIC [mm]  L:" + left +
-                               " ML:" + mid_left + " MR:" + mid_right + " R:" + right,
+                               " ML:" + mid_left + " MR:" + mid_right + " R:" + right +
+                               (parking_state_==parking::State::Blocked?"  REVERSE BLOCKED":""),
                                color, true);
                 } else {
                     video_line(rows - 1, "ULTRASONIC DATA UNAVAILABLE / STALE", PairWarning);
@@ -975,7 +994,7 @@ private:
                   s.direction == Direction::Halt ? PairWarning : PairGood, true);
         }
         const bool speed_fresh=s.motion_fresh(std::chrono::steady_clock::now());
-        token(speed_fresh ? " " + std::to_string(s.motion.kmh()) + " km/h" : " -- km/h",
+        token(speed_fresh ? " " + s.motion.display_kmh() + " km/h" : " -- km/h",
               speed_fresh ? PairNormal : PairWarning, true);
         sep();
         token(drive_label_, PairMuted, true);
@@ -987,6 +1006,11 @@ private:
             sep(); token(std::string("CL:")+(cpu?"C":"")+(ram?"M":"")+
                          (client_load_.cpu_error||client_load_.ram_error?"!":""),
                          ram||client_load_.cpu_error?PairError:PairWarning,true);
+        }
+        if (parking_state_!=parking::State::Inactive) {
+            sep(); token(parking::label(parking_state_),
+                parking_state_==parking::State::Blocked||parking_state_==parking::State::Fault?PairError:
+                parking_state_==parking::State::Limiting?PairWarning:PairGood,true);
         }
         if (!drive_warning_.empty()) { sep(); token(drive_warning_,PairWarning,true); }
 
@@ -1188,7 +1212,7 @@ private:
         case sensors::CameraState::Fault: camera = "FAULT"; break;
         case sensors::CameraState::Unknown: break;
         }
-        direction += s.motion_fresh(now)? " "+std::to_string(s.motion.kmh())+"km/h":" --km/h";
+        direction += s.motion_fresh(now)? " "+s.motion.display_kmh()+"km/h":" --km/h";
         line(20, "Mode / Camera", "--", direction, camera);
         std::string distances = "--";
         if (const auto *echoes = view.fresh_ultrasonic(now)) {
@@ -1449,6 +1473,7 @@ private:
     int next_video_pair_ = PairVideoFirst;
     std::map<std::pair<int, int>, short> video_pairs_;
     std::string drive_label_="WAIT", runner_label_, drive_warning_;
+    parking::State parking_state_=parking::State::Inactive;
     bool default_colors_ = false;
     SCREEN *screen_ = nullptr;
     FILE *screen_output_ = nullptr;
@@ -1678,10 +1703,13 @@ int main(int argc, char **argv) {
             }
             const auto input_now = std::chrono::steady_clock::now();
             bool drive_online, link_lost;
+            parking::State pa_state;
             std::vector<drive::Command> replies;
             {
                 std::lock_guard<std::mutex> lock(controller_mutex);
                 drive_online=controller_online;
+                pa_state=parking_report.sequence && input_now-parking_received_at<=std::chrono::seconds(1)?
+                    parking_report.state:parking::State::Fault;
                 link_lost=drive_link_lost;drive_link_lost=false;replies.swap(drive_replies);
             }
             const bool drive_ready=drive_online&&before_input.engine.availability==Availability::Available&&
@@ -1696,10 +1724,17 @@ int main(int argc, char **argv) {
                 drive_session.fail("OFFLINE");
             if ((!drive_ready||link_lost) && (runner.active()||runner.state()==demo_runner::Runner::State::Paused)) runner.abort();
             for (const auto &reply:replies) redraw|=drive_session.observe(reply);
+            // A confirmed assist stop is a normal completion of Reverse, not
+            // a lost command. The UI still uses actual Halt for manual steps.
+            const bool assist_stop=pa_state==parking::State::Blocked &&
+                actual_mode==drive::Mode::Halt && before_input.motion.stopped && !before_input.motion.emergency;
+            const auto session_mode=assist_stop && journey.mode()==drive::Mode::Reverse?drive::Mode::Reverse:actual_mode;
+            if(drive_ready && assist_stop && drive_session.active() && !drive_session.changing() && journey.finish_reverse(input_now))
+                drive_session.select(journey.mode());
             // Do not advance the automatic phase clock while the Guardian is
             // mediating a transition or while Halt is still braking.
             const bool settled=drive_ready && !before_input.motion.emergency &&
-                !drive_session.awaiting_telemetry(actual_mode) &&
+                !drive_session.awaiting_telemetry(session_mode) &&
                 (actual_mode!=drive::Mode::Halt || before_input.motion.stopped);
             if (drive_session.active()&&journey.advance(input_now,settled)) drive_session.select(journey.mode());
             drive::Command outgoing;
@@ -1708,8 +1743,11 @@ int main(int argc, char **argv) {
                 journey.manual(drive::Mode::Parking);
                 if (runner.active()||runner.state()==demo_runner::Runner::State::Paused) runner.abort();
             }
+            bool sensor_camera_active;
+            { std::lock_guard<std::mutex> lock(sensors_mutex);
+              sensor_camera_active=sensor_view.camera_state(input_now)==sensors::CameraState::Active; }
             const bool camera_before_input = sensors::show_reverse_camera(
-                    before_input.reversing_now(input_now),
+                    before_input.reversing_now(input_now)||sensor_camera_active||assist_stop,
                     monitor_visible, video_visible);
             const bool fast_before_input = before_input.fast_or_last_known_fast();
             terminal.set_input_timeout((controller_gate.visible() || controller_gate.prompting()) ? kRefreshMs :
@@ -1765,7 +1803,7 @@ int main(int argc, char **argv) {
                 }
                 result=ERR;
             } else if (result==ERR && runner.active() && !controller_gate.prompting() &&
-                       !drive_session.awaiting_telemetry(actual_mode) &&
+                       !drive_session.awaiting_telemetry(session_mode) &&
                        (actual_mode!=drive::Mode::Halt || before_input.motion.stopped) && !command_pending &&
                        (!profiles.open()||profiles.mode()==controller_ui::Profiles::Mode::Name||
                        profiles.mode()==controller_ui::Profiles::Mode::Select)) {
@@ -1840,12 +1878,18 @@ int main(int argc, char **argv) {
             } else if ((result==KEY_CODE_YES && (key==KEY_LEFT||key==KEY_RIGHT)) ||
                        (result==OK && (key==L'c'||key==L'C'||key==L's'))) {
                 if (drive_ready) {
-                    const bool awaiting=drive_session.awaiting_telemetry(actual_mode) || before_input.motion.emergency;
+                    const bool awaiting=drive_session.awaiting_telemetry(session_mode) || before_input.motion.emergency;
                     if (result==KEY_CODE_YES && !awaiting) {
-                        // Always step from the confirmed Engine field; repeated
-                        // keys must not skip Halt or queue a direct reversal.
-                        journey.manual(drive::step_mode(actual_mode,key==KEY_RIGHT));
-                        drive_session.select(journey.mode());
+                        if(assist_stop && key==KEY_LEFT) { // locally display the latch; Controller also denies new REV
+                            redraw=true;
+                        } else {
+                            // Manual steps use actual Halt. Existing scripted RIGHT/RIGHT
+                            // pairs first acknowledge the completed Reverse, then depart.
+                            const auto base=injected && assist_stop && journey.mode()==drive::Mode::Reverse
+                                ?drive::Mode::Reverse:actual_mode;
+                            journey.manual(drive::step_mode(base,key==KEY_RIGHT));
+                            drive_session.select(journey.mode());
+                        }
                     } else if (result==OK && (key==L'c'||key==L'C')) {
                         if (!awaiting && actual_mode==drive::Mode::Parking && !journey.automatic()) {
                             journey.manual(drive::Mode::Parking);
@@ -2036,7 +2080,7 @@ int main(int argc, char **argv) {
             if (injected && controller_gate.prompting()) runner.pause(key_now);
             // Do not complete a script at the instant its last key is emitted:
             // first allow the mode request / profile operation to finish.
-            if (!injected && !drive_session.awaiting_telemetry(actual_mode) &&
+            if (!injected && !drive_session.awaiting_telemetry(session_mode) &&
                        (actual_mode!=drive::Mode::Halt || before_input.motion.stopped) && !command_pending && !profiles.open() &&
                 !controller_gate.prompting()) redraw|=runner.finish();
             // Dispatch a fresh request after input without waiting for another UI tick.
@@ -2046,6 +2090,7 @@ int main(int argc, char **argv) {
             const std::string drive_warning=!drive_session.error().empty()?"DRV:"+drive_session.error():
                 !drive_ready?"DRV:OFFLINE":drive_session.ack_late(std::chrono::steady_clock::now())?"DRV:ACK WAIT":"";
             redraw|=terminal.set_demo_status(drive::journey_label(journey,runner.active()),demo_label,drive_warning);
+            redraw|=terminal.set_parking_state(pa_state);
 
             redraw |= terminal.set_client_load(client_load.snapshot(), client_cpu.sample());
 
@@ -2068,7 +2113,8 @@ int main(int argc, char **argv) {
             }
             const auto now = std::chrono::steady_clock::now();
             const bool camera_visible = sensors::show_reverse_camera(
-                    snapshot.reversing_now(now),
+                    snapshot.reversing_now(now)||sensor_snapshot.camera_state(now)==sensors::CameraState::Active||
+                    pa_state==parking::State::Blocked,
                     monitor_visible, video_visible);
             const bool fast_warning = snapshot.fast_or_last_known_fast() && video_visible;
             const bool controller_overlay = controller_gate.visible() || controller_gate.prompting();

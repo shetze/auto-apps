@@ -60,7 +60,8 @@ client CPU/RAM fault injection independently of service health.
 The familiar automatic cycle is scheduled by the client with steady-clock deadlines.
 Phase times below are nominal: the phase clock waits for confirmed mode
 transitions and for actual standstill in Halt. The Guardian mediates the
-Reverse → Slow request through Halt and physical standstill:
+Reverse → Slow request through Halt and physical standstill. A confirmed parking-assist
+stop can end the Reverse phase before its nominal deadline. See [Parking assistant](PARKING-ASSISTANT.md):
 
 | Phase | First departure | Following cycles |
 | --- | ---: | ---: |
@@ -81,7 +82,7 @@ waits for these confirmations before emitting subsequent timed cues; overdue
 cues may run later than their nominal time. Non-Parking intent renews once a
 second; missing renewals for 3 s, missing Engine feedback for 1 s or missing
 Engine ACK for 1 s trigger the Guardian's emergency action. Engine itself
-brakes when its five-second lease expires. Controller error, link loss or a
+brakes when its five-second lease expires (600 ms in Reverse). Controller error, link loss or a
 four-second client timeout cancels local intent and stops renewals. A new
 explicit command is required after a fault and confirmed Park. Normal exit
 requests Park best effort. None of these timings is a guaranteed real-time

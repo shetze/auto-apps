@@ -41,7 +41,7 @@ target_link_libraries(multimedia-service  vsomeip3 ${Boost_LIBRARIES} ${LIBCACA_
 
 add_executable(multimedia-client mm-client.cpp controller-auth.cpp controller-auth.hpp mm-video-client.hpp mm-video-protocol.hpp vsomeip-identity.hpp
                mm-client-state.hpp mm-client-load.hpp mm-client-load-keys.hpp controller-dirty-state.hpp demo-health.hpp demo-modes.hpp services.hpp
-               drive-protocol.hpp demo-runner.hpp
+               drive-protocol.hpp demo-runner.hpp parking-protocol.hpp
                sensors-protocol.hpp sensors-client-state.hpp)
 target_include_directories(multimedia-client PRIVATE ${CURSES_INCLUDE_DIRS})
 target_link_libraries(multimedia-client  vsomeip3 ${Boost_LIBRARIES} ${CURSES_LIBRARIES} OpenSSL::Crypto pthread)
@@ -53,7 +53,7 @@ add_executable(engine-service engine-service.cpp vsomeip-identity.hpp services.h
 target_link_libraries(engine-service  vsomeip3 ${Boost_LIBRARIES} pthread)
 
 add_executable(controller-service controller-service.cpp controller-auto-policy.hpp vsomeip-identity.hpp controller-systemd.hpp
-               controller-protocol.hpp demo-tuning.hpp services.hpp demo-health.hpp drive-protocol.hpp drive-state-machine.hpp)
+               controller-protocol.hpp demo-tuning.hpp services.hpp demo-health.hpp drive-protocol.hpp drive-state-machine.hpp parking-assistant.hpp parking-protocol.hpp)
 target_link_libraries(controller-service vsomeip3 ${Boost_LIBRARIES})
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SYSTEMD REQUIRED IMPORTED_TARGET libsystemd)
@@ -67,7 +67,7 @@ target_link_libraries(controller-qm-agent vsomeip3 ${Boost_LIBRARIES})
 
 add_executable(sensors-service sensors-service.cpp vsomeip-identity.hpp sensors-simulation.cpp
                sensors-activation.hpp sensors-simulation.hpp sensors-protocol.hpp
-               sensors-health.hpp demo-health.hpp services.hpp)
+               sensors-health.hpp demo-health.hpp services.hpp parking-protocol.hpp drive-protocol.hpp)
 target_link_libraries(sensors-service vsomeip3 ${Boost_LIBRARIES})
 
 install (
@@ -99,6 +99,10 @@ install(DIRECTORY animations/
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(parking-assistant-test tests/parking-assistant-test.cpp sensors-simulation.cpp
+                   parking-assistant.hpp parking-protocol.hpp vehicle-dynamics.hpp drive-state-machine.hpp sensors-activation.hpp)
+    target_include_directories(parking-assistant-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME parking-assistant-test COMMAND parking-assistant-test)
     add_executable(vehicle-drive-test tests/vehicle-drive-test.cpp vehicle-dynamics.hpp drive-state-machine.hpp)
     target_include_directories(vehicle-drive-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME vehicle-drive-test COMMAND vehicle-drive-test)

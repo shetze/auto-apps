@@ -6,7 +6,7 @@ alle ausführbaren Aktionen, der übrige Markdown-Text ist Vortragsmanuskript.
 Die Datei `presentation.demo` enthält dieselben Aktionen ohne Sprechertext.
 
 **Vorbereitung:** frisch gestarteter Client, Radio eingeschaltet, PARK,
-Monitor/Video/Controller geschlossen, mindestens 100×31 Terminalzeichen.
+Monitor/Video/Controller geschlossen, mindestens 100×32 Terminalzeichen.
 Engine, Sensors, Multimedia und Controller müssen verfügbar sein. Keine
 Änderung der Tuning-Parameter in diesem Beispiel. Für sichtbare CPU-Interferenz
 vorher ein erprobtes gemeinsames CPU-Profil einstellen; bei getrennten CPUs
@@ -63,7 +63,13 @@ Der Monitor macht aus dem sichtbaren Effekt eine messbare Beobachtung.
 Wir sehen Status, CPU-Anteil, RAM und Overrun-Ereignisse der drei Services.
 Im Rückwärtsgang kommt diesmal die simulierte Kamera hinzu. Der Client
 zeigt sie nur, wenn Monitor oder Video geöffnet sind. Sensorzustand und
-Rückfahrinformation kommen aus der Root-Domäne.
+Rückfahrinformation kommen aus der Root-Domäne. Das hinter uns stehende
+Fahrzeug sehen wir von vorne; seine Größe und die Ultraschallabstände folgen
+der tatsächlichen Bewegung. Der Parking Assistant im Controller reduziert
+zunächst die Rückfahrgeschwindigkeit und stoppt dann mit Abstand zum Hindernis.
+Weitere Rückfahrwünsche bleiben gesperrt. Die erste programmierte RIGHT-Aktion
+quittiert den bereits erreichten HALT; die zweite fährt vorwärts. Die Kamera
+bleibt aktiv, bis wir das Hindernis ausreichend weit hinter uns gelassen haben.
 
 ```auto-apps-demo
 at 91 M

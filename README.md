@@ -42,3 +42,7 @@ client RAM growth/release rate in 16 MiB/s steps. A positive RAM rate grows
 without a total allocation ceiling and may trigger an actual OOM kill.
 Use only on an isolated demo system with effective resource limits; see
 [client load](docs/CLIENT-LOAD.md). These keys do not require or unlock tuning.
+
+The [parking assistant](docs/PARKING-ASSISTANT.md) closes the loop between
+simulated rear clearance and Controller-authorized reverse speed. It keeps
+the rear camera visible through the protective stop and forward departure.

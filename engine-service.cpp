@@ -231,11 +231,11 @@ public:
         if (request->get_client()!=CONTROLLER_SERVICE_ID) {
             vsomeip_identity::denied("ENGINE",request->get_client(),CONTROLLER_SERVICE_ID);
             cmd.status=drive::Status::Denied;
-        } else if (cmd.status!=drive::Status::Pending) cmd.status=drive::Status::Invalid;
+        } else if (cmd.status!=drive::Status::Pending || (cmd.mode==drive::Mode::Reverse && !cmd.reverse_limit_mm_s)) cmd.status=drive::Status::Invalid;
         else {
             std::lock_guard<std::mutex> lock(main_mutex);
             const auto before=vehicle_.motion(1);
-            cmd.status=vehicle_.apply(cmd.mode,cmd.flags,drive::Lease::Clock::now());
+            cmd.status=vehicle_.apply(cmd.mode,cmd.flags,drive::Lease::Clock::now(),cmd.reverse_limit_mm_s);
             sync_vehicle();
             if (before.mode!=vehicle_.mode() || before.emergency!=vehicle_.emergency()) publish_motion();
             main_condition.notify_all();
@@ -436,7 +436,7 @@ public:
                 health.phase_late_ms=demo_health::kUnknown; // journey timing now belongs to the UI
                 demo_cpu::log("ENGINE",health);
                 std::cout << "ENGINE: motion " << demo_modes::name(mode_) << " "
-                          << vehicle_.motion(1).kmh() << " km/h"
+                          << vehicle_.motion(1).kmh() << " km/h, position=" << vehicle_.position() << " m"
                           << (vehicle_.emergency()?" emergency":"") << std::endl;
                 next_health_report=now+std::chrono::seconds(1);
             }

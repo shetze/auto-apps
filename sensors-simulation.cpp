@@ -1,16 +1,11 @@
 #include "sensors-simulation.hpp"
+#include "parking-protocol.hpp"
 
 #include <algorithm>
 #include <string>
 
 namespace sensors {
 namespace {
-
-// Deterministic triangle motion, with a close approach and a receding obstacle.
-unsigned motion(std::uint32_t step) {
-    const unsigned phase = step % 120;
-    return phase < 60 ? phase : 120 - phase;
-}
 
 void plot(CameraFrame &frame, int x, int y, char character, std::uint8_t fg,
           std::uint8_t bg = 0) {
@@ -26,28 +21,28 @@ void label(CameraFrame &frame, int x, int y, const std::string &text, std::uint8
 }
 
 std::uint8_t distance_color(std::uint16_t mm) {
-    return mm < 500 ? 12 : mm < 1500 ? 14 : 10;
+    return mm <= parking::kStopMm ? 12 : mm < 3000 ? 14 : 10;
 }
 
 } // namespace
 
-Ultrasonic simulate_ultrasonic(std::uint32_t step, std::uint32_t epoch,
+Ultrasonic simulate_ultrasonic(std::int32_t distance_mm, std::uint32_t epoch,
                                std::uint32_t sequence) {
-    const int approach = static_cast<int>(motion(step));
+    const int d=std::max(1,std::min(distance_mm,65000));
     Ultrasonic result;
     result.epoch = epoch;
     result.sequence = sequence;
     result.valid_mask = 0x0f;
     result.millimeters = {{
-        static_cast<std::uint16_t>(2800 - approach * 16),
-        static_cast<std::uint16_t>(1900 - approach * 24),
-        static_cast<std::uint16_t>(1550 - approach * 21),
-        static_cast<std::uint16_t>(3000 - approach * 13)
+        static_cast<std::uint16_t>(d+100),
+        static_cast<std::uint16_t>(d),
+        static_cast<std::uint16_t>(d),
+        static_cast<std::uint16_t>(d+100)
     }};
     return result;
 }
 
-CameraFrame simulate_camera(const SimulationConfig &config, std::uint32_t step,
+CameraFrame simulate_camera(const SimulationConfig &config, std::int32_t distance_mm,
                             std::uint32_t epoch, std::uint32_t sequence) {
     CameraFrame frame;
     if (config.width < kMinCameraWidth || config.width > kMaxCameraWidth ||
@@ -60,11 +55,13 @@ CameraFrame simulate_camera(const SimulationConfig &config, std::uint32_t step,
     frame.cells.resize(static_cast<std::size_t>(config.width) * config.height,
                        Cell{' ', 0x07});
     const int center = config.width / 2;
-    const auto echoes = simulate_ultrasonic(step, epoch, sequence);
-    const unsigned approach = motion(step);
+    const auto echoes = simulate_ultrasonic(distance_mm, epoch, sequence);
+    // Perspective scales monotonically with the fixed obstacle's clearance.
+    const double scale=1.0/(0.6+std::max(0,distance_mm)/1000.0);
 
     label(frame, 2, 1, "REAR VIEW / SIMULATED CAMERA", 11);
-    label(frame, config.width - 16, 1, "REVERSE ACTIVE", 14);
+    label(frame, config.width - 24, 1, "DIST " + std::to_string(std::max(0,distance_mm)/10) + " cm",
+          distance_color(echoes.millimeters[1]));
     const int horizon = std::max(5, config.height / 5);
     const int floor = config.height - 4;
     for (int y = horizon; y < floor; ++y) {
@@ -81,10 +78,9 @@ CameraFrame simulate_camera(const SimulationConfig &config, std::uint32_t step,
                 plot(frame, x, y, '.', 8);
     }
     // A nearby parked car changes size and distance in step with the echoes.
-    const int car_width = config.width / 6 + static_cast<int>(approach) / 5;
-    const int car_height = std::max(5, config.height / 7 + static_cast<int>(approach) / 12);
-    const int y_bottom = std::min(floor - 4, horizon + car_height +
-                                  static_cast<int>(approach) * (floor - horizon) / 125);
+    const int car_width = std::max(16,std::min(static_cast<int>(config.width * 0.65 * scale),config.width*2/3));
+    const int car_height = std::max(6,std::min(static_cast<int>(config.height * 0.48 * scale),config.height/2));
+    const int y_bottom = std::min(floor - 5, horizon + car_height + static_cast<int>(scale*4));
     const int left = center - car_width / 2;
     const int top = y_bottom - car_height;
     for (int x = left + 1; x < left + car_width - 1; ++x) {
@@ -100,9 +96,17 @@ CameraFrame simulate_camera(const SimulationConfig &config, std::uint32_t step,
     plot(frame, left, y_bottom, '+', 7);
     plot(frame, left + car_width - 1, y_bottom, '+', 7);
     if (car_width > 13 && car_height > 5) {
-        label(frame, left + 3, top + 2, "[ REAR WINDOW ]", 11);
-        plot(frame, left + 2, y_bottom - 1, '#', 12);
-        plot(frame, left + car_width - 3, y_bottom - 1, '#', 12);
+        // Looking backwards at the FRONT of the parked car.
+        for(int x=left+2;x<left+car_width-2;++x)
+            plot(frame,x,top+1,'/',11,1); // windshield
+        const int lamp=std::max(2,car_width/7);
+        for(int i=0;i<lamp;++i) {
+            plot(frame,left+2+i,y_bottom-2,'O',15,8);
+            plot(frame,left+car_width-3-i,y_bottom-2,'O',15,8);
+        }
+        for(int x=left+lamp+3;x<left+car_width-lamp-3;++x)
+            plot(frame,x,y_bottom-2,'#',7); // radiator grille
+        label(frame,center-3,y_bottom-1,"[====]",15); // front plate
     }
     // Rear parking guide bars use the distance classification.
     const std::uint8_t proximity = distance_color(std::min(echoes.millimeters[1],
@@ -113,13 +117,13 @@ CameraFrame simulate_camera(const SimulationConfig &config, std::uint32_t step,
         plot(frame, x, config.height - 3, '=', proximity);
     }
     label(frame, 2, config.height - 1, "L: " +
-          std::to_string(echoes.millimeters[0] / 100) + "cm", distance_color(echoes.millimeters[0]));
+          std::to_string(echoes.millimeters[0] / 10) + "cm", distance_color(echoes.millimeters[0]));
     label(frame, center - 12, config.height - 1, "ML: " +
-          std::to_string(echoes.millimeters[1] / 100) + "cm", distance_color(echoes.millimeters[1]));
+          std::to_string(echoes.millimeters[1] / 10) + "cm", distance_color(echoes.millimeters[1]));
     label(frame, center + 5, config.height - 1, "MR: " +
-          std::to_string(echoes.millimeters[2] / 100) + "cm", distance_color(echoes.millimeters[2]));
+          std::to_string(echoes.millimeters[2] / 10) + "cm", distance_color(echoes.millimeters[2]));
     label(frame, config.width - 12, config.height - 1, "R: " +
-          std::to_string(echoes.millimeters[3] / 100) + "cm", distance_color(echoes.millimeters[3]));
+          std::to_string(echoes.millimeters[3] / 10) + "cm", distance_color(echoes.millimeters[3]));
     return frame;
 }
 
