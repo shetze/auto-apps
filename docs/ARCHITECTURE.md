@@ -237,6 +237,19 @@ intentional intra-process contention stimulus. The shared mutex defaults to
 OFF for both Engine and Multimedia. RT defaults to SCHED_OTHER (priority 0),
 with bounded Engine priority 1–5 only when permitted and with CAP_SYS_NICE.
 
+The interactive client can additionally act as an uncontrolled process in the
+same Multimedia container. Its optional CPU workers run as ordinary process
+threads; a separate RAM worker faults in anonymous private pages with no
+synthetic headroom check or total allocation ceiling. Neither worker changes
+service budgets, cgroup settings, scheduling policy or saved profiles.
+The requested CPU steps are bounded by the client's allowed CPUs at each
+increase, while actual process CPU is measured independently. The memory
+rate is bounded, but total memory is not. Service-local safety/headroom checks
+cannot prevent memory pressure created by this other process. The common
+container and ancestor QM limits still govern both client and service;
+which processes die under OOM depends on actual kernel and runtime policy.
+See [CLIENT-LOAD.md](CLIENT-LOAD.md).
+
 ### 4.2 Cross-partition synchronization: shared mutex
 
 ![UML deployment detail of the shared lock](diagrams/08-shared-mutex-deployment.svg)

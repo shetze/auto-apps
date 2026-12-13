@@ -30,6 +30,8 @@
 #include <vsomeip/vsomeip.hpp>
 
 #include "mm-client-state.hpp"
+#include "mm-client-load.hpp"
+#include "mm-client-load-keys.hpp"
 #include "mm-video-client.hpp"
 #include "sensors-client-state.hpp"
 #include "services.hpp"
@@ -484,6 +486,7 @@ public:
         cbreak();
         noecho();
         keypad(stdscr, TRUE);
+        mm_client_load::register_keys();
         wtimeout(stdscr, kRefreshMs);
         curs_set(0);
         set_escdelay(25);
@@ -543,6 +546,15 @@ public:
         const bool changed=drive_label_!=drive_label||runner_label_!=runner_label||drive_warning_!=drive_warning;
         drive_label_=drive_label;runner_label_=runner_label;drive_warning_=drive_warning;return changed;
     }
+    bool set_client_load(const mm_client_load::Snapshot &load, int actual_cpu) {
+        const auto old = client_load_;
+        const bool changed = old.cpu_percent != load.cpu_percent ||
+            old.ram_rate_mibs != load.ram_rate_mibs || old.ram_bytes != load.ram_bytes ||
+            old.cpu_error != load.cpu_error || old.ram_error != load.ram_error;
+        const bool cpu_changed = actual_cpu_ != actual_cpu && (load.active() || old.active());
+        client_load_ = load; actual_cpu_ = actual_cpu;
+        return changed || cpu_changed;
+    }
     void set_input_timeout(int milliseconds) const {
         wtimeout(stdscr, milliseconds);
     }
@@ -581,6 +593,8 @@ public:
         draw_status(4, cols, s);
         draw_text(5, 1, content_width,
                   "? Help | +/- Vol  SPC Station  ESC Power  M Mon  V Video  Q Quit", PairMuted);
+        if (rows > 6 && (monitor || client_load_.active()))
+            draw_text(6, 1, content_width, client_load_text(), client_load_.active() ? PairWarning : PairMuted, true);
         if (monitor)
             draw_monitor(s, sensor_view, rows, cols);
         refresh();
@@ -605,6 +619,9 @@ public:
             "        U Auto load | W Save | L Load | R Reset monitor counters",
             "        PIN/profile name: shortcuts disabled; ESC cancels.",
             "        Other profile dialogs: S / sss or A cancel and Park.",
+            "FAULT   Shift+Up/Down: client CPU +/-25% of one CPU",
+            "        Ctrl+Up/Down: client RAM rate +/-16 MiB/s (0 = hold, negative = free)",
+            "        RAM grows until OOM; Q releases client load on normal exit.",
             "VIDEO   UP/DOWN Select | ENTER Play | R Refresh | X Back",
             "        Wait for confirmed mode before pressing the next arrow.",
             "? or ESC: return to previous view"
@@ -940,6 +957,20 @@ private:
                   PairNormal);
     }
 
+    std::string client_load_text(bool compact = false) const {
+        const auto &load = client_load_;
+        const auto ram_mib = load.ram_bytes / (1024u * 1024u);
+        const auto rate = (load.ram_rate_mibs > 0 ? "+" : "") + std::to_string(load.ram_rate_mibs);
+        const auto actual = actual_cpu_ < 0 ? "--" : std::to_string(actual_cpu_) + "%";
+        if (compact)
+            return "CL:" + std::to_string(load.cpu_percent) + "% " +
+                std::to_string(ram_mib) + "M " + rate + "M/s" +
+                (load.cpu_error ? " CPU ERR" : "") + (load.ram_error ? " RAM ERR" : "");
+        return "CLIENT CPU " + std::to_string(load.cpu_percent) + "% req / " + actual +
+            " actual | RAM " + std::to_string(ram_mib) + " MiB " + rate + " MiB/s" +
+            (load.cpu_error ? " CPU ERR" : "") + (load.ram_error ? " RAM ERR" : "");
+    }
+
     void draw_status(int row, int cols, const ClientState &s, WINDOW *window = nullptr) const {
         int x = 1;
         const int limit = cols - 1;
@@ -998,6 +1029,9 @@ private:
             token(ram_label, PairError, true);
         sep();
         draw_service_status(token, "SNS", s.sensors);
+        if (client_load_.active() && (window || cols < 70)) {
+            sep(); token(client_load_text(true), PairWarning, true);
+        }
         if (!runner_label_.empty()) { sep(); token(runner_label_,PairWarning,true); }
     }
 
@@ -1262,6 +1296,7 @@ public:
                   diagnostics ? (tune_mode ? "O Close I Next Esc Back U Auto R Reset counters ? Help" : "O Close  I Next diagnostics  Esc Back  ? Help") :
                   (tune_mode ? "O Close I Diag +/- Edit Enter Apply U Auto W Save L Load R Reset" :
                    "O Close  I Diagnostics  T Unlock tuning  Up/Down Select  ? Help"), PairMuted);
+        if (client_load_.active()) draw_text(3, 2, width - 4, client_load_text(), PairWarning, true);
         const int xs[4] = {23, 37, 51, 65};
         draw_text(4, 2, 20, diagnostics ? (view.auto_enabled==1 && online && fresh ? "AUTO LOAD ON" : view.auto_enabled==0 && online && fresh ? "AUTO LOAD OFF" : "AUTO LOAD UNKNOWN") : "RESOURCE / STATUS", PairMuted);
         for (unsigned j=0; j<4; ++j)
@@ -1423,6 +1458,8 @@ public:
     }
 
 private:
+    mm_client_load::Snapshot client_load_;
+    int actual_cpu_ = -1;
     controller_auth::Indicator controller_indicator_=controller_auth::Indicator::Hidden;
     WINDOW *video_window_ = nullptr;
     int video_rows_ = 0;
@@ -1622,6 +1659,8 @@ int main(int argc, char **argv) {
             running.store(false);
         });
 
+        mm_client_load::Load client_load;
+        mm_client_load::CpuSampler client_cpu;
         bool monitor_visible = false;
         controller_auth::Gate controller_gate(
             controller_auth::Verifier::load(controller_auth::password_file()));
@@ -1793,6 +1832,19 @@ int main(int argc, char **argv) {
                     else if(result==OK)profiles.append(key);
                     redraw=true;
                 }else if(result==KEY_CODE_YES&&(key==KEY_UP||key==KEY_DOWN)){profiles.move(key==KEY_UP?-1:1);redraw=true;}
+            } else if (!injected && !help_visible &&
+                       mm_client_load::decode_key(result, key) != mm_client_load::Key::None) {
+                // Physical-only, independent of the Controller PIN and tuning.
+                // PIN/profile dialogs have already consumed their own input.
+                using Key = mm_client_load::Key;
+                switch (mm_client_load::decode_key(result, key)) {
+                case Key::CpuUp: client_load.cpu_step(1); break;
+                case Key::CpuDown: client_load.cpu_step(-1); break;
+                case Key::RamUp: client_load.ram_step(1); break;
+                case Key::RamDown: client_load.ram_step(-1); break;
+                default: break;
+                }
+                redraw = true;
             } else if (result==OK && key==L'?') {
                 help_visible=!help_visible; redraw=true;
             } else if ((result==KEY_CODE_YES && (key==KEY_LEFT||key==KEY_RIGHT)) ||
@@ -2004,6 +2056,8 @@ int main(int argc, char **argv) {
                 !drive_ready?"DRV:OFFLINE":drive_session.ack_late(std::chrono::steady_clock::now())?"DRV:ACK WAIT":"";
             redraw|=terminal.set_demo_status(drive::journey_label(journey,runner.active()),demo_label,drive_warning);
 
+            redraw |= terminal.set_client_load(client_load.snapshot(), client_cpu.sample());
+
             // Continue receiving and aging telemetry while the video overlay
             // is visible. No video operation sends radio control messages.
             ClientState snapshot;
@@ -2142,6 +2196,9 @@ int main(int argc, char **argv) {
             }
         }
 
+        // Release all deliberate load before disconnecting. An OOM SIGKILL
+        // cannot execute this path; the kernel reclaims the process mappings.
+        client_load.stop();
         // Best-effort Park on normal exit; Engine's bounded lease covers a
         // lost client/Controller or an outstanding mode request.
         journey.manual(drive::Mode::Parking); drive_session.select(journey.mode());

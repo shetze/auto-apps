@@ -127,6 +127,12 @@ The RPM installs `/usr/bin/radio`, which invokes `qmc exec -i -t podman exec
 running Multimedia container. Inside QM, use `podman exec -it
 systemd-multimedia multimedia-client` directly.
 
+For an independent process-local CPU and RAM interference experiment, use
+`Shift+Up/Down` and `Ctrl+Up/Down`. This intentionally bypasses the service
+workload model, not the kernel's resource controls. See
+[CLIENT-LOAD.md](CLIENT-LOAD.md) for rate semantics, measurement and OOM
+limitations before running a memory exhaustion test.
+
 `O` is a hidden Controller shortcut until the first successful local PIN
 (default demo PIN `1234`). The status line then shows a green `O`. Press `T`
 and confirm the same PIN again to unlock live tuning. The `O` is yellow

@@ -14,6 +14,7 @@ It is a demonstration, not a certified functional-safety platform.
 - [Controller and resource diagnostics](docs/CONTROLLER.md)
 - [Communication protocols and wire layouts](docs/PROTOCOLS.md)
 - [Shared mutex interference experiment](docs/SHARED-MUTEX.md)
+- [Uncontrolled client CPU and memory load](docs/CLIENT-LOAD.md)
 - [Configuration and profiles](docs/CONFIGURATION.md)
 - [Animation library](docs/ANIMATIONS.md)
 - [SELinux packaging](docs/SELINUX-PACKAGING.md)
@@ -31,3 +32,10 @@ and requests Park. Open the Controller with `O`, authenticate, then use
 Multimedia CPU adjustment; the factory default is OFF. `W` saves a profile,
 `L` loads one; saving as `defaults` selects the next boot settings. The
 factory Engine peak CPU budget is 80 ms per 100 ms period.
+
+For a process-local interference experiment, `Shift+Up/Down` changes the
+client CPU demand in 25%-of-one-CPU steps. `Ctrl+Up/Down` changes the
+client RAM growth/release rate in 16 MiB/s steps. A positive RAM rate grows
+without a total allocation ceiling and may trigger an actual OOM kill.
+Use only on an isolated demo system with effective resource limits; see
+[client load](docs/CLIENT-LOAD.md). These keys do not require or unlock tuning.

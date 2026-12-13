@@ -22,6 +22,8 @@ Start `radio` on Root. In radio, monitor, video, camera and Fast warning:
 | `A` | Abort an explicitly loaded demo and request Park |
 | `?` | Keyboard help; close with `?` or Escape |
 | `O` | Open / close Controller (local PIN required for first access) |
+| Shift+Up / Shift+Down | Increase/decrease local client CPU demand by 25% of one logical CPU |
+| Ctrl+Up / Ctrl+Down | Increase/decrease local client RAM growth rate by 16 MiB/s; zero holds, negative releases |
 
 Manual arrows use the Engine-reported mode, not the most recently queued
 intent. Until a mode change is acknowledged and reflected in telemetry, further
@@ -39,7 +41,11 @@ shortcuts. In non-text profile dialogs, physical emergency Park or demo abort
 also cancel the profile operation (already confirmed changes are retained).
 Regular driving and demo start/resume shortcuts are available in the Controller
 view outside profile dialogs. The help view does not hide an active
-rear-camera or Fast-warning view.
+rear-camera or Fast-warning view. The modified vertical arrows are physical-only
+[client fault injection](CLIENT-LOAD.md), independent of the Controller grant.
+Close help, PIN and profile dialogs before adjusting them; existing injected
+load continues while those dialogs are open. Emergency Park and demo abort do
+not reset the faulty process's load. Normal client exit releases it.
 
 The second status field reports `WAIT` (manual/idle), `AUTO`, `STOP REQ` or
 `DEMO` (running script, takes precedence over the cycle label). A paused script
@@ -118,7 +124,9 @@ tuning is granted). The runner waits while a SET, unconfirmed mode change or
 asynchronous profile operation is outstanding. Normal lease renewals do not
 stall unrelated cues. A cue more than two seconds late pauses and re-anchors
 at that cue rather than replaying a backlog; verify the UI and resume with `D`.
-Physical input always has priority. A failed drive request or loss of Controller/Engine availability aborts the
+Physical input always has priority. The modified arrows for uncontrolled
+client load are intentionally not script commands. Pausing or aborting the
+presentation does not cancel already active client load. A failed drive request or loss of Controller/Engine availability aborts the
 script. Other existing service operations retain their existing UI error
 handling; a script is not a transactional test or an assertion language.
 

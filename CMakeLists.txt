@@ -40,11 +40,11 @@ target_compile_definitions(multimedia-service PRIVATE
 target_link_libraries(multimedia-service  vsomeip3 ${Boost_LIBRARIES} ${LIBCACA_LIBRARY} pthread)
 
 add_executable(multimedia-client mm-client.cpp controller-auth.cpp controller-auth.hpp mm-video-client.hpp mm-video-protocol.hpp vsomeip-identity.hpp
-               mm-client-state.hpp controller-dirty-state.hpp demo-health.hpp demo-modes.hpp services.hpp
+               mm-client-state.hpp mm-client-load.hpp mm-client-load-keys.hpp controller-dirty-state.hpp demo-health.hpp demo-modes.hpp services.hpp
                drive-protocol.hpp demo-runner.hpp
                sensors-protocol.hpp sensors-client-state.hpp)
 target_include_directories(multimedia-client PRIVATE ${CURSES_INCLUDE_DIRS})
-target_link_libraries(multimedia-client  vsomeip3 ${Boost_LIBRARIES} ${CURSES_LIBRARIES} OpenSSL::Crypto)
+target_link_libraries(multimedia-client  vsomeip3 ${Boost_LIBRARIES} ${CURSES_LIBRARIES} OpenSSL::Crypto pthread)
 
 add_executable(auto-apps-profile-config auto-apps-profile-config.cpp demo-profiles.hpp demo-profile-store.hpp demo-shared-mutex.hpp)
 target_link_libraries(auto-apps-profile-config pthread)
@@ -99,6 +99,16 @@ install(DIRECTORY animations/
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(mm-client-load-test tests/mm-client-load-test.cpp mm-client-load.hpp)
+    target_include_directories(mm-client-load-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(mm-client-load-test pthread)
+    add_test(NAME mm-client-load-test COMMAND mm-client-load-test)
+    set_tests_properties(mm-client-load-test PROPERTIES TIMEOUT 20)
+    add_executable(mm-client-load-keys-test tests/mm-client-load-keys-test.cpp mm-client-load-keys.hpp)
+    target_include_directories(mm-client-load-keys-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CURSES_INCLUDE_DIRS})
+    target_link_libraries(mm-client-load-keys-test ${CURSES_LIBRARIES})
+    add_test(NAME mm-client-load-keys-test COMMAND mm-client-load-keys-test)
+    set_tests_properties(mm-client-load-keys-test PROPERTIES TIMEOUT 10)
     add_executable(drive-runner-test tests/drive-runner-test.cpp drive-protocol.hpp demo-runner.hpp)
     target_include_directories(drive-runner-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME drive-runner-test COMMAND drive-runner-test
