@@ -675,8 +675,13 @@ The guest checks, as root on the demo QEMU target:
   and valid mapping telemetry plus the configured initial modes in ATS1 snapshots;
 - a single QM `routingmanagerd` process, with both Root routing units masked
   and inactive, and no Root client dependency on QM or those units;
-- controlled cold client startup on the **disposable CI guest**: stop QM,
-  verify no router process or routing socket, stop/start Engine, Sensors and
+- controlled cold client startup on the **disposable CI guest**: require an
+  active outer QM service and a successful `qmc exec /bin/true` before the
+  intentional stop; record the unit result and actual cgroup before and after
+  stopping. Require both a successful stop job and `ActiveState=inactive`.
+  A pre-existing failure or a failed stop must not be hidden with
+  `systemctl reset-failed`. Verify no router process or routing socket,
+  stop/start Engine, Sensors and
   Controller, check their application logs and stable invocation IDs and
   container PIDs for 10 seconds, then start QM. Search the complete log of
   each started container, including the workload startup marker. Require Engine to start and remain
@@ -715,8 +720,25 @@ both the Task and Pipeline; the nominal 650-second flash and 1100-second serial
 budgets plus their 15-second kill grace periods fit this lease, excluding
 orchestration overhead. Do not run the ncurses client
 simultaneously with the probe.
-Failures produce guest service logs (including `qm.service` and QM-local logs
-via `qmc exec`), SELinux AVCs and socket/telemetry context.
+Failures produce guest service logs, SELinux AVCs and socket/telemetry context.
+The outer `qm.service` has a dedicated journal section, separate from the
+high-volume Root SOME/IP reconnect logs. Boot-relative timestamps remain valid
+across the guest clock correction. Unit properties include `Result`,
+`ExecMainCode`, `ExecMainStatus`, `ExecStop`/`ExecStopPost`, timeout, restart
+count, and the actual `ControlGroup`. The validator records cgroup
+`memory.events`, `memory.events.local`, memory limits and usage, and `cpu.stat`
+before the outage (while the cgroup still exists) and after stop when available.
+The failure handler also prints kernel OOM/memory-cgroup messages. QM-local
+logs are collected via `qmc exec` when QM is active; a missing QM runtime after
+teardown is not treated as an additional independent failure.
+
+For `CI: QM unexpectedly failed (immediately after controlled stop)`, compare
+`CI: QM state snapshot (before controlled stop)` with the snapshot after stop
+and the dedicated outer QM journal. If the service was already failed, the
+validator now aborts before any stop/restart. If the stop job succeeds but the
+unit fails, inspect the reported main-process and stop-command statuses and
+kernel OOM evidence before changing the service definition. The diagnostics
+are read-only and do not relax the acceptance criteria.
 This is a boot/resource/communication smoke test, not a complete functional
 safety or performance test. Video, interactive tuning, reverse camera, and
 stress tests are not part of this gate.

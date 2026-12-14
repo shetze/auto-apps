@@ -232,10 +232,57 @@ routingmanager_pids() {
     pgrep -f '^([^[:space:]]*/)?routingmanagerd([[:space:]]|$)'
 }
 
+# Snapshot the outer service before stopping it: after teardown systemd may
+# release its cgroup, losing the memory.events counters. Use the actual unit
+# ControlGroup, not a hard-coded slice. Diagnostics never change the verdict.
+qm_state_snapshot() {
+    local phase=$1 properties group file path
+    echo "CI: QM state snapshot ($phase)"
+    if ! properties=$(timeout 10 systemctl show qm.service \
+            -p ActiveState -p SubState -p Result -p InvocationID -p NRestarts \
+            -p MainPID -p ControlPID -p ExecMainCode -p ExecMainStatus \
+            -p ExecStart -p ExecStop -p ExecStopPost -p TimeoutStopUSec \
+            -p ControlGroup -p MemoryCurrent -p MemoryPeak -p MemoryMax \
+            -p MemoryHigh -p OOMPolicy -p CPUWeight -p AllowedCPUs); then
+        echo "CI: could not read QM unit properties ($phase)" >&2
+        return 0
+    fi
+    printf '%s\n' "$properties"
+    group=$(awk -F= '$1 == "ControlGroup" {print substr($0, index($0, "=")+1)}' <<<"$properties")
+    if [[ $group == /* && $group != / && $group != *..* && $group != *$'\n'* && -d /sys/fs/cgroup$group ]]; then
+        for file in cgroup.events memory.current memory.peak memory.max memory.high \
+                    memory.events memory.events.local memory.oom.group cpu.stat; do
+            path="/sys/fs/cgroup$group/$file"
+            if [[ -r $path ]]; then
+                echo "CI: QM cgroup $group/$file ($phase)"
+                timeout 5 cat "$path" || :
+            fi
+        done
+    else
+        echo "CI: QM cgroup unavailable ($phase)"
+    fi
+    return 0
+}
+
+qm_failure_diagnostics() {
+    qm_state_snapshot 'failure'
+    # Separate QM from high-volume SOME/IP reconnect logs. Boot-relative
+    # timestamps remain comparable across guest clock synchronization.
+    echo 'CI: outer QM service journal'
+    timeout 15 journalctl -b --no-pager -o short-monotonic -n 120 -u qm.service || :
+    echo 'CI: kernel OOM and memory-cgroup journal'
+    timeout 15 journalctl -b -k --no-pager -o short-monotonic -n 80 \
+        --case-sensitive=no --grep='oom|out of memory|killed process|memory cgroup' || :
+    return 0
+}
+
 verify_qm_stopped() {
-    local state rc
+    local phase=$1 state rc
     state=$(systemctl show qm.service -p ActiveState --value) || return 1
-    [[ $state == inactive ]] || { echo "CI: QM unexpectedly $state" >&2; return 1; }
+    [[ $state == inactive ]] || {
+        echo "CI: QM unexpectedly $state ($phase); expected inactive" >&2
+        return 1
+    }
     # The host PID namespace sees descendant processes as well. This check is
     # deliberately global within the dedicated freshly flashed CI guest.
     if routingmanager_pids; then
@@ -255,23 +302,47 @@ verify_qm_stopped() {
 # Retain the clients across the subsequent QM start: the end-to-end probe
 # below must succeed without restarting those Root applications.
 verify_root_startup_without_qm() {
-    local unit before after output marker
+    local unit before after output marker state rc
     local -a units=(engine.service sensors.service controller.service)
     declare -A identities=()
     verify_root_router_masked || return 1
     verify_root_client_dependencies || return 1
-    timeout 45 systemctl stop qm.service || return 1
-    verify_qm_stopped || return 1
+    qm_state_snapshot 'before controlled stop'
+    state=$(systemctl show qm.service -p ActiveState --value) || return 1
+    if [[ $state != active ]]; then
+        echo "CI: QM already $state before controlled stop; refusing to erase startup failure" >&2
+        return 1
+    fi
+    # Require a reachable outer container, not merely an active systemd unit.
+    if ! timeout 15 qmc exec /bin/true; then
+        echo 'CI: QM container inaccessible before controlled stop' >&2
+        return 1
+    fi
+    echo 'CI: requesting controlled QM stop'
+    if timeout 45 systemctl stop qm.service; then
+        rc=0
+    else
+        rc=$?
+    fi
+    echo "CI: systemctl stop qm.service returned $rc"
+    qm_state_snapshot 'after controlled stop'
+    if (( rc != 0 )); then
+        echo 'CI: controlled QM stop command failed' >&2
+        return 1
+    fi
+    # systemctl stop can succeed as a job even if the service Result is a
+    # failure. Do not reset-failed, ignore that result or loosen the gate.
+    verify_qm_stopped 'immediately after controlled stop' || return 1
     timeout 45 systemctl stop "${units[@]}" || return 1
     timeout 45 systemctl start "${units[@]}" || return 1
-    verify_qm_stopped || return 1
+    verify_qm_stopped 'after Root client startup' || return 1
     for unit in "${units[@]}"; do
         before=$(root_client_identity "$unit") || { echo "CI: $unit not running without QM" >&2; return 1; }
         identities[$unit]=$before
     done
     # Check sustained process startup, not just conmon's readiness signal.
     sleep 10
-    verify_qm_stopped || return 1
+    verify_qm_stopped 'after 10-second Root observation' || return 1
     for unit in "${units[@]}"; do
         after=$(root_client_identity "$unit") || return 1
         [[ $after == "${identities[$unit]}" ]] || { echo "CI: $unit restarted without QM" >&2; return 1; }
@@ -302,7 +373,13 @@ verify_root_startup_without_qm() {
         echo "CI: $unit started and remained running without QM ($after)"
     done
     # QM may be CPUWeight=idle; keep an explicit timeout for its boot.
-    timeout 90 systemctl start qm.service || return 1
+    echo 'CI: restarting QM after Root-only observation'
+    if ! timeout 90 systemctl start qm.service; then
+        qm_state_snapshot 'QM restart failed'
+        echo 'CI: QM restart command failed' >&2
+        return 1
+    fi
+    qm_state_snapshot 'after QM restart'
     for unit in "${units[@]}"; do
         after=$(root_client_identity "$unit") || return 1
         [[ $after == "${identities[$unit]}" ]] || { echo "CI: $unit restarted during QM startup" >&2; return 1; }
@@ -401,6 +478,30 @@ check_hash() {
     echo "CI: verified $path ($*)"
 }
 
+target_failure_diagnostics() {
+    local rc=$1
+    echo "CI: target diagnostics (exit $rc)"
+    # Preserve the primary QM evidence before any secondary diagnostics.
+    qm_failure_diagnostics
+    getenforce || :
+    semodule -s automotive -lfull | grep -E "auto-apps|vsomeip" || :
+    systemctl --no-pager --failed || :
+    echo 'CI: Root application journal'
+    timeout 15 journalctl -b --no-pager -o short-monotonic -n 50 \
+        -u engine.service -u sensors.service -u controller.service \
+        -u auto-apps-controller-host-agent.service -u routingmanagerd.service -u routingmanagerd.socket || :
+    if systemctl is-active --quiet qm.service; then
+        echo 'CI: QM-local application journal'
+        timeout 15 qmc exec journalctl -b --no-pager -o short-monotonic -n 50 \
+            -u routingmanagerd.service -u controller-qm-agent.service \
+            -u auto-apps-qm-resource-agent.service -u multimedia.service || :
+    else
+        echo 'CI: QM-local journal unavailable: outer QM is not active'
+    fi
+    timeout 15 ausearch -m AVC,USER_AVC -ts boot -i | tail -80 || :
+    return 0
+}
+
 # When sourced by tests, define functions only.
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
     return 0
@@ -409,7 +510,7 @@ fi
 expected_revision=${1:?expected Git SHA required}
 metadata=/etc/auto-apps-ci-build.json
 [[ $EUID == 0 ]]
-trap 'rc=$?; if (( rc )); then echo "CI: target diagnostics (exit $rc)"; getenforce || :; semodule -s automotive -lfull | grep -E "auto-apps|vsomeip" || :; systemctl --no-pager --failed || :; journalctl -b --no-pager -n 50 -u qm.service -u engine.service -u sensors.service -u controller.service -u auto-apps-controller-host-agent.service -u routingmanagerd.service -u routingmanagerd.socket || :; timeout 15 qmc exec journalctl -b --no-pager -n 50 -u routingmanagerd.service -u controller-qm-agent.service -u auto-apps-qm-resource-agent.service -u multimedia.service || :; ausearch -m AVC,USER_AVC -ts boot -i | tail -80 || :; fi; exit "$rc"' EXIT
+trap 'rc=$?; if (( rc )); then target_failure_diagnostics "$rc"; fi; exit "$rc"' EXIT
 actual_revision=$(read_meta revision)
 [[ $actual_revision == "$expected_revision" ]] || {
     echo "CI: build metadata revision mismatch: expected $expected_revision, got $actual_revision" >&2
@@ -442,6 +543,7 @@ done
 verify_selinux_module
 rpm -q qm
 verify_qm_launcher
+qm_state_snapshot 'before live SELinux checks'
 check_allow() {
     local result
     result=$(sesearch -A -s "$1" -t "$2" -c "$3" -p "$4" /sys/fs/selinux/policy)

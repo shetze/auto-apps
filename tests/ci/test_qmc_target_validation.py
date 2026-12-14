@@ -204,7 +204,12 @@ case "$1" in
     stop|start)
         printf '%s\n' "$*" >> "$ACTIONS"
         if [[ $2 == qm.service ]]; then
-            if [[ $1 == stop ]]; then echo inactive > "$QM_STATE"; else echo active > "$QM_STATE"; fi
+            if [[ $1 == stop ]]; then
+                echo "${QM_STOP_STATE:-inactive}" > "$QM_STATE"
+                exit "${QM_STOP_RC:-0}"
+            else
+                echo active > "$QM_STATE"
+            fi
         elif [[ $1 == start && ${CLIENT_CASE:-} == starts-qm ]]; then
             echo active > "$QM_STATE"
         elif [[ $1 == start && ${CLIENT_CASE:-} == start-failure ]]; then
@@ -213,7 +218,15 @@ case "$1" in
     show)
         case "$*" in
             *ActiveState*)
-                if [[ $2 == qm.service ]]; then cat "$QM_STATE"; else echo "${ROUTER_STATE:-inactive}"; fi ;;
+                if [[ $2 == qm.service && "$*" != *--value* ]]; then
+                    state=$(cat "$QM_STATE")
+                    printf 'ActiveState=%s\nControlGroup=/qm.service\n' "$state"
+                    if [[ $state == failed ]]; then
+                        printf 'Result=exit-code\nExecMainStatus=1\n'
+                    else
+                        printf 'Result=success\nExecMainStatus=0\n'
+                    fi
+                elif [[ $2 == qm.service ]]; then cat "$QM_STATE"; else echo "${ROUTER_STATE:-inactive}"; fi ;;
             *InvocationID*) echo 11111111111111111111111111111111 ;;
             *Requires*) echo "${CLIENT_DEPS:-systemd-tmpfiles-setup.service}" ;;
             *) exit 2 ;;
@@ -275,6 +288,7 @@ if [[ $1 == podman ]]; then
         *) exit 2 ;;
     esac
 else
+    if [[ $1 == /bin/true && ${QM_EXEC_FAIL:-0} == 1 ]]; then exit 1; fi
     exec "$@"
 fi
 '''
@@ -296,7 +310,11 @@ class QmRouterTests(unittest.TestCase):
         self.validator = self.root / 'validate.sh'
         self.router_socket = self.root / 'proc/123/root' / str(self.socket).lstrip('/')
         self.router_socket.parent.mkdir(parents=True)
+        self.cgroup = self.root / 'cgroup/qm.service'
+        self.cgroup.mkdir(parents=True)
+        (self.cgroup / 'memory.events').write_text('oom 1\noom_kill 1\n')
         self.validator.write_text(VALIDATOR.read_text()
+                                  .replace('/sys/fs/cgroup', str(self.root / 'cgroup'))
                                   .replace('/run/vsomeip/vsomeip-0', str(self.socket))
                                   .replace('/proc/$pids/root', str(self.root / 'proc') + '/$pids/root'))
         commands = {
@@ -304,6 +322,7 @@ class QmRouterTests(unittest.TestCase):
             'podman': ROUTER_PODMAN,
             'qmc': ROUTER_QMC.replace('/run/vsomeip/vsomeip-0', str(self.socket)),
             'sleep': '#!/bin/sh\ntouch "$AFTER_SLEEP"\n',
+            'journalctl': '#!/bin/sh\nprintf "journalctl %s\\n" "$*"\n',
             'stat': '''#!/bin/bash
 if [[ ${ROUTER_CASE:-} == host-stat-denied && ${@: -1} == */proc/123/root/* ]]; then
     echo 'stat: Permission denied' >&2
@@ -336,12 +355,57 @@ exec /usr/bin/stat "$@"
         self.assertEqual(result.stdout.count('started and remained running without QM'), 3)
         self.assertIn('Engine started held in Parking without QM', result.stdout)
 
+    def test_qm_startup_failure_is_not_erased_by_stop(self):
+        for state in ('failed', 'inactive', 'activating'):
+            with self.subTest(state=state):
+                self.qm_state.write_text(state + '\n')
+                result = self.run_check('verify_root_startup_without_qm')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f'QM already {state} before controlled stop', result.stderr)
+                self.assertIn('ActiveState=' + state, result.stdout)
+                self.assertEqual(self.actions.read_text(), '')
+
+    def test_qm_active_but_inaccessible_is_not_stopped(self):
+        result = self.run_check('verify_root_startup_without_qm', QM_EXEC_FAIL='1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('QM container inaccessible', result.stderr)
+        self.assertEqual(self.actions.read_text(), '')
+
+    def test_successful_stop_job_with_failed_unit_is_rejected(self):
+        result = self.run_check('verify_root_startup_without_qm', QM_STOP_STATE='failed')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('immediately after controlled stop', result.stderr)
+        self.assertIn('systemctl stop qm.service returned 0', result.stdout)
+        self.assertIn('Result=exit-code', result.stdout)
+        self.assertIn('ExecMainStatus=1', result.stdout)
+        self.assertEqual(self.actions.read_text().splitlines(), ['stop qm.service'])
+        self.assertIn('memory.events (before controlled stop)', result.stdout)
+        self.assertIn('oom_kill 1', result.stdout)
+
+    def test_stop_command_failure_is_logged_and_rejected(self):
+        result = self.run_check('verify_root_startup_without_qm', QM_STOP_RC='42', QM_STOP_STATE='failed')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('controlled QM stop command failed', result.stderr)
+        self.assertIn('systemctl stop qm.service returned 42', result.stdout)
+        self.assertIn('QM state snapshot (after controlled stop)', result.stdout)
+        self.assertEqual(self.actions.read_text().splitlines(), ['stop qm.service'])
+
+    def test_qm_failure_journals_are_separate_from_root_reconnects(self):
+        self.qm_state.write_text('failed\n')
+        result = self.run_check('qm_failure_diagnostics')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Result=exit-code', result.stdout)
+        self.assertIn('journalctl -b --no-pager -o short-monotonic -n 120 -u qm.service', result.stdout)
+        self.assertIn('journalctl -b -k --no-pager -o short-monotonic -n 80', result.stdout)
+        self.assertNotIn('engine.service', result.stdout)
+
     def test_root_cold_start_rejects_lifecycle_regressions(self):
         for case in ('starts-qm', 'start-failure', 'restart', 'stopped', 'missing-workload', 'log-read-failure',
                      'not-parked', 'leaves-parking'):
             with self.subTest(case=case):
                 self.after_sleep.unlink(missing_ok=True)
                 self.actions.write_text('')
+                self.qm_state.write_text('active\n')
                 result = self.run_check('verify_root_startup_without_qm', CLIENT_CASE=case)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn('start qm.service', self.actions.read_text())
@@ -357,6 +421,7 @@ exec /usr/bin/stat "$@"
 
     def test_absence_of_router_required(self):
         self.assertNotEqual(self.run_check('verify_root_startup_without_qm', ROUTER_PIDS='12').returncode, 0)
+        self.qm_state.write_text('active\n')
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
             listener.bind(str(self.socket))
             result = self.run_check('verify_root_startup_without_qm')
