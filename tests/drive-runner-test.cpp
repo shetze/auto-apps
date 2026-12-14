@@ -1,5 +1,6 @@
 #include "drive-protocol.hpp"
 #include "demo-runner.hpp"
+#include "mm-input-status.hpp"
 #include <cassert>
 #include <chrono>
 #include <fstream>
@@ -67,13 +68,29 @@ int main(int argc,char **argv) {
     journey.stop(t+701s);assert(journey.mode()==Mode::Halt);
     journey.stop(t+702s);assert(journey.mode()==Mode::Parking);
     journey.stop(t+703s);assert(journey.mode()==Mode::Parking);
-    assert(std::string(drive::journey_label(journey,false))=="WAIT");
+    assert(std::string(drive::journey_label(journey))=="WAIT");
     assert(journey.start(t+710s));assert(!journey.start(t+711s));
-    assert(std::string(drive::journey_label(journey,false))=="AUTO");
+    assert(std::string(drive::journey_label(journey))=="AUTO");
     journey.stop(t+712s);journey.stop(t+713s);assert(journey.stopping());
-    assert(std::string(drive::journey_label(journey,false))=="STOP REQ");
-    assert(std::string(drive::journey_label(journey,true))=="DEMO");
+    assert(std::string(drive::journey_label(journey))=="STOP REQ");
     journey.manual(Mode::Parking);assert(!journey.automatic()&&!journey.stopping());
+    // The last public input is independent of the runner lifecycle.
+    mm_input::Status input;
+    assert(input.label(journey)=="WAIT");
+    input.observe("RIGHT"); assert(input.label(journey)=="RIGHT");
+    input.observe("DRIVE:FAST"); assert(input.label(journey)=="DRIVE:FAST");
+    for(auto internal:{"", "WAIT:FAST", "CHECK:FACTORY", "HOST:JOURNAL", "HANDOFF"})
+        input.observe(internal);
+    input.observe("7",true); assert(input.label(journey)=="DRIVE:FAST");
+    input.observe("C"); assert(journey.start(t+720s));
+    assert(input.label(journey)=="C / AUTO");
+    input.observe("s"); journey.stop(t+721s);
+    assert(input.label(journey)=="s / STOP REQ");
+    journey.manual(Mode::Parking);
+    assert(input.label(journey)=="s");
+    assert(mm_input::fit("DRIVE:FAST",8)=="DRIVE:F~");
+    assert(mm_input::fit("LEFT",4)=="LEFT");
+    assert(mm_input::fit("LEFT",0).empty());
     drive::StopGesture gesture;
     assert(!gesture.press(false,t));assert(!gesture.press(false,t+350ms));
     assert(gesture.press(false,t+750ms));assert(!gesture.press(false,t+751ms));

@@ -41,7 +41,7 @@ target_link_libraries(multimedia-service  vsomeip3 ${Boost_LIBRARIES} ${LIBCACA_
 
 add_executable(multimedia-client mm-client.cpp controller-auth.cpp controller-auth.hpp mm-video-client.hpp mm-video-protocol.hpp vsomeip-identity.hpp
                mm-client-state.hpp mm-client-load.hpp mm-client-load-keys.hpp controller-dirty-state.hpp demo-health.hpp demo-modes.hpp services.hpp
-               drive-protocol.hpp demo-runner.hpp demo-presentation-actions.hpp parking-protocol.hpp
+               drive-protocol.hpp demo-runner.hpp demo-presentation-actions.hpp mm-input-status.hpp parking-protocol.hpp
                sensors-protocol.hpp sensors-client-state.hpp)
 target_include_directories(multimedia-client PRIVATE ${CURSES_INCLUDE_DIRS})
 target_link_libraries(multimedia-client  vsomeip3 ${Boost_LIBRARIES} ${CURSES_LIBRARIES} OpenSSL::Crypto pthread)
@@ -52,7 +52,7 @@ target_link_libraries(auto-apps-profile-config pthread)
 add_executable(engine-service engine-service.cpp vsomeip-identity.hpp services.hpp demo-health.hpp engine-memory.hpp demo-modes.hpp drive-protocol.hpp vehicle-dynamics.hpp)
 target_link_libraries(engine-service  vsomeip3 ${Boost_LIBRARIES} pthread)
 
-add_executable(controller-service controller-service.cpp controller-auto-policy.hpp vsomeip-identity.hpp controller-systemd.hpp
+add_executable(controller-service controller-service.cpp controller-auto-policy.hpp controller-health-diagnostics.hpp vsomeip-identity.hpp controller-systemd.hpp
                controller-protocol.hpp demo-tuning.hpp services.hpp demo-health.hpp drive-protocol.hpp drive-state-machine.hpp parking-assistant.hpp parking-protocol.hpp)
 target_link_libraries(controller-service vsomeip3 ${Boost_LIBRARIES})
 find_package(PkgConfig REQUIRED)
@@ -117,7 +117,7 @@ if(BUILD_TESTING)
     target_link_libraries(mm-client-load-keys-test ${CURSES_LIBRARIES})
     add_test(NAME mm-client-load-keys-test COMMAND mm-client-load-keys-test)
     set_tests_properties(mm-client-load-keys-test PROPERTIES TIMEOUT 10)
-    add_executable(drive-runner-test tests/drive-runner-test.cpp drive-protocol.hpp demo-runner.hpp demo-presentation-actions.hpp)
+    add_executable(drive-runner-test tests/drive-runner-test.cpp drive-protocol.hpp demo-runner.hpp demo-presentation-actions.hpp mm-input-status.hpp)
     target_include_directories(drive-runner-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME drive-runner-test COMMAND drive-runner-test
              "${CMAKE_CURRENT_SOURCE_DIR}/config/presentation.demo"
@@ -198,7 +198,7 @@ if(BUILD_TESTING)
     target_link_libraries(mm-video-server-test ${LIBCACA_LIBRARY} pthread)
     add_test(NAME mm-video-server-test COMMAND mm-video-server-test)
 
-    add_executable(sensors-health-test tests/sensors-health-test.cpp sensors-health.hpp demo-health.hpp)
+    add_executable(sensors-health-test tests/sensors-health-test.cpp sensors-health.hpp demo-health.hpp controller-health-diagnostics.hpp)
     target_include_directories(sensors-health-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME sensors-health-test COMMAND sensors-health-test)
     add_executable(sensors-test tests/sensors-test.cpp sensors-simulation.cpp

@@ -117,8 +117,9 @@ inline bool decode_resource_reply(const std::uint8_t *p, std::size_t n, Resource
     out.parent_mask = get(p+36);
     r = out; return true;
 }
-// All values are windowed observations, except the explicitly cumulative
-// counters. UINT32_MAX means unavailable. Sensors do not provide synthetic CPU windows.
+// Synthetic job observations are windowed, except the explicitly cumulative
+// counters. CPU/RAM health and actual worker share may be reported independently
+// of a job window. UINT32_MAX means unavailable. Sensors provide no synthetic windows.
 struct CpuDiagnostics {
     std::uint32_t cpu_level=0, ram_level=0, window_valid=0, active=0;
     std::uint32_t window_ms=0, period_ms=0, deadline_ms=0, samples=0;

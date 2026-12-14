@@ -302,8 +302,14 @@ separate CPU and RAM states, the configured period/deadline, completed jobs,
 worker CPU utilization, work-only off-CPU time, cumulative and windowed work
 and cycle misses, skipped releases, lateness of releases/Engine phase changes,
 and the measured miss rate. All workload services use `ATH1` health telemetry. Engine and Multimedia
-provide CPU windows and shared-mutex diagnostics; Sensors leaves those
-validity fields unset and does not provide these synthetic-job diagnostics.
+provide CPU windows and shared-mutex diagnostics. Sensors reports real worker
+CPU utilization and CPU/RAM health, but no synthetic-job windows or shared
+mutex diagnostics. Its frame-deadline misses are reported by the interference
+monitor. The QM partition exposes resource settings through the native agent,
+not per-worker health, CPU timing or shared-mutex telemetry. In the diagnostic
+views `N/A` means the metric is not applicable to that target; `--` means a
+supported measurement is missing or stale. A measured zero is displayed as
+zero, not as `--`.
 
 Work interference uses the threshold (`target CPU ms * 1.10 +
 10 ms`). Cycle deadlines instead measure completion relative to the anchored
@@ -351,8 +357,9 @@ contend. Press `I` twice from the resource view to see mapping availability,
 worker state, latest/current wait and hold times, lifetime maxima, contention,
 timeout, owner recovery and error counters. These values are provider-lifetime
 measurements, not Controller-local resettable overrun offsets. `R` still only
-resets the existing monitor overrun counters. `--` denotes unsupported or
-stale telemetry; an available mapping does not prove that the lock is held.
+resets the existing monitor overrun counters. `N/A` denotes a non-participant (QM partition or Sensors); `--` denotes
+missing or stale telemetry from a participant. An available mapping does not
+prove that the lock is held.
 See [SHARED-MUTEX.md](SHARED-MUTEX.md) for a step-by-step experiment and
 troubleshooting.
 

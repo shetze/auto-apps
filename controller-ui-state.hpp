@@ -9,6 +9,18 @@
 #include <vector>
 
 namespace controller_ui {
+// Unsupported measurements are not faults and must not be confused with
+// temporarily missing or stale telemetry.
+enum class Diagnostic { BasicHealth, WorkerShare, JobWindow, SharedMutex };
+inline bool diagnostic_supported(controller::Target target, Diagnostic metric) {
+    using T=controller::Target;
+    if (target==T::Qm || target==T::Controller) return false;
+    if (metric==Diagnostic::BasicHealth || metric==Diagnostic::WorkerShare) return true;
+    return target==T::Engine || target==T::Multimedia;
+}
+inline bool diagnostic_fresh(const controller::Node &n, bool online, bool fresh) {
+    return online && fresh && n.available && n.health!=4 && n.age_ms!=0xffffffffu;
+}
 struct Row { controller::Target target; controller::Knob knob; int step; };
 inline const std::vector<Row> &rows() {
     static const std::vector<Row> items = [] {

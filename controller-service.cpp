@@ -10,6 +10,7 @@
 #include "drive-protocol.hpp"
 #include "drive-state-machine.hpp"
 #include "controller-auto-policy.hpp"
+#include "controller-health-diagnostics.hpp"
 #include "demo-tuning.hpp"
 #include "demo-profiles.hpp"
 #include "controller-host-ipc.hpp"
@@ -302,8 +303,8 @@ private:
     struct WindowCount { Clock::time_point at; std::uint32_t duration, misses; };
     void update_diagnostics(unsigned i,const demo_health::Message &data,Clock::time_point now) {
         auto &d=state_.nodes[i].cpu;
-        d.cpu_level=static_cast<std::uint32_t>(data.cpu); d.ram_level=static_cast<std::uint32_t>(data.ram);
-        if (!data.window_valid) { d.window_valid=0; windows_[i].clear(); window_seen_[i]=false; return; }
+        controller::update_basic_cpu_diagnostics(d,data);
+        if (!data.window_valid) { windows_[i].clear(); window_seen_[i]=false; return; }
         if (window_seen_[i] && data.window_sequence==window_sequences_[i]) return;
         auto &history=windows_[i];
         if (window_seen_[i] && (data.window_sequence<window_sequences_[i] ||

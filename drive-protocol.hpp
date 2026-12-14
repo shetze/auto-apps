@@ -184,8 +184,7 @@ private:
     Mode manual_=Mode::Parking;
     bool automatic_=false;
 };
-inline const char *journey_label(const Journey &journey,bool demo_running) {
-    if (demo_running) return "DEMO";
+inline const char *journey_label(const Journey &journey) {
     if (journey.stopping()) return "STOP REQ";
     if (journey.automatic()) return "AUTO";
     return "WAIT";

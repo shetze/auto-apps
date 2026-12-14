@@ -10,6 +10,23 @@
 
 int main() {
     using namespace controller;
+    using D=controller_ui::Diagnostic;
+    assert(!controller_ui::diagnostic_supported(Target::Qm,D::BasicHealth));
+    assert(!controller_ui::diagnostic_supported(Target::Qm,D::WorkerShare));
+    assert(!controller_ui::diagnostic_supported(Target::Qm,D::SharedMutex));
+    assert(controller_ui::diagnostic_supported(Target::Sensors,D::BasicHealth));
+    assert(controller_ui::diagnostic_supported(Target::Sensors,D::WorkerShare));
+    assert(!controller_ui::diagnostic_supported(Target::Sensors,D::JobWindow));
+    assert(!controller_ui::diagnostic_supported(Target::Sensors,D::SharedMutex));
+    assert(controller_ui::diagnostic_supported(Target::Engine,D::JobWindow));
+    assert(controller_ui::diagnostic_supported(Target::Multimedia,D::SharedMutex));
+    Node health;
+    assert(!controller_ui::diagnostic_fresh(health,true,true));
+    health.available=1; health.health=1; health.age_ms=0;
+    assert(controller_ui::diagnostic_fresh(health,true,true));
+    assert(!controller_ui::diagnostic_fresh(health,true,false));
+    health.health=4;
+    assert(!controller_ui::diagnostic_fresh(health,true,true));
     Command set{15, Target::Qm, Knob::MemoryMax, 40, Status::Pending};
     assert(valid(set));
     auto raw = encode(set);

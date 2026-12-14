@@ -168,7 +168,9 @@ class VsomeipIpcTests(unittest.TestCase):
         self.assertIn('line(15, "Overrun events"', ui)
         self.assertIn('draw_status(0, cols, s, video_window_)', ui)
         self.assertIn('s.emergency_reset_overruns()', ui)
-        self.assertIn('drive::journey_label(journey,runner.active())', ui)
+        self.assertIn('input_status.label(journey)', ui)
+        self.assertIn('input_status.observe(next_key,text_entry)', ui)
+        self.assertIn('input_key_name(result,key),text_entry)', ui)
         self.assertIn('runner.status_label()', ui)
         # Normal radio startup must leave the runner empty. Named scripts
         # are loaded only after explicit CLI selection; --presentation-drive

@@ -47,13 +47,19 @@ Close help, PIN and profile dialogs before adjusting them; existing injected
 load continues while those dialogs are open. Emergency Park and demo abort do
 not reset the faulty process's load. Normal client exit releases it.
 
-The second status field reports `WAIT` (manual/idle), `AUTO`, `STOP REQ` or
-`DEMO` (running script, takes precedence over the cycle label). A paused script
-has its own `DEMO:PAUSE` progress indicator, but the second field reports the
-underlying journey. There is no demo progress field without `--demo`. Routine
-lease renewals never change the second field; a separate `DRV:ACK WAIT` warning
-appears for a pending ACK of at least 500 ms, and `DRV:OFFLINE` or other errors
-remain visible. The first field reports Engine mode and signed actual km/h (`-- km/h` if stale).
+The second status field shows the last public input, whether entered at the
+keyboard (`RIGHT`, `s`, `M`, etc.) or dispatched by the DemoRunner (including
+structured actions such as `DRIVE:FAST`, `VIEW:CPU`, `SET:QM:CPU_WEIGHT:31`).
+It starts at `WAIT`; `AUTO` or `STOP REQ` is appended during an automatic
+journey. The field is an input echo, not an acknowledgement or confirmed
+vehicle state. It persists until the next public input. Internal WAIT/CHECK
+cues, lease renewals, terminal resize, and private PIN/profile-name typing do
+not overwrite the last input. Long labels may be shortened with `~` in the
+status bar; the monitor and Controller show the input separately. The
+independent `DEMO:RUN`, `DEMO:WAIT`, `DEMO:PAUSE` etc. progress field reports
+the runner state and cue position, and is absent without an explicitly
+loaded demo. A separate `DRV:ACK WAIT` warning appears for a pending ACK of
+at least 500 ms, and `DRV:OFFLINE` or other errors remain visible. The first field reports Engine mode and signed actual km/h (`-- km/h` if stale).
 `BRAKE` indicates emergency braking; `CL:C`, `CL:M`, or `CL:CM` marks local
 client CPU/RAM fault injection independently of service health.
 

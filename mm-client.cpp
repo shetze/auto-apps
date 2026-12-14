@@ -45,6 +45,7 @@
 #include "drive-protocol.hpp"
 #include "parking-protocol.hpp"
 #include "demo-runner.hpp"
+#include "mm-input-status.hpp"
 #include "fast-warning.hpp"
 
 namespace {
@@ -962,11 +963,10 @@ private:
         int x = 1;
         const int limit = cols - 1;
         const bool narrow = cols < 44;
+        struct StatusToken { std::string value; int pair; bool bold; };
+        std::vector<StatusToken> tokens;
         auto token = [&](const std::string &value, int pair, bool bold = false) {
-            if (x >= limit)
-                return;
-            if (window) video_line(row, value, pair, bold, false, x);
-            else draw_text(row, x, limit - x, value, pair, bold);
+            tokens.push_back({value,pair,bold});
             x += static_cast<int>(value.size());
         };
         auto sep = [&]() { token(narrow ? " " : " | ", PairMuted); };
@@ -998,6 +998,7 @@ private:
         token(speed_fresh ? " " + s.motion.display_kmh() + " km/h" : " -- km/h",
               speed_fresh ? PairNormal : PairWarning, true);
         sep();
+        const auto input_index=tokens.size();
         token(drive_label_, PairMuted, true);
         // Separate client injection from the Radio SERVICE health. Letters
         // are also readable on terminals without color, including RAM hold.
@@ -1038,6 +1039,18 @@ private:
         if (!runner_label_.empty()) { sep(); token(runner_label_,PairWarning,true); }
         if (client_load_.active() && window && limit-x>static_cast<int>(client_load_text(true).size()+3)) {
             sep(); token(client_load_text(true),PairWarning,true);
+        }
+        if (x>limit) {
+            auto &input=tokens[input_index].value;
+            const auto width=std::max(4,static_cast<int>(input.size())-(x-limit));
+            input=mm_input::fit(input,static_cast<std::size_t>(width));
+        }
+        x=1;
+        for (const auto &part:tokens) {
+            if (x>=limit) break;
+            if (window) video_line(row, part.value, part.pair, part.bold, false, x);
+            else draw_text(row, x, limit-x, part.value, part.pair, part.bold);
+            x+=static_cast<int>(part.value.size());
         }
     }
 
@@ -1246,6 +1259,7 @@ public:
             return;
         }
         draw_text(0, 2, width - 4, title, PairHeading, true);
+        draw_text(1, 2, width - 4, "Input: " + drive_label_, PairMuted);
         draw_text(2, 2, width - 4, "PIN / password:", PairNormal);
         if (accepting)
             draw_text(3, 2, width - 4, std::string(input.size(), '*'));
@@ -1262,6 +1276,7 @@ public:
         if(rows<7||cols<32){draw_text(0,0,cols-1,"Resize terminal (min 32x7)",PairWarning);refresh();return;}
         using Mode=controller_ui::Profiles::Mode;
         draw_text(0,2,cols-4,"TUNING PROFILES /etc/auto-apps | "+runner_label_,PairHeading,true);
+        draw_text(1,2,cols-4,"Input: "+drive_label_,PairMuted);
         draw_text(2,2,cols-4,p.message(),PairMuted);
         if(p.mode()==Mode::Name){
             draw_text(3,2,cols-4,"Name: "+p.name()+"_",PairNormal,true);
@@ -1292,7 +1307,8 @@ public:
                       "Controller requires a terminal of at least 80x24", PairWarning);
             refresh(); return;
         }
-        draw_text(0, 2, width - 4, "SYSTEM CONTROLLER / AUTOSD 10"+ (runner_label_.empty()?std::string{}:"  |  "+runner_label_), PairHeading, true);
+        draw_text(0, 2, width - 4, "SYSTEM CONTROLLER / AUTOSD 10"+ (runner_label_.empty()?std::string{}:"  |  "+runner_label_) +
+                  (client_load_.active()?" | Input: "+drive_label_:std::string{}), PairHeading, true);
         draw_text(1, 2, width - 4,
                   std::string(online && fresh ? "CONNECTED" : "UNAVAILABLE / STALE") +
                   "  |  QM RESOURCE GUARD  |  " +
@@ -1304,6 +1320,7 @@ public:
                   (tune_mode ? "O Close I Diag +/- Edit Enter Apply U Auto W Save L Load R Reset" :
                    "O Close  I Diagnostics  T Unlock tuning  Up/Down Select  ? Help"), PairMuted);
         if (client_load_.active()) draw_text(3, 2, width - 4, client_load_text(), PairWarning, true);
+        else draw_text(3, 2, width - 4, "Input: "+drive_label_, PairMuted);
         const int xs[4] = {23, 37, 51, 65};
         draw_text(4, 2, 20, diagnostics ? (view.auto_enabled==1 && online && fresh ? "AUTO LOAD ON" : view.auto_enabled==0 && online && fresh ? "AUTO LOAD OFF" : "AUTO LOAD UNKNOWN") : "RESOURCE / STATUS", PairMuted);
         for (unsigned j=0; j<4; ++j)
@@ -1315,8 +1332,10 @@ public:
                 draw_text(line,2,20,label,PairMuted);
                 for(unsigned j=0;j<4;++j) {
                     const auto &n=view.nodes[j]; const auto &m=n.shared_mutex;
-                    const bool valid=online && fresh && n.available && n.health!=4 && m.valid;
-                    draw_text(line,xs[j],13,valid?format(m):"--");
+                    const bool supported=controller_ui::diagnostic_supported(static_cast<controller::Target>(j),
+                        controller_ui::Diagnostic::SharedMutex);
+                    const bool valid=controller_ui::diagnostic_fresh(n,online,fresh) && m.valid;
+                    draw_text(line,xs[j],13,!supported?"N/A":valid?format(m):"--");
                 }
             };
             row(5,"Mapping",[](const auto &m){return std::string(m.available?"AVAILABLE":"MISSING");});
@@ -1331,7 +1350,7 @@ public:
             row(16,"Lock errors",[](const auto &m){return std::to_string(m.errors);});
             draw_text(18,2,width-4,"TIMED: 50 ms wait budget; BLOCKING: waits until lock or mode change",PairMuted);
             draw_text(19,2,width-4,"Latest/current and lifetime maxima; counters reset on service restart",PairMuted);
-            draw_text(height-1,2,width-4,profile_message.empty()?"I Resource view | -- = not measured":profile_message,PairMuted);
+            draw_text(height-1,2,width-4,profile_message.empty()?"I Resource view | N/A = not applicable; -- = no fresh measurement":profile_message,PairMuted);
             refresh();return;
         }
         if (diagnostics) {
@@ -1341,20 +1360,23 @@ public:
                 std::ostringstream out; out << std::fixed << std::setprecision(1) << double(v)/divisor; return out.str();
             };
             auto level=[](std::uint32_t l) { return l==3?"FAILED":l==2?"DEGRADED":l==1?"NORMAL":"UNKNOWN"; };
-            auto row=[&](int line,const char *label,const auto &format,bool basic_health=false) {
+            using Diagnostic=controller_ui::Diagnostic;
+            auto row=[&](int line,const char *label,const auto &format,Diagnostic metric=Diagnostic::JobWindow) {
                 draw_text(line,2,20,label,PairMuted);
                 for (unsigned j=0;j<4;++j) {
                     const auto &n=view.nodes[j]; const auto &d=n.cpu;
-                    const bool valid=online && fresh && n.available && n.health!=4 && j!=0 && (basic_health || d.window_valid);
-                    draw_text(line,xs[j],13,valid?format(d):"--");
+                    const bool supported=controller_ui::diagnostic_supported(static_cast<controller::Target>(j),metric);
+                    const bool valid=controller_ui::diagnostic_fresh(n,online,fresh) &&
+                        (metric!=Diagnostic::JobWindow || d.window_valid);
+                    draw_text(line,xs[j],13,!supported?"N/A":valid?format(d):"--");
                 }
             };
-            row(5,"CPU health",[&](const auto &d){return std::string(level(d.cpu_level));},true);
-            row(6,"RAM health",[&](const auto &d){return std::string(level(d.ram_level));},true);
+            row(5,"CPU health",[&](const auto &d){return std::string(level(d.cpu_level));},Diagnostic::BasicHealth);
+            row(6,"RAM health",[&](const auto &d){return std::string(level(d.ram_level));},Diagnostic::BasicHealth);
             row(7,"CPU workload",[&](const auto &d){return d.active?"ACTIVE":"IDLE/OFF";});
             row(8,"Period/deadline ms",[&](const auto &d){return value(d.period_ms)+"/"+value(d.deadline_ms);});
             row(9,"Samples/window ms",[&](const auto &d){return value(d.samples)+"/"+value(d.window_ms);});
-            row(10,"Worker CPU %",[&](const auto &d){return decimal(d.share,100);});
+            row(10,"Worker CPU %",[&](const auto &d){return decimal(d.share,100);},Diagnostic::WorkerShare);
             row(11,"Work off sum/max ms",[&](const auto &d){return value(d.off_ms)+"/"+value(d.max_off_ms);});
             row(12,"Runqueue sum/max ms",[&](const auto &d){return value(d.runqueue_ms)+"/"+value(d.max_runqueue_ms);});
             row(13,"Release late max ms",[&](const auto &d){return value(d.max_release_late_ms);});
@@ -1367,7 +1389,7 @@ public:
             row(20,"Phase late max ms",[&](const auto &d){return value(d.phase_late_ms);});
             row(21,"Guest steal %",[&](const auto &d){return decimal(d.steal,100);});
             draw_text(height-1,2,width-4,profile_message.empty() ?
-                      "CPU metrics: source totals; work-only off-CPU; -- = not measured" : profile_message,PairMuted);
+                      "N/A = not applicable; -- = no measurement; job metrics: source totals" : profile_message,PairMuted);
             refresh(); return;
         }
         auto summary_line = [&](int line, const std::string &label,
@@ -1499,6 +1521,40 @@ int demo_key(const std::string &name,wint_t &key) {
     else if (name=="BACKSPACE") key=KEY_BACKSPACE;
     else return ERR;
     return KEY_CODE_YES;
+}
+// Inverse of demo_key for visible shortcuts. Do not copy arbitrary Unicode,
+// control characters, resize notifications or unknown terminal sequences.
+std::string input_key_name(int result,wint_t key) {
+    if (result==OK) {
+        if (key==L' ') return "SPACE";
+        if (key==L'\n'||key==L'\r') return "ENTER";
+        if (key==27) return "ESC";
+        if (key==8||key==127) return "BACKSPACE";
+        if ((key>=L'a'&&key<=L'z')||(key>=L'A'&&key<=L'Z')||
+            (key>=L'0'&&key<=L'9')||key==L'+'||key==L'-'||key==L'_'||key==L'?')
+            return std::string(1,static_cast<char>(key));
+    } else if (result==KEY_CODE_YES) {
+        using mm_client_load::Key;
+        switch (mm_client_load::decode_key(result,key)) {
+        case Key::CpuUp: return "SHIFT+UP";
+        case Key::CpuDown: return "SHIFT+DOWN";
+        case Key::RamUp: return "CTRL+UP";
+        case Key::RamDown: return "CTRL+DOWN";
+        default: break;
+        }
+        switch (key) {
+        case KEY_UP: return "UP";
+        case KEY_DOWN: return "DOWN";
+        case KEY_LEFT: return "LEFT";
+        case KEY_RIGHT: return "RIGHT";
+        case KEY_PPAGE: return "PAGEUP";
+        case KEY_NPAGE: return "PAGEDOWN";
+        case KEY_ENTER: return "ENTER";
+        case KEY_BACKSPACE: return "BACKSPACE";
+        default: break;
+        }
+    }
+    return {};
 }
 constexpr const char *kDemoDirectory="/etc/auto-apps/";
 bool load_demo(const std::string &name,std::vector<demo_runner::Step> &steps,std::string &error) {
@@ -1706,6 +1762,7 @@ int main(int argc, char **argv) {
         std::string tuning_message;
         std::uint32_t controller_rendered_sequence = 0;
         drive::Journey journey;
+        mm_input::Status input_status;
         drive::StopGesture stop_gesture;
         bool help_visible=false;
         drive::Session drive_session(controller_serial ^ 0x80000000u);
@@ -1908,6 +1965,7 @@ int main(int argc, char **argv) {
             bool emergency=false;
             if (physical_stop) emergency=stop_gesture.press(key==L'S',key_now);
             else if (result!=ERR && !(result==KEY_CODE_YES&&key==KEY_RESIZE)) stop_gesture.clear();
+            input_status.observe(emergency && key==L's' ? "sss" : input_key_name(result,key),text_entry);
             if (!text_entry && result==OK && (key==L'a'||key==L'A')) {
                 if (demo_loaded) {
                     runner.abort(); script_set={}; script_profile=false; handoff=false; journey.manual(drive::Mode::Parking);
@@ -1945,6 +2003,7 @@ int main(int argc, char **argv) {
                     std::string next_key;
                     if (runner.due(key_now,next_key)) {
                         injected=true;redraw=true;
+                        input_status.observe(next_key,text_entry);
                         using T=controller::Target; using K=controller::Knob;
                         controller::Command cmd; demo_profiles::Operation op; std::string profile_name;
                         if(next_key.rfind("WAIT:",0)==0) { /* telemetry predicate already verified */ }
@@ -2310,7 +2369,7 @@ int main(int argc, char **argv) {
                 (handoff && runner.state()==demo_runner::Runner::State::Done && !presentation_main?" (Root tail not run)":"");
             const std::string drive_warning=!drive_session.error().empty()?"DRV:"+drive_session.error():
                 !drive_ready?"DRV:OFFLINE":drive_session.ack_late(std::chrono::steady_clock::now())?"DRV:ACK WAIT":"";
-            redraw|=terminal.set_demo_status(drive::journey_label(journey,runner.active()),demo_label,drive_warning);
+            redraw|=terminal.set_demo_status(input_status.label(journey),demo_label,drive_warning);
             redraw|=terminal.set_parking_state(pa_state);
 
             redraw |= terminal.set_client_load(client_load.snapshot(), client_cpu.sample());

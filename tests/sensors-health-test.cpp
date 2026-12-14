@@ -1,5 +1,6 @@
 #include "sensors-health.hpp"
 #include "demo-health.hpp"
+#include "controller-health-diagnostics.hpp"
 
 #include <cassert>
 #include <chrono>
@@ -32,6 +33,24 @@ int main() {
     assert(decoded.cpu_metrics_valid && decoded.ram_metrics_valid);
     assert(!decoded.window_valid && !decoded.cpu_active && !decoded.shared_mutex.valid);
     assert(decoded.cpu_deadline_misses == 2);
+    // The controller forwards real worker share without inventing a job window.
+    controller::CpuDiagnostics diagnostics;
+    diagnostics.window_valid=1; diagnostics.samples=42;
+    controller::update_basic_cpu_diagnostics(diagnostics,decoded);
+    assert(!diagnostics.window_valid && diagnostics.samples==0);
+    assert(diagnostics.share==decoded.cpu_share_centi_percent);
+    assert(diagnostics.cpu_level==static_cast<unsigned>(decoded.cpu));
+    assert(diagnostics.ram_level==static_cast<unsigned>(decoded.ram));
+    controller::Snapshot snapshot, roundtrip;
+    snapshot.nodes[3].cpu=diagnostics;
+    auto snapshot_wire=controller::encode(snapshot);
+    assert(controller::decode_snapshot(snapshot_wire.data(),snapshot_wire.size(),roundtrip));
+    assert(!roundtrip.nodes[3].cpu.window_valid);
+    assert(roundtrip.nodes[3].cpu.share==decoded.cpu_share_centi_percent);
+    decoded.cpu_metrics_valid=false;
+    controller::update_basic_cpu_diagnostics(diagnostics,decoded);
+    assert(diagnostics.share==0xffffffffu);
+
     assert(decoded.ram_allocated_bytes == 8200);
     const auto third = tracker.sample(t + 3s, 1250000000ULL, 0);
     assert(third.cpu == demo_health::Level::Normal);
