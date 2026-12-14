@@ -170,7 +170,17 @@ class VsomeipIpcTests(unittest.TestCase):
         self.assertIn('s.emergency_reset_overruns()', ui)
         self.assertIn('drive::journey_label(journey,runner.active())', ui)
         self.assertIn('runner.status_label()', ui)
-        self.assertIn('const bool demo_loaded=argc!=1 && load_demo(', ui)
+        # Normal radio startup must leave the runner empty. Named scripts
+        # are loaded only after explicit CLI selection; --presentation-drive
+        # may construct its own steps without loading a file. The runner's
+        # empty/loaded behavior is exercised by drive-runner-test.
+        startup = ui.split('int main(int argc, char **argv)', 1)[1].split(
+            'if (!setup_vsomeip())', 1)[0]
+        self.assertRegex(startup, r'std::string\s+demo_name\s*;')
+        self.assertRegex(startup, r'demo_name\s*=\s*argv\[2\]')
+        self.assertRegex(startup, r'std::vector<demo_runner::Step>\s+demo_steps\s*;')
+        self.assertRegex(startup, r'else\s+if\s*\(\s*!demo_name\.empty\(\)\s*&&\s*!load_demo\(')
+        self.assertRegex(startup, r'const bool demo_loaded\s*=\s*!demo_steps\.empty\(\)\s*;')
         self.assertIn('token(drive_label_, PairMuted, true)', ui)
         self.assertNotIn('DRIVE:WAIT', ui)
         self.assertNotIn('KEY_F(', ui)
