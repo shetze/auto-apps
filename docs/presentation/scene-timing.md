@@ -1,5 +1,7 @@
 # Scene timing (provisional)
 
+See [narration timing notes](narration-timing.md) for the revised, pause-marked English voice text and the 15:31 rehearsal review. Actual speech durations are not measured; the nominal runner offsets below remain unchanged. Two manual PIN pauses and the Root handoff require live synchronization. The word counts below refer to the original v4 manuscript; see the linked notes for updated block-level estimates.
+
 Offsets are from D, excluding the opening and closing narration. Times assume supervised playback. Pause narration at authentication/resync; exact alignment requires the new recording.
 
 | Scene | Start from D | Planned duration | Words | Nominal WPM |
