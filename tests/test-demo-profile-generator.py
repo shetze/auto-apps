@@ -7,7 +7,7 @@ import subprocess
 import unittest
 
 GENERATOR = Path(sys.argv.pop(1)).resolve()
-DEFAULTS = Path(__file__).resolve().parents[1] / 'config/defaults'
+DEFAULTS = Path(__file__).resolve().parents[1] / 'config/profiles/defaults'
 
 class GeneratorTests(unittest.TestCase):
     def test_root_and_qm_dropins(self):

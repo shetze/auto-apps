@@ -1,6 +1,7 @@
 #pragma once
 #include "demo-profiles.hpp"
 #include "drive-protocol.hpp"
+#include "presentation-slides.hpp"
 #include <string>
 #include <vector>
 
@@ -56,6 +57,29 @@ inline bool drive_allowed(drive::Mode actual,drive::Mode desired,bool emergency,
         (desired==M::Parking&&actual==M::Halt) ||
         (desired!=M::Parking&&desired!=M::Halt&&
          (desired==drive::step_mode(actual,true)||desired==drive::step_mode(actual,false)));
+}
+// Version 4 adds presentation-only, bounded actions. Keep v2/v3 semantics.
+inline bool background_tune(const std::string &key, controller::Command &cmd) {
+    return key.rfind("BG:",0)==0 && tune_action(key.substr(3),cmd);
+}
+inline bool slide_action(const std::string &key) {
+    return presentation::slide(key)!=nullptr;
+}
+inline bool hold_action(const std::string &key, std::uint32_t &seconds) {
+    return key.rfind("HOLD:",0)==0 && demo_profiles::number(key.substr(5),seconds) && seconds>=1 && seconds<=45;
+}
+inline bool measure_action(const std::string &key, unsigned &slot) {
+    if(key.size()!=9 || key.rfind("MEASURE:",0)!=0 || key.back()<'A' || key.back()>'C') return false;
+    slot=static_cast<unsigned>(key.back()-'A');return true;
+}
+inline bool measurement_wait(const std::string &key, unsigned &slot) {
+    if(key.size()!=14 || key.rfind("WAIT:MEASURE_",0)!=0 || key.back()<'A' || key.back()>'C') return false;
+    slot=static_cast<unsigned>(key.back()-'A');return true;
+}
+inline bool v4_action(const std::string &key) {
+    controller::Command cmd; std::uint32_t seconds; unsigned slot;
+    return background_tune(key,cmd)||slide_action(key)||hold_action(key,seconds)||measure_action(key,slot)||
+        measurement_wait(key,slot)||key=="VIEW:COMPARE"||key=="SYNC";
 }
 inline bool structured_valid(const std::string &key) {
     static const std::vector<std::string> allowed={

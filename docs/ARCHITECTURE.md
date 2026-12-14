@@ -221,7 +221,7 @@ under interference, not a certified stop or real vehicle safety mechanism.
 
 ### 4.1 CPU, RAM and mutex interference
 
-`config/defaults` is the factory profile, not a substitute for confirmed
+`config/profiles/defaults` is the factory profile, not a substitute for confirmed
 runtime values. In 0.9, Engine has a peak 80 ms CPU-time budget with a 100 ms
 period and 100 ms cycle deadline. Fast uses the full budget; the other modes
 use half, including Parking. Multimedia has 25 ms peak and 100 ms

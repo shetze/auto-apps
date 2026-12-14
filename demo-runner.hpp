@@ -12,7 +12,7 @@ namespace demo_runner {
 using Clock=std::chrono::steady_clock;
 using Time=Clock::time_point;
 using Ms=std::chrono::milliseconds;
-struct Step { Ms at; std::string key; };
+struct Step { Ms at; std::string key; bool fixed_timeline=false; };
 inline bool key_valid(const std::string &key) {
     if (key.size()==1) {
         const char c=key[0];
@@ -62,11 +62,11 @@ inline bool parse(std::istream &in,bool markdown,std::vector<Step> &out,std::str
             continue;
         }
         if (markdown&&!demo) continue;
-        if ((line=="# auto-apps-controls: 2" || line=="# auto-apps-controls: 3") && steps.empty()) { controls_version=line.back()-'0'; continue; }
+        if ((line=="# auto-apps-controls: 2" || line=="# auto-apps-controls: 3" || line=="# auto-apps-controls: 4") && steps.empty()) { controls_version=line.back()-'0'; continue; }
         if (line[0]=='#') continue;
-        if (!controls_version) return fail("missing # auto-apps-controls: 2 or 3; migrate legacy driving/controller keys");
+        if (!controls_version) return fail("missing # auto-apps-controls: 2, 3 or 4; migrate legacy driving/controller keys");
         std::istringstream row(line); std::string at,time,key,extra; Ms offset;
-        if (!(row>>at>>time>>key)||at!="at"||!parse_time(time,offset)||!(key_valid(key)||(controls_version==3&&structured_valid(key))))
+        if (!(row>>at>>time>>key)||at!="at"||!parse_time(time,offset)||!(key_valid(key)||(controls_version>=3&&structured_valid(key))||(controls_version==4&&v4_action(key))))
             return fail("expected: at <seconds[.mmm]> <KEY>");
         if ((row>>extra)&&extra[0]!='#') return fail("unexpected trailing token");
         if (!steps.empty()&&offset<steps.back().at) return fail("timestamps must not decrease");
@@ -75,7 +75,7 @@ inline bool parse(std::istream &in,bool markdown,std::vector<Step> &out,std::str
                 return fail("invalid HOST action order");
         } else if (host_index) return fail("client action after HOST handoff");
         if (steps.size()>=4096) return fail("too many steps");
-        steps.push_back({offset,key});
+        steps.push_back({offset,key,controls_version==4});
     }
     if (in.bad()||(!in.eof()&&in.fail())) return fail("read failed");
     if (markdown&&demo) return fail("unclosed auto-apps-demo fence");
@@ -93,16 +93,24 @@ public:
     bool active() const { return state_==State::Running; }
     const Step* peek() const { return index_<steps_.size()?&steps_[index_]:nullptr; }
     bool time_due(Time now) const { return active() && peek() && now-origin_>=peek()->at; }
-    // Freeze the timeline at the due cue, not at every background renewal.
-    // Waiting is bounded; operator pause does not consume this timeout.
+    // A late cue must be acknowledged by the presenter, not replayed.
+    // A bounded wait already in progress is handled by defer/release.
+    bool pause_if_late(Time now) {
+        if (!time_due(now) || waiting_ || now-origin_-peek()->at<=std::chrono::seconds(2)) return false;
+        origin_=now-peek()->at; pause(now); return true;
+    }
+    bool waiting() const { return waiting_; }
     bool defer(Time now) {
         if (!time_due(now)) return true;
         if (!waiting_) {waiting_=true; wait_started_=now;}
         return now-wait_started_<=std::chrono::seconds(60);
     }
     void release(Time now) {
-        if (waiting_) {origin_=now-peek()->at; waiting_=false;}
+        if (waiting_) {if (!peek()->fixed_timeline) origin_=now-peek()->at; waiting_=false;}
     }
+    // Monotonic elapsed presentation time, excluding explicit pauses. In v4
+    // bounded predicate/ACK waits consume slack rather than moving all cues.
+    Ms elapsed(Time now) const { return std::chrono::duration_cast<Ms>((state_==State::Paused?paused_:now)-origin_); }
     bool loaded() const { return !steps_.empty(); }
     std::string status_label() const {
         if (!loaded()) return {};
@@ -119,10 +127,11 @@ public:
     void abort() { state_=State::Aborted; waiting_=false; }
     bool due(Time now,std::string &key) {
         if (!time_due(now)) return false;
+        const bool waited=waiting_;
         release(now);
         // A scheduling stall must not replay several stale cues in a burst.
         // Re-anchor to the next cue and require a presenter resume.
-        if (now-origin_-steps_[index_].at>std::chrono::seconds(2)) {
+        if (!waited && now-origin_-steps_[index_].at>std::chrono::seconds(2)) {
             origin_=now-steps_[index_].at; pause(now); return false;
         }
         key=steps_[index_++].key;

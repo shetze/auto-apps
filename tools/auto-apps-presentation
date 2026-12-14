@@ -38,7 +38,9 @@ def trusted_file(name):
 
 def parse_dump(text):
     cues = []
-    for line in text.splitlines():
+    for index, line in enumerate(text.splitlines()):
+        if index == 0 and line == "# auto-apps-controls: 4":
+            continue
         m = re.fullmatch(r"(\d+) ([^\s]+)", line)
         if not m:
             raise ValueError("Invalid canonical demo dump")
@@ -106,7 +108,7 @@ def wait_until(deadline, child=None):
         time.sleep(min(left, 0.25))
 
 
-def run_tail(tail):
+def run_tail(tail, trace=lambda *args: None):
     """Root's fixed continuation. Actual times are relative to the Park handoff."""
     origin = time.monotonic() - tail[0][0] / 1000
     child = None
@@ -117,6 +119,7 @@ def run_tail(tail):
         for at, key in tail:
             due = origin + at / 1000
             wait_until(due, child if stopped is None else None)
+            trace("HOST_CUE", key, at, time.monotonic() - due)
             if key == "HOST:ROOT":
                 print("\n=== Root containers ===", flush=True)
                 command(["podman", "ps"])
@@ -173,6 +176,7 @@ def run_tail(tail):
             # Time consumed by an actual operation is not replayed as a burst.
             # Nominal slots already include time for observation. Shift only
             # if a prior action overran the next scheduled cue.
+            trace("HOST_COMPLETE", key, at, time.monotonic() - due)
             next_index = HOST_ACTIONS.index(key) + 1
             if next_index < len(tail):
                 origin += max(0.0, time.monotonic() - (origin + tail[next_index][0] / 1000))
@@ -202,9 +206,11 @@ def main():
         parser.error("full presentation stops qm.service; explicitly pass --allow-qm-stop")
     os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
     trusted_file(args.file)
-    root, tail = parse_dump(command(["multimedia-client", "--dump-demo", args.file], capture=True))
-    qm, _ = parse_dump(command(QM_DUMP + ["--dump-demo", args.file], capture=True))
-    if root != qm:
+    root_dump = command(["multimedia-client", "--dump-demo", args.file], capture=True)
+    qm_dump = command(QM_DUMP + ["--dump-demo", args.file], capture=True)
+    root, tail = parse_dump(root_dump)
+    qm, _ = parse_dump(qm_dump)
+    if root_dump != qm_dump or root != qm:
         raise RuntimeError("Root and QM presentation files differ; deploy matching RPM and image")
     if args.check:
         print(f"{args.file}: {len(root)} matching Root/QM cues, including {len(tail)} host cues")
@@ -227,7 +233,19 @@ def main():
             termios.tcsetattr(sys.stdin, termios.TCSADRAIN, terminal)
         if first.returncode != 42:
             raise RuntimeError("Client did not complete the planned Park handoff; no host actions executed")
-        run_tail(tail)
+        # A Root-local trace survives the QM teardown; no arbitrary commands
+        # or trace paths can be supplied by the QM client or the script.
+        trace_fd = os.open("/run/auto-apps-presentation.trace", os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            if not stat.S_ISREG(os.fstat(trace_fd).st_mode) or os.fstat(trace_fd).st_uid != 0:
+                raise RuntimeError("Invalid Root trace file")
+            os.fchmod(trace_fd, 0o600)
+            def trace(event, key, planned_ms, delay):
+                os.write(trace_fd, (f"PRESENTATION TRACE monotonic_ms={int(time.monotonic()*1000)} {event} planned_ms={planned_ms} delay_s={delay:.3f} {key}\n").encode())
+            trace("HOST_HANDOFF", args.file, tail[0][0], 0)
+            run_tail(tail, trace)
+        finally:
+            os.close(trace_fd)
         return 0
     finally:
         os.close(fd)

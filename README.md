@@ -10,6 +10,7 @@ It is a demonstration, not a certified functional-safety platform.
 
 - [Demo overview, usage and build](docs/README.md)
 - [Driving controls and timed Demo Runner](docs/DEMO-RUNNER.md)
+- [English live presentation (v4)](docs/presentation/presentation.md) and [scene timing](docs/presentation/scene-timing.md)
 - [Controller drive Guardian and physical vehicle model](docs/VEHICLE-DYNAMICS.md)
 - [Architecture and editable UML diagrams](docs/ARCHITECTURE.md)
 - [Controller and resource diagnostics](docs/CONTROLLER.md)

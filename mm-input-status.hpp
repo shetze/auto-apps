@@ -12,7 +12,7 @@ public:
     void observe(const std::string &input, bool private_text=false) {
         if (private_text || input.empty() || input.rfind("WAIT:",0)==0 ||
             input.rfind("CHECK:",0)==0 || input.rfind("HOST:",0)==0 ||
-            input=="HANDOFF") return;
+            input=="HANDOFF" || input=="SYNC" || input.rfind("HOLD:",0)==0) return;
         last_=input;
     }
     std::string label(const drive::Journey &journey) const {

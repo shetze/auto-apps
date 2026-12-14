@@ -160,7 +160,7 @@ int main(int argc,char **argv) {
     std::ifstream in1(argv[1]),in2(argv[2]);
     assert(parse(in1,false,plain,err)&&parse(in2,true,md,err));
     assert(plain.size()==md.size()&&!plain.empty());
-    for (std::size_t i=0;i<plain.size();++i) assert(plain[i].at==md[i].at&&plain[i].key==md[i].key);
+    for (std::size_t i=0;i<plain.size();++i) assert(plain[i].at==md[i].at&&plain[i].key==md[i].key&&plain[i].fixed_timeline&&md[i].fixed_timeline);
     assert(plain.front().key=="WAIT:READY"&&plain.back().key=="HOST:JOURNAL");
     // Walk the bundled semantic drive commands, including the protective stop.
     mode=Mode::Parking;unsigned reverses=0,fasts=0,host_count=0;
@@ -176,7 +176,7 @@ int main(int argc,char **argv) {
         } else if(step.key=="WAIT:PA_STOP") {mode=Mode::Halt;assist=true;}
         else if(host_action(step.key)) {assert(mode==Mode::Parking);assert(step.key==host_actions().at(host_count++));}
     }
-    assert(mode==Mode::Parking&&reverses==2&&fasts==3&&host_count==5);
+    assert(mode==Mode::Parking&&reverses==1&&fasts==3&&host_count==5);
     assert(!drive_allowed(Mode::Fast,Mode::Reverse,false,false));
     assert(!drive_allowed(Mode::Parking,Mode::Fast,false,false));
     assert(!drive_allowed(Mode::Halt,Mode::Reverse,false,true));
@@ -230,5 +230,25 @@ int main(int argc,char **argv) {
     assert(!blocked.due(t+111s,key));assert(blocked.due(t+112s,key)&&key=="M");
     Runner timeout({{0ms,"WAIT:PARK"}});timeout.toggle(t);
     assert(timeout.defer(t)&&timeout.defer(t+60s)&&!timeout.defer(t+60001ms));
+    // v4 uses available slack and does not shift every later action.
+    std::istringstream v4("# auto-apps-controls: 4\nat 0 WAIT:READY\nat 5 HOLD:6\nat 15 VIEW:COMPARE\n");
+    assert(parse(v4,false,parsed,err)&&parsed.size()==3&&parsed[0].fixed_timeline);
+    Runner fixed(parsed);fixed.toggle(t);
+    assert(fixed.defer(t));assert(fixed.due(t+3s,key)&&key=="WAIT:READY");
+    assert(!fixed.time_due(t+4s)&&fixed.time_due(t+5s));
+    assert(fixed.defer(t+5s)&&fixed.due(t+11s,key)&&key=="HOLD:6");
+    assert(!fixed.time_due(t+14s));assert(fixed.due(t+15s,key)&&key=="VIEW:COMPARE");
+    Runner late({{0ms,"WAIT:READY",true},{1s,"M",true}});late.toggle(t);
+    assert(late.defer(t));assert(late.due(t+4s,key));
+    assert(late.pause_if_late(t+4s)&&late.state()==Runner::State::Paused);
+    assert(!late.due(t+5s,key));late.toggle(t+10s);assert(late.due(t+10s,key)&&key=="M");
+    std::uint32_t seconds; unsigned slot;
+    assert(hold_action("HOLD:6",seconds)&&seconds==6);
+    assert(measure_action("MEASURE:C",slot)&&slot==2);
+    assert(measurement_wait("WAIT:MEASURE_B",slot)&&slot==1);
+    assert(background_tune("BG:SET:QM:CPU_WEIGHT:31",tune)&&tune.value==31);
+    assert(slide_action("SLIDE:MUTEX")&&!slide_action("SLIDE:../x"));
+    for(auto invalid:{"HOLD:0","HOLD:46","HOLD:1.5","BG:SET:QM:CPU_WEIGHT:101","MEASURE:D","WAIT:MEASURE_D","SLIDE:/etc/passwd","BG:HOST:STOP_QM"}) assert(!v4_action(invalid));
+    std::istringstream old_v3("# auto-apps-controls: 3\nat 0 BG:SET:QM:CPU_WEIGHT:31\n");assert(!parse(old_v3,false,parsed,err));
     std::cout<<"ATD1 protocol, Engine lease, UI journey/session and identical demo timelines passed\n";
 }

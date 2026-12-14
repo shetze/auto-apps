@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+<rect width="1600" height="900" fill="#101b2c"/>
+<rect x="64" y="60" width="8" height="58" rx="4" fill="#30d5c8"/>
+<g font-family="DejaVu Sans, sans-serif">
+<text x="92" y="86" fill="#94a8be" font-size="24" letter-spacing="3">AUTO APPS  /  PRESENTATION</text>
+<text x="64" y="170" fill="#f2f6fa" font-size="45" font-weight="bold">Two kinds of configuration</text>
+<rect x="64" y="250" width="472" height="350" rx="18" fill="#192b41" stroke="#52d7ca" stroke-width="2"/>
+<rect x="88" y="278" width="10" height="45" rx="5" fill="#52d7ca"/>
+<text x="115" y="311" fill="#52d7ca" font-size="28" font-weight="bold">WORKLOAD</text>
+<circle cx="102" cy="376" r="5" fill="#52d7ca"/>
+<text x="120" y="384" font-size="26" fill="#f2f6fa">Synthetic CPU budget</text>
+<circle cx="102" cy="441" r="5" fill="#52d7ca"/>
+<text x="120" y="449" font-size="26" fill="#f2f6fa">Allocated RAM</text>
+<circle cx="102" cy="506" r="5" fill="#52d7ca"/>
+<text x="120" y="514" font-size="26" fill="#f2f6fa">Shared mutex mode</text>
+<rect x="564" y="250" width="472" height="350" rx="18" fill="#192b41" stroke="#83baff" stroke-width="2"/>
+<rect x="588" y="278" width="10" height="45" rx="5" fill="#83baff"/>
+<text x="615" y="311" fill="#83baff" font-size="28" font-weight="bold">PLATFORM</text>
+<circle cx="602" cy="376" r="5" fill="#83baff"/>
+<text x="620" y="384" font-size="26" fill="#f2f6fa">CPUWeight (relative)</text>
+<circle cx="602" cy="441" r="5" fill="#83baff"/>
+<text x="620" y="449" font-size="26" fill="#f2f6fa">AllowedCPUs (mask)</text>
+<circle cx="602" cy="506" r="5" fill="#83baff"/>
+<text x="620" y="514" font-size="26" fill="#f2f6fa">MemoryMax (limit)</text>
+<rect x="1064" y="250" width="472" height="350" rx="18" fill="#192b41" stroke="#ffc376" stroke-width="2"/>
+<rect x="1088" y="278" width="10" height="45" rx="5" fill="#ffc376"/>
+<text x="1115" y="311" fill="#ffc376" font-size="28" font-weight="bold">CONTROL PATH</text>
+<circle cx="1102" cy="376" r="5" fill="#ffc376"/>
+<text x="1120" y="384" font-size="26" fill="#f2f6fa">Local tuning grant</text>
+<circle cx="1102" cy="441" r="5" fill="#ffc376"/>
+<text x="1120" y="449" font-size="26" fill="#f2f6fa">Root / QM agents</text>
+<circle cx="1102" cy="506" r="5" fill="#ffc376"/>
+<text x="1120" y="514" font-size="26" fill="#f2f6fa">systemd + readback</text>
+<rect x="64" y="660" width="1472" height="138" rx="16" fill="#20384d"/>
+<text x="92" y="705" font-size="22" fill="#52d7ca" font-weight="bold">KEY POINT</text>
+<text x="92" y="746" dy="0" fill="#f2f6fa" font-size="27">Demand is not allocation. Confirm effective settings before interpreting measurements.</text>
+<text x="64" y="861" font-size="19" fill="#94a8be">CONCEPTUAL ILLUSTRATION  /  RESOURCES</text>
+</g></svg>

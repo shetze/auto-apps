@@ -2,9 +2,14 @@
 
 ## Profile lifecycle
 
-The Root OS owns `/etc/auto-apps`. The application RPM installs the complete
-version-3 numeric profile `/etc/auto-apps/defaults` (mode 0600, Root-owned,
-`%config(noreplace)`). The directory is private (0700). Named profiles are
+The Root OS owns `/etc/auto-apps`. In the repository, packaged profiles live
+in `config/profiles/` (`defaults`, `bare-metal`, and future named profiles).
+The SPEC enumerates every regular profile with a valid name, generates its
+RPM file-list entry and installs it directly under `/etc/auto-apps/` (mode
+0600, Root-owned, `%config(noreplace)`). No SPEC change is needed when a valid
+profile is added. Invalid names, directories and symlinks are rejected. The
+private deployed directory (0700) and runtime snapshot paths are unchanged;
+existing administrator-modified profiles are preserved by RPM. Named profiles are
 ordinary files in that directory, without a filename extension. The profile
 format is `key=unsigned_decimal_integer`, not a shell script. All version-3 fields are
 required; duplicate, missing, unknown or out-of-range keys are rejected.

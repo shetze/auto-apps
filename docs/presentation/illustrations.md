@@ -1,0 +1,21 @@
+# Illustrations for the Auto Apps presentation
+
+All ten 16:9 SVGs are editable vector illustrations under `docs/images/`.
+They describe the architecture or experiment design; none invents measured
+CPU shares, timing results or certification evidence. The client terminal
+views use the same source definitions (not an external SVG viewer).
+Regenerate them and `presentation-slides.hpp` with
+`python3 tools/create-presentation-slides.py`.
+
+| Illustration | Moment | What it explains |
+|---|---|---|
+| [Architecture](../images/presentation-architecture.svg) | Introduction, external | Root, QM and shared Linux/hardware resources |
+| [Parking](../images/presentation-parking.svg) | Scene 3, before reversing | Request, range, Controller limit, local Engine execution |
+| [Timing](../images/presentation-timing.svg) | Scene 5 | CPU work vs elapsed time, release and deadline metrics |
+| [Guardian](../images/presentation-guardian.svg) | Scene 6 | Asymmetric control and independent fallback |
+| [Resources](../images/presentation-resources.svg) | Scene 6 | Workload knobs vs real platform resource rules |
+| [CPU experiments](../images/presentation-cpu.svg) | Scene 8 | Three controlled A/B/C configurations, without invented results |
+| [Mutex](../images/presentation-mutex.svg) | Scene 12 | Shared lock despite isolated CPU cores |
+| [Deployment](../images/presentation-deployment.svg) | Scene 15 | Root/QM containers, agents and shared IPC |
+| [Fallback](../images/presentation-fallback.svg) | Scene 15 | QM loss, lease expiry and local braking |
+| [Summary](../images/presentation-summary.svg) | Conclusion, external | Function, platform and engineering evidence |

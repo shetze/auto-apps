@@ -41,7 +41,7 @@ target_link_libraries(multimedia-service  vsomeip3 ${Boost_LIBRARIES} ${LIBCACA_
 
 add_executable(multimedia-client mm-client.cpp controller-auth.cpp controller-auth.hpp mm-video-client.hpp mm-video-protocol.hpp vsomeip-identity.hpp
                mm-client-state.hpp mm-client-load.hpp mm-client-load-keys.hpp controller-dirty-state.hpp demo-health.hpp demo-modes.hpp services.hpp
-               drive-protocol.hpp demo-runner.hpp demo-presentation-actions.hpp mm-input-status.hpp parking-protocol.hpp
+               drive-protocol.hpp demo-runner.hpp demo-presentation-actions.hpp presentation-evidence.hpp presentation-slides.hpp mm-input-status.hpp parking-protocol.hpp
                sensors-protocol.hpp sensors-client-state.hpp)
 target_include_directories(multimedia-client PRIVATE ${CURSES_INCLUDE_DIRS})
 target_link_libraries(multimedia-client  vsomeip3 ${Boost_LIBRARIES} ${CURSES_LIBRARIES} OpenSSL::Crypto pthread)
@@ -117,11 +117,14 @@ if(BUILD_TESTING)
     target_link_libraries(mm-client-load-keys-test ${CURSES_LIBRARIES})
     add_test(NAME mm-client-load-keys-test COMMAND mm-client-load-keys-test)
     set_tests_properties(mm-client-load-keys-test PROPERTIES TIMEOUT 10)
+    add_executable(presentation-evidence-test tests/presentation-evidence-test.cpp presentation-evidence.hpp)
+    target_include_directories(presentation-evidence-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME presentation-evidence-test COMMAND presentation-evidence-test)
     add_executable(drive-runner-test tests/drive-runner-test.cpp drive-protocol.hpp demo-runner.hpp demo-presentation-actions.hpp mm-input-status.hpp)
     target_include_directories(drive-runner-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME drive-runner-test COMMAND drive-runner-test
-             "${CMAKE_CURRENT_SOURCE_DIR}/config/presentation.demo"
-             "${CMAKE_CURRENT_SOURCE_DIR}/config/presentation.md")
+             "${CMAKE_CURRENT_SOURCE_DIR}/docs/presentation/presentation.demo"
+             "${CMAKE_CURRENT_SOURCE_DIR}/docs/presentation/presentation.md")
     add_executable(demo-shared-mutex-test tests/demo-shared-mutex-test.cpp demo-shared-mutex.hpp demo-mutex-metrics.hpp)
     target_include_directories(demo-shared-mutex-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(demo-shared-mutex-test pthread)
@@ -155,6 +158,8 @@ if(BUILD_TESTING)
     add_test(NAME controller-systemd-notify-test COMMAND controller-systemd-notify-test)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME presentation-packaging-test COMMAND ${Python3_EXECUTABLE}
+                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/test-presentation-packaging.py)
         add_test(NAME presentation-host-test COMMAND ${Python3_EXECUTABLE}
                  ${CMAKE_CURRENT_SOURCE_DIR}/tests/test-presentation-host.py)
         add_test(NAME demo-profile-generator-test COMMAND ${Python3_EXECUTABLE}
@@ -178,7 +183,7 @@ if(BUILD_TESTING)
     add_test(NAME controller-session-test COMMAND controller-session-test)
     add_executable(demo-profiles-test tests/demo-profiles-test.cpp)
     target_include_directories(demo-profiles-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    add_test(NAME demo-profiles-test COMMAND demo-profiles-test ${CMAKE_CURRENT_SOURCE_DIR}/config/defaults)
+    add_test(NAME demo-profiles-test COMMAND demo-profiles-test ${CMAKE_CURRENT_SOURCE_DIR}/config/profiles/defaults)
     add_executable(demo-modes-test tests/demo-modes-test.cpp demo-modes.hpp
                    mm-client-state.hpp mm-demo-health.hpp)
     target_include_directories(demo-modes-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

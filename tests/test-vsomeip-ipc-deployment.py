@@ -137,7 +137,7 @@ class VsomeipIpcTests(unittest.TestCase):
         self.assertNotIn('rw', profile_mount['options'])
 
     def test_default_demo_affinity(self):
-        defaults = dict(line.split('=', 1) for line in (ROOT/'config/defaults').read_text().splitlines())
+        defaults = dict(line.split('=', 1) for line in (ROOT/'config/profiles/defaults').read_text().splitlines())
         self.assertEqual(defaults['engine.affinity'], defaults['multimedia.affinity'])
         self.assertEqual(defaults['engine.affinity'], '2')
         self.assertEqual(defaults['qm.affinity'], '0')
@@ -155,7 +155,8 @@ class VsomeipIpcTests(unittest.TestCase):
         spec = (ROOT/'auto-apps.spec.in').read_text()
         self.assertIn('install(PROGRAMS radio', cmake)
         self.assertIn('%{_bindir}/radio', spec)
-        self.assertIn('%config(noreplace) %attr(0600,root,root) %{_sysconfdir}/auto-apps/defaults', spec)
+        self.assertIn('for profile in config/profiles/*', spec)
+        self.assertIn('%files -f %{_builddir}/auto-apps-profile-files.list', spec)
         self.assertIn('qmc exec -i -t podman exec -i -t systemd-multimedia multimedia-client', (ROOT/'radio').read_text())
         self.assertTrue((ROOT/'radio').stat().st_mode & 0o111)
         ui = (ROOT/'mm-client.cpp').read_text()

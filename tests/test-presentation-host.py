@@ -15,15 +15,19 @@ loader.exec_module(host)
 
 class PresentationHostTests(unittest.TestCase):
     def test_bundled_scripts_same_commands(self):
-        md = (ROOT / "config/presentation.md").read_text()
-        demo = (ROOT / "config/presentation.demo").read_text()
+        md = (ROOT / "docs/presentation/presentation.md").read_text()
+        demo = (ROOT / "docs/presentation/presentation.demo").read_text()
         fences = md.split("```auto-apps-demo\n")[1:]
         embedded = [line for fence in fences for line in fence.split("```", 1)[0].splitlines() if line.startswith("at ")]
         plain = [line for line in demo.splitlines() if line.startswith("at ")]
         self.assertEqual(embedded, plain)
         dump = "\n".join(f"{round(float(t)*1000)} {action}" for _, t, action in map(str.split, plain))
-        cues, tail = host.parse_dump(dump)
-        self.assertEqual(len(cues), 94)
+        cues, tail = host.parse_dump("# auto-apps-controls: 4\n"+dump)
+        self.assertEqual(len(cues), 122)
+        self.assertIn("# auto-apps-controls: 4", demo)
+        self.assertNotIn("VOLUME:", demo)
+        self.assertNotIn("WAIT:VOLUME_", demo)
+        self.assertEqual([k for _, k in cues if k.startswith("MEASURE:")], ["MEASURE:A", "MEASURE:B", "MEASURE:C"])
         self.assertEqual(tuple(k for _, k in tail), host.HOST_ACTIONS)
         self.assertEqual(len(tail), 5)
 

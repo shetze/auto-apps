@@ -54,10 +54,21 @@ semodule_package -o auto-apps.pp -m auto-apps.mod -f auto-apps.fc
 # Default DEMO-only local UI PIN; preserve administrator replacements on upgrade.
 install -d -m 0700 %{buildroot}%{_sysconfdir}/auto-apps
 install -m 0600 config/controller-password.hash %{buildroot}%{_sysconfdir}/auto-apps/controller-password.hash
-install -m 0600 config/defaults %{buildroot}%{_sysconfdir}/auto-apps/defaults
-install -m 0600 config/bare-metal %{buildroot}%{_sysconfdir}/auto-apps/bare-metal
-install -m 0600 config/presentation.md %{buildroot}%{_sysconfdir}/auto-apps/presentation.md
-install -m 0600 config/presentation.demo %{buildroot}%{_sysconfdir}/auto-apps/presentation.demo
+# Keep the deployed profile namespace unchanged; enumerate exactly the packaged
+# profiles, not passwords, presentation scripts or locally created files.
+: > %{_builddir}/auto-apps-profile-files.list
+for profile in config/profiles/*; do
+    test -f "$profile" && test ! -L "$profile" || exit 1
+    name=${profile##*/}
+    case "$name" in
+        [!a-zA-Z0-9]*|*[!a-zA-Z0-9_-]*|qm-partition) echo "Invalid profile name: $name" >&2; exit 1 ;;
+    esac
+    test "${#name}" -le 48 || exit 1
+    install -m 0600 "$profile" "%{buildroot}%{_sysconfdir}/auto-apps/$name"
+    echo "%%config(noreplace) %%attr(0600,root,root) %{_sysconfdir}/auto-apps/$name" >> %{_builddir}/auto-apps-profile-files.list
+done
+install -m 0600 docs/presentation/presentation.md %{buildroot}%{_sysconfdir}/auto-apps/presentation.md
+install -m 0600 docs/presentation/presentation.demo %{buildroot}%{_sysconfdir}/auto-apps/presentation.demo
 
 # Install SELinux policy
 mkdir -p %{buildroot}%{_datadir}/selinux/packages/automotive
@@ -120,11 +131,9 @@ if [ "$1" -eq 0 ]; then
     # Preserve local policy modules. The runtime snapshot is recreated at boot.
 fi
 
-%files
+%files -f %{_builddir}/auto-apps-profile-files.list
 %dir %attr(0700,root,root) %{_sysconfdir}/auto-apps
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/auto-apps/controller-password.hash
-%config(noreplace) %attr(0600,root,root) %{_sysconfdir}/auto-apps/defaults
-%config(noreplace) %attr(0600,root,root) %{_sysconfdir}/auto-apps/bare-metal
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/auto-apps/presentation.md
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/auto-apps/presentation.demo
 %{_bindir}/radio

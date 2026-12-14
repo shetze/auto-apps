@@ -1,0 +1,142 @@
+# Auto Apps v4 — proposed scene-based timing; NOT calibrated to audio-02.
+# See docs/presentation/presentation.md and docs/PRESENTATION-AUDIO-TIMING.md.
+# auto-apps-controls: 4
+# 1. Radio and CPU contention (00:00)
+at 0 WAIT:READY
+at 3 DRIVE:PARK
+at 5 WAIT:PARK
+at 6 CHECK:FACTORY
+at 8 RADIO:ON
+at 17 DRIVE:SLOW
+at 19 WAIT:SLOW
+at 31 DRIVE:FAST
+at 33 WAIT:FAST
+at 48 VIEW:MONITOR
+at 64 DRIVE:SLOW
+at 66 WAIT:SLOW
+# 2. Video, mode-dependent behavior (01:10)
+at 70 VIEW:VIDEO
+at 72 WAIT:VIDEO_CATALOG
+at 73 HOLD:6
+at 81 ENTER
+at 83 WAIT:VIDEO_FRAME
+at 106 DRIVE:FAST
+at 108 WAIT:FAST
+at 109 HOLD:6
+at 121 DRIVE:SLOW
+at 125 WAIT:VIDEO_FRAME
+at 134 VIEW:RADIO
+# 3. Parking Assistant: roles before motion (02:16)
+at 136 DRIVE:HALT
+at 141 WAIT:HALT
+at 143 DRIVE:PARK
+at 145 WAIT:PARK
+at 148 SLIDE:PARKING
+at 150 HOLD:6
+at 172 VIEW:MONITOR
+# 4. Parking Assistant: approach, latch, departure (02:54)
+at 174 DRIVE:REVERSE
+at 176 WAIT:CAMERA
+at 188 WAIT:PA_STOP
+at 190 HOLD:6
+at 198 LEFT
+at 200 WAIT:PA_STOP
+at 201 HOLD:6
+at 211 DRIVE:HALT
+at 214 WAIT:HALT
+at 216 DRIVE:SLOW
+at 218 WAIT:SLOW
+at 223 WAIT:CAMERA_CLEAR
+# 5. Timing: what the monitor actually measures (03:52)
+at 232 DRIVE:FAST
+at 234 WAIT:FAST
+at 247 SLIDE:TIMING
+at 249 HOLD:6
+at 274 VIEW:CPU
+at 276 HOLD:6
+# 6. Why asymmetric control matters (04:54)
+at 294 SLIDE:GUARDIAN
+at 296 HOLD:6
+at 325 SLIDE:RESOURCES
+at 327 HOLD:6
+# 7. Authorized configuration and experimental setup (05:49)
+at 349 VIEW:RESOURCE
+at 351 HOLD:6
+at 361 TUNE
+at 363 HOLD:6
+at 373 SAVE:presentation-baseline
+at 374 HOLD:6
+at 386 SET:MULTIMEDIA:CPU_MS:50
+at 387 HOLD:6
+# 8. CPU experiment: controlled comparison (06:44)
+at 404 SLIDE:CPU
+at 406 HOLD:6
+# 9. A: baseline window (07:14)
+at 434 VIEW:MONITOR
+at 436 RESET
+at 439 MEASURE:A
+at 470 WAIT:MEASURE_A
+at 473 VIEW:COMPARE
+at 474 HOLD:6
+# 10. B: change scheduling weight without leaving the monitor (08:02)
+at 482 VIEW:MONITOR
+at 485 BG:SET:QM:CPU_WEIGHT:31
+at 486 HOLD:6
+at 496 RESET
+at 499 MEASURE:B
+at 530 WAIT:MEASURE_B
+at 533 VIEW:COMPARE
+at 534 HOLD:6
+# 11. C: separate the CPU cores (09:05)
+at 545 VIEW:MONITOR
+at 548 BG:SET:MULTIMEDIA:AFFINITY:1
+at 549 HOLD:6
+at 559 RESET
+at 562 MEASURE:C
+at 593 WAIT:MEASURE_C
+at 596 VIEW:COMPARE
+at 597 HOLD:8
+# 12. Shared dependency despite CPU isolation (10:10)
+at 610 DRIVE:SLOW
+at 613 WAIT:SLOW
+at 615 DRIVE:HALT
+at 621 WAIT:HALT
+at 623 DRIVE:PARK
+at 625 WAIT:PARK
+at 627 SLIDE:MUTEX
+at 629 BG:SET:MULTIMEDIA:CPU_MS:100
+at 630 HOLD:6
+# 13. Mutex modes: off, blocking, timed (10:53)
+at 653 VIEW:MUTEX
+at 654 HOLD:6
+at 664 BG:SET:ENGINE:SHARED_MUTEX:1
+at 667 BG:SET:MULTIMEDIA:SHARED_MUTEX:1
+at 668 HOLD:6
+at 689 BG:SET:ENGINE:SHARED_MUTEX:2
+at 690 HOLD:6
+at 713 BG:SET:ENGINE:SHARED_MUTEX:0
+at 716 BG:SET:MULTIMEDIA:SHARED_MUTEX:0
+at 719 BG:SET:MULTIMEDIA:CPU_MS:50
+at 720 HOLD:6
+# 14. Save, restore and reload profiles (12:10)
+at 730 VIEW:RESOURCE
+at 733 SAVE:presentation-isolated
+at 734 HOLD:6
+at 748 LOAD:presentation-baseline
+at 749 HOLD:6
+at 769 LOAD:presentation-isolated
+at 770 HOLD:6
+# 15. Deployment and local fallback (13:10)
+at 790 SLIDE:DEPLOYMENT
+at 792 HOLD:6
+at 822 SLIDE:FALLBACK
+at 824 HOLD:6
+at 845 VIEW:RADIO
+at 847 WAIT:PARK
+# 16. Root handoff: inspect the deployment (14:08)
+at 848 HOST:ROOT
+at 863 HOST:QM
+# 17. Isolated fault injection and observed fallback (14:46)
+at 886 HOST:DRIVE
+at 909 HOST:STOP_QM
+at 927 HOST:JOURNAL
