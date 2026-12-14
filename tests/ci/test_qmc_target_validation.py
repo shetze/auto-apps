@@ -201,6 +201,11 @@ set -eu
 case "$1" in
     is-enabled) printf '%s\n' "${MASK_STATE:-masked}"; exit 1 ;;
     is-active) [[ $2 == --quiet ]] ;;
+    set-property)
+        [[ $2 == --runtime && $3 == qm.service ]]
+        printf '%s\n' "$*" >> "$ACTIONS"
+        if [[ $4 == CPUWeight=idle && ${QM_RESTORE_FAIL:-0} == 1 ]]; then exit 1; fi
+        printf '%s\n' "${4#CPUWeight=}" > "$WEIGHT_FILE" ;;
     stop|start)
         printf '%s\n' "$*" >> "$ACTIONS"
         if [[ $2 == qm.service ]]; then
@@ -208,6 +213,7 @@ case "$1" in
                 echo "${QM_STOP_STATE:-inactive}" > "$QM_STATE"
                 exit "${QM_STOP_RC:-0}"
             else
+                [[ ${QM_START_FAIL:-0} != 1 ]] || exit 1
                 echo active > "$QM_STATE"
             fi
         elif [[ $1 == start && ${CLIENT_CASE:-} == starts-qm ]]; then
@@ -227,6 +233,9 @@ case "$1" in
                         printf 'Result=success\nExecMainStatus=0\n'
                     fi
                 elif [[ $2 == qm.service ]]; then cat "$QM_STATE"; else echo "${ROUTER_STATE:-inactive}"; fi ;;
+            *CPUWeight*) cat "$WEIGHT_FILE" ;;
+            *NRestarts*) echo "${QM_RESTARTS:-0}" ;;
+            *Result*) echo "${QM_RESULT:-success}" ;;
             *InvocationID*) echo 11111111111111111111111111111111 ;;
             *Requires*) echo "${CLIENT_DEPS:-systemd-tmpfiles-setup.service}" ;;
             *) exit 2 ;;
@@ -305,6 +314,8 @@ class QmRouterTests(unittest.TestCase):
         self.actions.touch()
         self.qm_state = self.root / 'qm-state'
         self.qm_state.write_text('active\n')
+        self.weight_file = self.root / 'weight'
+        self.weight_file.write_text('idle\n')
         self.after_sleep = self.root / 'after-sleep'
         self.socket = self.root / 'vsomeip-0'
         self.validator = self.root / 'validate.sh'
@@ -338,7 +349,7 @@ exec /usr/bin/stat "$@"
             path.chmod(0o755)
         self.env = dict(os.environ, PATH=f'{self.bin}:{os.environ["PATH"]}',
                         ACTIONS=str(self.actions), QM_STATE=str(self.qm_state),
-                        AFTER_SLEEP=str(self.after_sleep))
+                        AFTER_SLEEP=str(self.after_sleep), WEIGHT_FILE=str(self.weight_file))
 
     def run_check(self, function, **overrides):
         return subprocess.run(['bash', '-c', 'source "$1"; declare -A ROOT_CLIENT_IDENTITIES=(); "$2"',
@@ -351,9 +362,33 @@ exec /usr/bin/stat "$@"
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.actions.read_text().splitlines(), [
             'stop qm.service', 'stop engine.service sensors.service controller.service',
-            'start engine.service sensors.service controller.service', 'start qm.service'])
+            'start engine.service sensors.service controller.service',
+            'set-property --runtime qm.service CPUWeight=100', 'start qm.service',
+            'set-property --runtime qm.service CPUWeight=idle'])
+        self.assertEqual(self.weight_file.read_text().strip(), 'idle')
         self.assertEqual(result.stdout.count('started and remained running without QM'), 3)
         self.assertIn('Engine started held in Parking without QM', result.stdout)
+
+    def test_initial_boot_requires_first_successful_invocation(self):
+        result = self.run_check('require_initial_qm')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for overrides in ({'QM_RESTARTS': '1'}, {'QM_RESULT': 'timeout'}):
+            result = self.run_check('require_initial_qm', **overrides)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('initial boot failed', result.stderr)
+        self.qm_state.write_text('deactivating\n')
+        self.assertNotEqual(self.run_check('require_initial_qm').returncode, 0)
+        self.assertEqual(self.actions.read_text(), '')
+
+    def test_failed_qm_restart_restores_profile_and_fails(self):
+        result = self.run_check('verify_root_startup_without_qm', QM_START_FAIL='1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.weight_file.read_text().strip(), 'idle')
+        self.assertIn('QM restart failed', result.stdout)
+
+    def test_failed_weight_restore_is_not_accepted(self):
+        result = self.run_check('verify_root_startup_without_qm', QM_RESTORE_FAIL='1')
+        self.assertNotEqual(result.returncode, 0)
 
     def test_qm_startup_failure_is_not_erased_by_stop(self):
         for state in ('failed', 'inactive', 'activating'):

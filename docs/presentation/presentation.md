@@ -10,15 +10,24 @@ are estimates at 145 words/minute, not measured speech alignment. See
 Show ../images/presentation-architecture.svg during the introduction. On the
 isolated AutoSD Root host, check the factory profile and matching Root/QM scripts:
   radio --presentation presentation.md --check
-  radio --presentation presentation.md --allow-qm-stop
-Open a READY client (100x32 minimum) before the end of the introduction. Press D
-at the first spoken sentence of scene 1. Pause the audio whenever the runner
-pauses (PIN challenge or late cue); enter PIN manually, then resume D and audio
-at the indicated cue. Do not pause a measurement window; interruption aborts it.
-The new recording ends before HOST:STOP_QM; the Root fault and journal
-evidence are not validated by that recording. The final Root tail deliberately stops qm.service; it requires explicit opt-in,
-confirmed PARK handoff and recent positive-speed telemetry. QM remains stopped.
-A/Q/S or Ctrl-C abort as documented. Rehearse on an isolated instance only.
+Open a READY client (100x32 minimum) before the end of the introduction. Use
+  radio --presentation presentation.md --allow-qm-stop --guided
+for narrated playback. Do not play a single uninterrupted audio file. Prepare
+named audio segments following audio-chapters.md. At CLIENT_START start the
+first client segment together with D. At a named client SYNC stop audio;
+start the indicated next segment together with D (enter and confirm PIN first
+when requested). The runner freezes at the nominal cue, not at a fixed delay.
+During a measurement, do not pause; interruption invalidates the experiment.
+For an unexpected DEMO:PAUSE LATE, use the displayed action/nominal seconds
+to locate the next anchor, or abort and rehearse; do not blindly resume audio.
+At ROOT_HANDOFF finish the current audio, press D only, then use Root Enter
+prompts for ROOT, QM and DRIVE. EVIDENCE requires no key. No D during the driving-only phase;
+any key there cancels. Start the success narration only after PRESENTATION:PASS.
+The supplied second recording is byte-identical to the first, ends before
+HOST:STOP_QM and has no usable speech. Timing is not word-aligned to audio.
+The Root tail requires explicit opt-in, confirmed PARK handoff and recent
+positive-speed telemetry. It leaves QM stopped; restart from Root after the
+presentation. A/Q/S or Ctrl-C abort as documented. Isolated demo instance only.
 Narration contains no reverse volume-adjustment experiment. Existing application
 volume behavior is unchanged. The SVGs are optional external slides; equivalent
 terminal slides appear automatically during the client stage.
@@ -59,7 +68,7 @@ at 66 WAIT:SLOW
 
 <!-- Speech cue 00:00 from D (provisional; after required resync). -->
 
-<!-- SYNC (not spoken): START D with the client ready; synchronize narration zero to DemoRunner zero. -->
+<!-- SYNC (not spoken): CLIENT_START: at DEMO:READY, press D and start audio CLIENT_START together. -->
 
 Here is the multimedia client on AutoSD 10. The radio is deliberately simple. The status bar shows driving mode, actual speed, the last input, and service health. The DemoRunner issues the same requests we could enter manually.
 
@@ -213,7 +222,7 @@ Opening the Controller requires local authentication.
 
 <!-- Speech cue 04:34 from D (provisional; after required resync). -->
 
-<!-- SYNC (not spoken): First Controller PIN: pause audio at VIEW:CPU; enter PIN manually, then resume D and this audio segment together when CPU diagnostics are visible. Do not use a fixed silence. -->
+<!-- SYNC (not spoken): CONTROLLER_PIN: pause audio when the PIN dialog appears. Enter PIN and confirm; when CPU diagnostics show SYNC CONTROLLER_PIN, start audio CONTROLLER_PIN together with D. -->
 
 Here is the detailed Controller CPU view. We can inspect job windows, CPU share, off-CPU time, runqueue data where supported, work misses and cycle misses. Missing data are not zero. Sensors report worker CPU but do not implement synthetic periodic jobs.
 
@@ -263,7 +272,7 @@ The Resource Guard is initially read-only. We already authenticated to inspect i
 
 <!-- Speech cue 06:01 from D (provisional; after required resync). -->
 
-<!-- SYNC (not spoken): Tuning PIN: pause audio at TUNE; enter the PIN manually, then resume D and this audio segment together when TUNING UNLOCKED is visible. Do not use a fixed silence. -->
+<!-- SYNC (not spoken): TUNING_PIN: pause audio at the tuning PIN dialog. Enter PIN and confirm; wait for TUNING UNLOCKED, then start audio TUNING_PIN together with D. -->
 
 Tuning is now unlocked. The local PIN protects interactive operation; it is not server-side authentication for SOME/IP. The indicator also distinguishes a granted session from unsaved changes.
 
@@ -280,11 +289,14 @@ I raise Multimedia’s peak CPU budget to fifty milliseconds. With radio-only pl
 <!-- Nominal scene 06:44–07:14 from D; cue offsets are absolute. -->
 
 ```auto-apps-demo
+at 404 SYNC:CPU
 at 404 SLIDE:CPU
 at 406 HOLD:6
 ```
 
 <!-- Speech cue 06:44 from D (provisional; after required resync). -->
+
+<!-- SYNC (not spoken): CPU: wait for SYNC CPU; start audio CPU together with D. -->
 
 Here is the experiment. A uses QM idle scheduling on a shared core. B changes only QM CPU weight to thirty-one. C keeps that weight but moves Multimedia to CPU zero; Engine stays on CPU one. Driving mode and work budgets remain the same. We capture three thirty-second windows. The results are observations, not predetermined targets.
 
@@ -396,6 +408,7 @@ Compare all three windows: work misses, cycle misses and skipped jobs. These obs
 <!-- Nominal scene 10:10–10:53 from D; cue offsets are absolute. -->
 
 ```auto-apps-demo
+at 610 SYNC:MUTEX
 at 610 DRIVE:SLOW
 at 613 WAIT:SLOW
 at 615 DRIVE:HALT
@@ -408,6 +421,8 @@ at 630 HOLD:6
 ```
 
 <!-- Speech cue 10:10 from D (provisional; after required resync). -->
+
+<!-- SYNC (not spoken): MUTEX: wait for SYNC MUTEX; start audio MUTEX together with D. -->
 
 I slow down and park while keeping the isolated CPU placement. Notice the actual speed as the model returns to standstill. Have we achieved freedom from interference just by assigning separate cores? Not necessarily.
 
@@ -457,9 +472,10 @@ I remove both lock dependencies and restore Multimedia’s earlier budget. CPU p
 
 ## 14. Save, restore and reload profiles — 12:10
 
-<!-- Nominal scene 12:10–13:10 from D; cue offsets are absolute. -->
+<!-- Nominal scene 12:10–13:18 from D; cue offsets are absolute. -->
 
 ```auto-apps-demo
+at 730 SYNC:PROFILES
 at 730 VIEW:RESOURCE
 at 733 SAVE:presentation-isolated
 at 734 HOLD:6
@@ -471,7 +487,9 @@ at 770 HOLD:6
 
 <!-- Speech cue 12:10 from D (provisional; after required resync). -->
 
-The resource settings are confirmed. I save the isolated configuration under a new profile name, presentation isolated. Look for the confirmation. The original baseline is retained separately, so we can reproduce both setups without manually entering each setting again.
+<!-- SYNC (not spoken): PROFILES: wait for SYNC PROFILES; start audio PROFILES together with D. -->
+
+Both mutex modes are off and the earlier workload is restored. I save the isolated configuration as presentation isolated. Look for confirmation. The original baseline stays separate, so both setups remain reproducible.
 
 <!-- Speech cue 12:28 from D (provisional; after required resync). -->
 
@@ -479,85 +497,89 @@ I reload the original baseline. The Controller applies the configuration through
 
 <!-- Speech cue 12:49 from D (provisional; after required resync). -->
 
-Finally I reload the isolated profile. On Root these profiles are text files under /etc/auto-apps. They can be maintained with the application source, packaged into an image and reused in integration tests. The boot defaults are not overwritten.
+Finally I reload the isolated profile. Wait for the confirmed readback. On Root these profiles are text files under /etc/auto-apps. They can be maintained with the application source, packaged into an image and reused in integration tests. The boot defaults are not overwritten.
 
-<!-- PAUSE 4s (provisional, not spoken). -->
+<!-- PAUSE 8s (provisional, not spoken). -->
 
-## 15. Deployment and local fallback — 13:10
+## 15. Deployment and local fallback — 13:18
 
-<!-- Nominal scene 13:10–14:08 from D; cue offsets are absolute. -->
+<!-- Nominal scene 13:18–14:16 from D; cue offsets are absolute. -->
 
 ```auto-apps-demo
-at 790 SLIDE:DEPLOYMENT
-at 792 HOLD:6
-at 822 SLIDE:FALLBACK
-at 824 HOLD:6
-at 845 VIEW:RADIO
-at 847 WAIT:PARK
+at 798 SYNC:DEPLOYMENT
+at 798 SLIDE:DEPLOYMENT
+at 800 HOLD:6
+at 830 SLIDE:FALLBACK
+at 832 HOLD:6
+at 853 VIEW:RADIO
+at 855 WAIT:PARK
 ```
 
-<!-- Speech cue 13:10 from D (provisional; after required resync). -->
+<!-- Speech cue 13:18 from D (provisional; after required resync). -->
+
+<!-- SYNC (not spoken): DEPLOYMENT: wait for SYNC DEPLOYMENT; start audio DEPLOYMENT together with D. -->
 
 Under the hood, Engine, Sensors and Controller run in Root containers. QM has its own systemd instance under qmc and crun; the multimedia application and vSomeIP router run there. Services use local Unix-domain sockets across the partition boundary. Resource tuning is delegated to restricted native agents in Root and QM, rather than exposing the host systemd bus. File permissions and SELinux contribute to protection; the effective authorization boundary must be verified.
 
-<!-- Speech cue 13:42 from D (provisional; after required resync). -->
+<!-- Speech cue 13:50 from D (provisional; after required resync). -->
 
 One dependency deserves particular attention: the common routing manager is in QM. Root processes can continue locally when QM is lost, but their SOME/IP route through that router disappears. Engine expects regularly renewed drive leases. Its local watchdog is designed to brake to standstill and PARK when valid renewal stops. We will test this on the isolated target.
 
-## 16. Root handoff: inspect the deployment — 14:08
+## 16. Root handoff: inspect the deployment — 14:16
 
-<!-- Nominal scene 14:08–14:46 from D; cue offsets are absolute. -->
+<!-- Nominal scene 14:16–14:52 from D; cue offsets are absolute. -->
 
 ```auto-apps-demo
-at 848 HOST:ROOT
-at 863 HOST:QM
+at 856 SYNC:ROOT_HANDOFF
+at 856 HOST:ROOT
+at 871 HOST:QM
 ```
 
-<!-- Speech cue 14:08 from D (provisional; after required resync). -->
+<!-- Speech cue 14:16 from D (provisional; after required resync). -->
 
-<!-- SYNC (not spoken): ROOT handoff: continue when the Root container list is visible; re-anchor audio to HOST:ROOT (host tail has its own clock). -->
+<!-- SYNC (not spoken): ROOT_HANDOFF: finish DEPLOYMENT audio; when SYNC ROOT_HANDOFF appears, press D with audio stopped. Wait for the Root list and [SYNC ROOT]; start ROOT audio and press Enter. At [SYNC QM] start QM audio and press Enter. -->
 
 Here are the containers running in Root. Notice that Engine, Sensors and Controller are separate processes. The list shows what is deployed on this target.
 
 <!-- PAUSE 3s (provisional, not spoken). -->
 
-<!-- Speech cue 14:23 from D (provisional; after required resync). -->
+<!-- Speech cue 14:31 from D (provisional; after required resync). -->
 
-And here are the containers inside QM, including the multimedia service and routing manager. The two native resource agents mediate allowed systemd operations and enforce target and value restrictions. This is a configurable deployment. The next experiment tests a particular failure, rather than claiming that every possible failure is covered.
+<!-- SYNC (not spoken): QM: wait for [SYNC QM] on Root; start audio QM together with Enter. -->
 
-## 17. Isolated fault injection and observed fallback — 14:46
+Here are the containers inside QM, including Multimedia and the routing manager. Two native resource agents mediate allowed systemd operations and enforce target and value restrictions. The next experiment tests one particular failure, not every possible failure.
 
-<!-- Nominal scene 14:46–15:46 from D; cue offsets are absolute. -->
+## 17. Isolated fault injection and observed fallback — 14:52
+
+<!-- Nominal drive start 14:52; stop at 15:08 or later; evidence at 15:18 or later, after verification. -->
 
 ```auto-apps-demo
-at 886 HOST:DRIVE
-at 909 HOST:STOP_QM
-at 927 HOST:JOURNAL
+at 892 HOST:DRIVE
+at 908 HOST:STOP_QM
+at 918 HOST:JOURNAL
 ```
 
-<!-- Speech cue 14:46 from D (provisional; after required resync). -->
+<!-- Speech cue 14:52 from D (provisional; after required resync). -->
 
-We launch a fresh driving-only client from confirmed PARK. The supervisor must observe a recent positive speed in the Root journal before permitting the fault. It must not stop QM just because a timer has elapsed. Watch the actual speed and the confirmed driving state.
+<!-- SYNC (not spoken): DRIVE: wait for [SYNC DRIVE] on Root; start audio DRIVE together with Enter. -->
 
-<!-- PAUSE 3s (provisional, not spoken). -->
-
-<!-- Speech cue 15:09 from D (provisional; after required resync). -->
-
-<!-- SYNC (not spoken): Fault injection only on an isolated demo system with explicit --allow-qm-stop; follow host runner, do not advance narration if guard conditions fail. This event was not captured in the supplied video. -->
-
-I deliberately stop the QM partition on this isolated demo system. The multimedia client disappears, and the shared SOME/IP route is lost. Engine is designed to continue locally. Without valid renewal the lease expires, and the model initiates emergency braking.
-
-<!-- Speech cue 15:27 from D (provisional; after required resync). -->
-
-<!-- SYNC (not spoken): Continue ONLY when the Root journal and actual lease-expiry / stationary PARK / active Engine evidence are visible. If the evidence is missing, stop the presentation rather than reading a success statement. -->
-
-The Root journal now supplies the evidence. Look for the lease-expiry message, subsequent stationary PARK telemetry and a still active Engine service. This demonstrates the observed local response to this specific communication loss, not a worst-case reaction time.
+We request slow forward motion. After confirming movement, the supervisor stops QM on this isolated target. Without renewed drive leases, Engine should brake locally. Watch the speed.
 
 <!-- PAUSE 2s (provisional, not spoken). -->
 
-## Conclusion — 15:46 (after verified Root evidence)
+<!-- SYNC (not spoken): DRIVE audio ends here. Wait silently during the automatic QM stop and verification. Do not press D or other keys in the driving client. Only continue at PRESENTATION:PASS. -->
 
-<!-- SYNC (not spoken): Show the summary illustration after verified Root evidence. If not completed, use the alternative conclusion in narration-timing.md. -->
+<!-- Speech cue 15:18 from D (provisional; after required resync). -->
+
+<!-- SYNC (not spoken): EVIDENCE: start this audio only at PRESENTATION:PASS and [SYNC EVIDENCE]. If PRESENTATION:NOT VERIFIED, omit this and use the alternative conclusion. -->
+
+The Root journal now supplies the evidence. Before the fault, Engine was moving. QM is inactive. The drive lease expired, Engine initiated emergency braking, and a later sample confirms PARK at zero kilometres per hour. The Engine service remains active. This is the observed local response to this specific communication loss, not a worst-case reaction time.
+
+<!-- PAUSE 2s (provisional, not spoken). -->
+
+## Conclusion — after verified Root evidence
+
+<!-- SYNC (not spoken): SUMMARY: after EVIDENCE finishes, show the summary illustration and start SUMMARY. If not verified, use the alternative conclusion. -->
 
 ![Summary](../images/presentation-summary.svg)
 

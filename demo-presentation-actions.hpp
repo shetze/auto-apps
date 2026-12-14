@@ -76,10 +76,18 @@ inline bool measurement_wait(const std::string &key, unsigned &slot) {
     if(key.size()!=14 || key.rfind("WAIT:MEASURE_",0)!=0 || key.back()<'A' || key.back()>'C') return false;
     slot=static_cast<unsigned>(key.back()-'A');return true;
 }
+// Named, non-executable synchronization anchors. A bounded identifier is
+// deliberately not a free-form instruction or a command to the host.
+inline bool sync_action(const std::string &key) {
+    if(key=="SYNC") return true;
+    if(key.rfind("SYNC:",0)!=0 || key.size()<6 || key.size()>29) return false;
+    for(char c:key.substr(5)) if(!((c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_')) return false;
+    return true;
+}
 inline bool v4_action(const std::string &key) {
     controller::Command cmd; std::uint32_t seconds; unsigned slot;
     return background_tune(key,cmd)||slide_action(key)||hold_action(key,seconds)||measure_action(key,slot)||
-        measurement_wait(key,slot)||key=="VIEW:COMPARE"||key=="SYNC";
+        measurement_wait(key,slot)||key=="VIEW:COMPARE"||sync_action(key);
 }
 inline bool structured_valid(const std::string &key) {
     static const std::vector<std::string> allowed={

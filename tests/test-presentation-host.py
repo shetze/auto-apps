@@ -23,7 +23,8 @@ class PresentationHostTests(unittest.TestCase):
         self.assertEqual(embedded, plain)
         dump = "\n".join(f"{round(float(t)*1000)} {action}" for _, t, action in map(str.split, plain))
         cues, tail = host.parse_dump("# auto-apps-controls: 4\n"+dump)
-        self.assertEqual(len(cues), 122)
+        self.assertEqual(len(cues), 127)
+        self.assertEqual([k for _, k in cues if k.startswith("SYNC:")], ["SYNC:CPU", "SYNC:MUTEX", "SYNC:PROFILES", "SYNC:DEPLOYMENT", "SYNC:ROOT_HANDOFF"])
         self.assertIn("# auto-apps-controls: 4", demo)
         self.assertNotIn("VOLUME:", demo)
         self.assertNotIn("WAIT:VOLUME_", demo)
@@ -44,42 +45,77 @@ class PresentationHostTests(unittest.TestCase):
         self.assertEqual(host.current_motion(old, 9, 12), ("Slow", 20))
         self.assertEqual(host.current_motion(old + [(12, "ENGINE: motion Parking 0 km/h, position=5 m")], 9, 12.5), ("Parking", 0))
 
-    def exercise(self, moving=True, exited=False):
+    def test_ordered_fallback_evidence(self):
+        expiry = host.LEASE_EXPIRED
+        park = "ENGINE: motion Parking 0 km/h, position=5 m"
+        slow = "ENGINE: motion Slow 20 km/h, position=5 m"
+        self.assertIsNotNone(host.fallback_evidence([(11, expiry), (12, park)], 10, 13))
+        for records in ([(9, expiry), (12, park)], [(11, park), (12, expiry)],
+                        [(11, expiry), (12, park), (13, slow)], [(12, park)]):
+            self.assertIsNone(host.fallback_evidence(records, 10, 13))
+        self.assertIsNone(host.fallback_evidence([(11, expiry), (12, park)], 10, 16))
+
+    def exercise(self, moving=True, exited=False, clean_stop=True, lease=True, guided=False, engine_restarted=False):
         clock = [100.0]
         calls = []
         child = Mock()
         child.poll.return_value = None
+        launched_flag = [False]
+        stop_time = [None]
+        gates = []
         def sleep(s): clock[0] += s
         def command(args, **kw):
             calls.append(tuple(args))
             if args == ["systemctl", "stop", "qm.service"]:
                 child.poll.return_value = 0
+                stop_time[0] = clock[0]
         def journal(limit=200):
             if ("systemctl", "stop", "qm.service") in calls:
-                return [(clock[0], "ENGINE: drive lease expired; emergency braking"),
-                        (clock[0], "ENGINE: motion Parking 0 km/h, position=12 m")]
-            return [(clock[0], f"ENGINE: motion {'Slow 20' if moving else 'Parking 0'} km/h, position=5 m")]
+                records = [(clock[0], "ENGINE: motion Parking 0 km/h, position=12 m")]
+                if lease:
+                    records.insert(0, (stop_time[0], host.LEASE_EXPIRED))
+                return records
+            return [(clock[0], f"ENGINE: motion {'Slow 20' if moving and launched_flag[0] else 'Parking 0'} km/h, position=5 m")]
         def launched(*a, **k):
+            launched_flag[0] = True
             if exited:
                 child.poll.return_value = 1
             return child
         def active(unit):
             return not (unit == "qm.service" and ("systemctl", "stop", "qm.service") in calls)
+        def gate(name, instructions):
+            gates.append(name)
+            clock[0] += 25  # operator/audio delays must not consume later slots
         tail = [(0, key) for key in host.HOST_ACTIONS]
         with patch.object(host.time, "monotonic", side_effect=lambda: clock[0]), patch.object(host.time, "sleep", side_effect=sleep), \
              patch.object(host, "command", side_effect=command), patch.object(host, "journal", side_effect=journal), \
-             patch.object(host, "active", side_effect=active), patch.object(host.subprocess, "Popen", side_effect=launched), \
+             patch.object(host, "active", side_effect=active), patch.object(host, "qm_cleanly_stopped", return_value=clean_stop), \
+             patch.object(host, "engine_identity", side_effect=lambda: "b"*32 if engine_restarted and stop_time[0] is not None else "a"*32), \
+             patch.object(host, "operator_gate", side_effect=gate), patch.object(host.subprocess, "Popen", side_effect=launched), \
              patch.object(host.sys.stdin, "isatty", return_value=False):
-            if moving and not exited:
-                host.run_tail(tail)
+            if moving and not exited and clean_stop and lease and not engine_restarted:
+                host.run_tail(tail, guided=guided)
                 self.assertEqual(calls, [("podman", "ps"), ("qmc", "exec", "podman", "ps"), ("systemctl", "stop", "qm.service")])
+                if guided:
+                    self.assertEqual(gates, ["ROOT", "QM", "DRIVE"])
+                self.assertGreaterEqual(stop_time[0], 100 + host.MIN_MOVING_SECONDS)
             else:
                 with self.assertRaises(RuntimeError):
-                    host.run_tail(tail)
-                self.assertNotIn(("systemctl", "stop", "qm.service"), calls)
+                    host.run_tail(tail, guided=guided)
+                if not moving or exited:
+                    self.assertNotIn(("systemctl", "stop", "qm.service"), calls)
+                self.assertNotIn("EVIDENCE", gates)
 
     def test_fixed_host_actions(self):
         self.exercise()
+
+    def test_guided_root_gates(self):
+        self.exercise(guided=True)
+
+    def test_failed_stop_or_missing_expiry_is_not_success(self):
+        self.exercise(clean_stop=False, guided=True)
+        self.exercise(lease=False, guided=True)
+        self.exercise(engine_restarted=True, guided=True)
 
     def test_no_stop_without_motion_or_live_client(self):
         self.exercise(moving=False)

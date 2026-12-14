@@ -1,0 +1,7 @@
+Embedded systems are becoming powerful enough to run intelligent assistance and increasingly autonomous applications. At the same time, functions that once had dedicated control units are moving onto shared high-performance computing platforms.
+
+This changes the engineering problem. We want close cooperation between functions, but we cannot allow one function to interfere with another in a way that compromises its requirements. In a software-defined vehicle, infotainment and driving functions need access to the same computing platform, yet their timing and failure requirements can be very different.
+
+Auto Apps is a small, deliberately observable model of that problem. Root contains the Engine, Sensors and Controller; QM contains infotainment and the common SOME/IP router. Both domains share a Linux kernel and hardware. The platform is AutoSD from the CentOS Automotive SIG. We will explore cooperation, resource interference, and local fallback behavior. This is an engineering experiment, not a certified vehicle control system.
+
+Let us start with the user's perspective.

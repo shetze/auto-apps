@@ -242,6 +242,16 @@ int main(int argc,char **argv) {
     assert(late.defer(t));assert(late.due(t+4s,key));
     assert(late.pause_if_late(t+4s)&&late.state()==Runner::State::Paused);
     assert(!late.due(t+5s,key));late.toggle(t+10s);assert(late.due(t+10s,key)&&key=="M");
+    // Named gate resets to the authored anchor, including when a prior
+    // operation consumed all slack. Resume does not replay a late backlog.
+    Runner named({{5s,"SYNC:PROFILES",true},{5s,"VIEW:RESOURCE",true},{8s,"HOLD:6",true}});
+    named.toggle(t);assert(!named.pause_if_late(t+12s));
+    assert(named.due(t+12s,key)&&key=="SYNC:PROFILES");
+    named.pause_at(t+12s,5s);assert(named.elapsed(t+80s)==5s);
+    named.toggle(t+80s);assert(named.due(t+80s,key)&&key=="VIEW:RESOURCE");
+    assert(!named.time_due(t+82s)&&named.time_due(t+83s));
+    assert(sync_action("SYNC")&&sync_action("SYNC:ROOT_HANDOFF"));
+    for(auto invalid:{"SYNC:","SYNC:../x","SYNC:a","SYNC:AAAAAAAAAAAAAAAAAAAAAAAAA"}) assert(!sync_action(invalid));
     std::uint32_t seconds; unsigned slot;
     assert(hold_action("HOLD:6",seconds)&&seconds==6);
     assert(measure_action("MEASURE:C",slot)&&slot==2);

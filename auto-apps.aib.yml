@@ -130,6 +130,13 @@ content:
         [Unit]
         Requires=systemd-tmpfiles-setup.service dlt.socket auto-apps-config.service
         After=systemd-tmpfiles-setup.service dlt.socket auto-apps-config.service
+
+        [Service]
+        # Do not starve qmc/crun and the nested systemd during host boot.
+        # The profile generator still controls normal runtime CPUWeight.
+        StartupCPUWeight=100
+        TimeoutStartSec=180s
+        TimeoutStopSec=60s
     - path: /usr/lib/systemd/system/dlt.service
       text: |
         [Unit]

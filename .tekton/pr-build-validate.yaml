@@ -72,7 +72,7 @@ spec:
       default: '1800'
     - name: lease-duration
       type: string
-      default: 00:30:00
+      default: 00:45:00
     - name: console-driver
       type: string
       default: console

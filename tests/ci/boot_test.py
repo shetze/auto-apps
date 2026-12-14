@@ -151,7 +151,7 @@ def main():
     parser.add_argument('--metadata', type=Path, required=True)
     parser.add_argument('--console-driver', default='console')
     parser.add_argument('--boot-timeout', type=int, default=300)
-    parser.add_argument('--test-timeout', type=int, default=660)
+    parser.add_argument('--test-timeout', type=int, default=1200)
     args = parser.parse_args()
     run(args.revision, args.console_driver, args.boot_timeout, args.test_timeout,
         args.validation_script, args.metadata)

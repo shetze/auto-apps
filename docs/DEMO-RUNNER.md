@@ -103,11 +103,12 @@ The repository sources are [presentation/presentation.md](presentation/presentat
 (the English speaker manuscript with executable fences) and
 [presentation/presentation.demo](presentation/presentation.demo) (cue-only).
 Both are installed in `/etc/auto-apps/`, as before. They contain identical
-122 cues (117 client cues plus five Root actions). The narration-only source
+127 cues (122 client cues plus five Root actions). The narration-only source
 is [presentation-narration.txt](presentation/presentation-narration.txt).
 The [scene timing](presentation/scene-timing.md) is a proposed new calibration:
-17 scenes, approximately 15:46 from D to the conclusion, plus about 1:45 for
-opening and conclusion and any live pauses. Do not reuse the previous MP3.
+17 scenes with named chapter gates, an earliest nominal evidence cue at 15:18,
+and a variable completion time. See [audio chapters](presentation/audio-chapters.md).
+Do not reuse the previous MP3.
 
 ```sh
 radio --list-demos
@@ -115,7 +116,7 @@ radio --check-demo presentation.md
 radio --demo presentation.md        # client portion only
 radio --demo presentation.demo      # identical client cues
 radio --presentation presentation.md --check
-radio --presentation presentation.md --allow-qm-stop
+radio --presentation presentation.md --allow-qm-stop --guided
 ```
 
 Run the full presentation on an isolated AutoSD test instance from a Root
@@ -145,7 +146,9 @@ seconds late pauses/re-anchors the clock at that cue rather than replaying a
 backlog. Resume with D after resynchronizing narration. Unmet predicates time
 out after 60 s; SET confirmation has a 30 s bound. Manual pauses extend the
 runner timeline, not independent audio. Version 2/3 scripts retain their prior
-wait/re-anchor behavior. An explicit `SYNC` cue pauses until D.
+wait/re-anchor behavior. An explicit `SYNC` or `SYNC:<ID>` cue pauses at its authored offset until D.
+The named gate is shown on screen; start the matching audio chapter with D.
+PIN challenges freeze the clock at the opening cue, not after authentication.
 
 `BG:SET` sends a validated SET without switching views. It requires the
 existing authenticated session tuning grant, fresh enabled Controller state,
@@ -206,8 +209,14 @@ marker) in Root and QM before running. The client must confirm PARK and exit
 with the designated handoff status before the Root suffix runs. Root lists the
 containers, starts a new driving-only client and checks recent positive-speed
 Engine journal telemetry before stopping QM. It checks lease expiry and
-stationary PARK afterwards. A missing handoff, dead driving client or stale
-motion sample aborts the experiment. No arbitrary commands or privileged Root
+stationary PARK afterwards. The driving-only client displays `FAULT:DRIVING`
+rather than a misleading DONE; any key cancels. `--guided` adds Root Enter
+gates before narration ROOT, QM and DRIVE. The supervisor confirms at least
+eight seconds of observed movement and a fresh sample before stopping QM.
+PASS requires inactive QM with Result=success, ordered post-fault lease expiry
+and fresh stationary PARK, and the same active Engine service invocation.
+Do not play EVIDENCE before `PRESENTATION:PASS`; there is no key at that gate.
+A missing handoff, dead driving client or stale motion sample aborts the experiment. No arbitrary commands or privileged Root
 IPC are exposed to the QM client. The wrapper only implements five predefined
 host actions and requires a trusted Root-owned script and the explicit shutdown
 flag. QM remains stopped after the demonstration; restore it with
@@ -258,7 +267,7 @@ at 38 HOLD:6
 | `HOLD:<1..45>` | v4 only: confirmed-view dwell in seconds |
 | `SLIDE:<ID>` | v4 only: ARCHITECTURE, PARKING, TIMING, GUARDIAN, RESOURCES, CPU, MUTEX, DEPLOYMENT, FALLBACK, SUMMARY |
 | `MEASURE:A/B/C`, `WAIT:MEASURE_A/B/C`, `VIEW:COMPARE` | v4 only: start, confirm and display captured CPU measurements |
-| `SYNC` | v4 only: explicit presenter pause until D |
+| `SYNC` / `SYNC:<ID>` | v4 only: explicit presenter pause at cue offset until D; optional uppercase chapter ID |
 | `SAVE:<NAME>`, `LOAD:<NAME>` | Named profiles through the existing profile protocol; scripted SAVE:defaults rejected |
 | `HOST:ROOT/QM/DRIVE/STOP_QM/JOURNAL` | Exact ordered host suffix, only executed by the explicit Root wrapper |
 

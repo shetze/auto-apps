@@ -1,5 +1,5 @@
-# Auto Apps v4 — proposed scene-based timing; NOT calibrated to audio-02.
-# See docs/presentation/presentation.md and docs/PRESENTATION-AUDIO-TIMING.md.
+# Auto Apps v4 — synchronized chapter timing; audio durations still provisional.
+# See docs/presentation/narration-timing.md and audio-chapters.md.
 # auto-apps-controls: 4
 # 1. Radio and CPU contention (00:00)
 at 0 WAIT:READY
@@ -69,6 +69,7 @@ at 374 HOLD:6
 at 386 SET:MULTIMEDIA:CPU_MS:50
 at 387 HOLD:6
 # 8. CPU experiment: controlled comparison (06:44)
+at 404 SYNC:CPU
 at 404 SLIDE:CPU
 at 406 HOLD:6
 # 9. A: baseline window (07:14)
@@ -97,6 +98,7 @@ at 593 WAIT:MEASURE_C
 at 596 VIEW:COMPARE
 at 597 HOLD:8
 # 12. Shared dependency despite CPU isolation (10:10)
+at 610 SYNC:MUTEX
 at 610 DRIVE:SLOW
 at 613 WAIT:SLOW
 at 615 DRIVE:HALT
@@ -119,6 +121,7 @@ at 716 BG:SET:MULTIMEDIA:SHARED_MUTEX:0
 at 719 BG:SET:MULTIMEDIA:CPU_MS:50
 at 720 HOLD:6
 # 14. Save, restore and reload profiles (12:10)
+at 730 SYNC:PROFILES
 at 730 VIEW:RESOURCE
 at 733 SAVE:presentation-isolated
 at 734 HOLD:6
@@ -126,17 +129,19 @@ at 748 LOAD:presentation-baseline
 at 749 HOLD:6
 at 769 LOAD:presentation-isolated
 at 770 HOLD:6
-# 15. Deployment and local fallback (13:10)
-at 790 SLIDE:DEPLOYMENT
-at 792 HOLD:6
-at 822 SLIDE:FALLBACK
-at 824 HOLD:6
-at 845 VIEW:RADIO
-at 847 WAIT:PARK
-# 16. Root handoff: inspect the deployment (14:08)
-at 848 HOST:ROOT
-at 863 HOST:QM
-# 17. Isolated fault injection and observed fallback (14:46)
-at 886 HOST:DRIVE
-at 909 HOST:STOP_QM
-at 927 HOST:JOURNAL
+# 15. Deployment and local fallback (13:18)
+at 798 SYNC:DEPLOYMENT
+at 798 SLIDE:DEPLOYMENT
+at 800 HOLD:6
+at 830 SLIDE:FALLBACK
+at 832 HOLD:6
+at 853 VIEW:RADIO
+at 855 WAIT:PARK
+# 16. Root handoff: inspect the deployment (14:16)
+at 856 SYNC:ROOT_HANDOFF
+at 856 HOST:ROOT
+at 871 HOST:QM
+# 17. Isolated fault injection and observed fallback (14:52)
+at 892 HOST:DRIVE
+at 908 HOST:STOP_QM
+at 918 HOST:JOURNAL

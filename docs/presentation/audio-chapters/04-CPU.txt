@@ -1,0 +1,23 @@
+Here is the experiment. A uses QM idle scheduling on a shared core. B changes only QM CPU weight to thirty-one. C keeps that weight but moves Multimedia to CPU zero; Engine stays on CPU one. Driving mode and work budgets remain the same. We capture three thirty-second windows. The results are observations, not predetermined targets.
+
+The live monitor is back. We reset the local counters and begin the first measurement with QM in idle scheduling mode.
+
+Idle is a scheduling mode, not a fixed percentage. The Engine and Multimedia jobs compete for the same CPU. Scheduling can influence which work is delayed. Observe CPU health and work overruns as the counters accumulate. The experiment records actual worker CPU samples and deltas of cumulative work and cycle miss counters. Services may still deliver events while exceeding a timing threshold.
+
+Here is the captured baseline. Compare the two worker columns.
+
+I change QM CPU weight to thirty-one without leaving the monitor. Look at the request and its confirmed readback.
+
+Thirty-one is a relative scheduling weight, not a CPU share of thirty-one percent. Actual CPU time depends on other runnable tasks and the cgroup hierarchy.
+
+The second window holds workload and driving state fixed. Watch whether the distribution of misses changes. Giving QM more opportunities may improve Multimedia’s timing, but can reduce the time available to Engine. Increased CPU time does not necessarily mean fewer deadline misses. A scheduling weight alone cannot remove contention. We observe the platform rather than promise a particular result.
+
+Compare CPU share, work misses and cycle misses. More CPU time alone does not guarantee timely execution.
+
+For the third experiment I change Multimedia’s CPU affinity. A bitmask of one selects CPU zero. Engine remains on CPU one, represented by mask two. Look for the confirmed value.
+
+The workload stays the same. Direct competition for a single logical CPU is reduced. The third measurement is running while we discuss the architecture.
+
+Containers alone do not provide temporal isolation. CPU placement can reduce direct scheduling contention, but shared caches, memory, kernel paths and explicit application dependencies remain. CPU weight and affinity are real platform mechanisms. In a safety concept, the permissible configurations and their effects must be assessed, not merely assumed.
+
+Compare all three windows: work misses, cycle misses and skipped jobs. These observations are evidence from this execution, not worst-case guarantees.

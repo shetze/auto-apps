@@ -241,9 +241,9 @@ qm_state_snapshot() {
     if ! properties=$(timeout 10 systemctl show qm.service \
             -p ActiveState -p SubState -p Result -p InvocationID -p NRestarts \
             -p MainPID -p ControlPID -p ExecMainCode -p ExecMainStatus \
-            -p ExecStart -p ExecStop -p ExecStopPost -p TimeoutStopUSec \
+            -p ExecStart -p ExecStop -p ExecStopPost -p TimeoutStartUSec -p TimeoutStopUSec \
             -p ControlGroup -p MemoryCurrent -p MemoryPeak -p MemoryMax \
-            -p MemoryHigh -p OOMPolicy -p CPUWeight -p AllowedCPUs); then
+            -p MemoryHigh -p OOMPolicy -p CPUWeight -p StartupCPUWeight -p AllowedCPUs); then
         echo "CI: could not read QM unit properties ($phase)" >&2
         return 0
     fi
@@ -251,7 +251,7 @@ qm_state_snapshot() {
     group=$(awk -F= '$1 == "ControlGroup" {print substr($0, index($0, "=")+1)}' <<<"$properties")
     if [[ $group == /* && $group != / && $group != *..* && $group != *$'\n'* && -d /sys/fs/cgroup$group ]]; then
         for file in cgroup.events memory.current memory.peak memory.max memory.high \
-                    memory.events memory.events.local memory.oom.group cpu.stat; do
+                    memory.events memory.events.local memory.oom.group cpu.stat cpu.idle cpu.weight cpu.pressure; do
             path="/sys/fs/cgroup$group/$file"
             if [[ -r $path ]]; then
                 echo "CI: QM cgroup $group/$file ($phase)"
@@ -298,11 +298,80 @@ verify_qm_stopped() {
     }
 }
 
+# Wait for the *first* invocation to become ready, not for automatic recovery
+# from a failed boot. StartupCPUWeight applies during the system boot phase,
+# not to a subsequent service start on an already running host.
+require_initial_qm() {
+    local deadline=$((SECONDS + 200)) state result restarts
+    while :; do
+        state=$(systemctl show qm.service -p ActiveState --value) || return 1
+        result=$(systemctl show qm.service -p Result --value) || return 1
+        restarts=$(systemctl show qm.service -p NRestarts --value) || return 1
+        if [[ $result != success || $restarts != 0 || ( $state != activating && $state != active ) ]]; then
+            echo "CI: QM initial boot failed: state=$state result=$result restarts=$restarts" >&2
+            return 1
+        fi
+        if [[ $state == active ]] && timeout 15 qmc exec /bin/true; then
+            echo 'CI: first QM invocation is active and accessible'
+            return 0
+        fi
+        if (( SECONDS >= deadline )); then
+            echo 'CI: first QM invocation did not become ready' >&2
+            return 1
+        fi
+        sleep 3
+    done
+}
+
+# This deliberately tests independent Root startup, not worst-case QM
+# lifecycle latency under idle scheduling. Temporarily use normal scheduling
+# for the CI-triggered restart; restore the exact staged profile before
+# checking QM resource contracts and doing the end-to-end protocol probes.
+# Runtime-only systemd overrides never modify the packaged/staged profile.
+restart_qm_for_validation() {
+    local weight=$1 unit deadline rc=0
+    local restore=$weight
+    if [[ $weight == 0 || $weight == idle ]]; then
+        restore=idle
+        echo 'CI: using CPUWeight=100 for QM lifecycle restart (runtime only)'
+        timeout 15 systemctl set-property --runtime qm.service CPUWeight=100 || return 1
+    fi
+    if ! timeout 210 systemctl start qm.service; then
+        rc=1
+    else
+        deadline=$((SECONDS + 120))
+        for unit in routingmanagerd.service multimedia.service controller-qm-agent.service \
+                    auto-apps-qm-resource-agent.service auto-apps-qm-resource-agent.socket; do
+            until timeout 15 qmc exec systemctl is-active --quiet "$unit"; do
+                if ! systemctl is-active --quiet qm.service || (( SECONDS >= deadline )); then
+                    echo "CI: QM restart readiness failed: $unit" >&2
+                    rc=1
+                    break 2
+                fi
+                sleep 3
+            done
+        done
+    fi
+    if [[ $restore == idle ]]; then
+        echo 'CI: restoring staged QM CPUWeight=idle'
+        timeout 15 systemctl set-property --runtime qm.service CPUWeight=idle || return 1
+    fi
+    if (( rc != 0 )); then
+        qm_state_snapshot 'QM restart failed'
+        return 1
+    fi
+    local actual
+    actual=$(systemctl show qm.service -p CPUWeight --value) || return 1
+    [[ $actual == 0 ]] && actual=idle
+    [[ $actual == "$restore" ]] || { echo "CI: QM CPUWeight restoration mismatch: $actual != $restore" >&2; return 1; }
+    echo "CI: QM runtime CPUWeight verified: $actual"
+}
+
 # Explicitly prove cold startup with no QM process and no vsomeip-0 path.
 # Retain the clients across the subsequent QM start: the end-to-end probe
 # below must succeed without restarting those Root applications.
 verify_root_startup_without_qm() {
-    local unit before after output marker state rc
+    local unit before after output marker state rc weight=${1:-0}
     local -a units=(engine.service sensors.service controller.service)
     declare -A identities=()
     verify_root_router_masked || return 1
@@ -319,7 +388,7 @@ verify_root_startup_without_qm() {
         return 1
     fi
     echo 'CI: requesting controlled QM stop'
-    if timeout 45 systemctl stop qm.service; then
+    if timeout 200 systemctl stop qm.service; then
         rc=0
     else
         rc=$?
@@ -372,13 +441,8 @@ verify_root_startup_without_qm() {
         fi
         echo "CI: $unit started and remained running without QM ($after)"
     done
-    # QM may be CPUWeight=idle; keep an explicit timeout for its boot.
     echo 'CI: restarting QM after Root-only observation'
-    if ! timeout 90 systemctl start qm.service; then
-        qm_state_snapshot 'QM restart failed'
-        echo 'CI: QM restart command failed' >&2
-        return 1
-    fi
+    restart_qm_for_validation "$weight" || return 1
     qm_state_snapshot 'after QM restart'
     for unit in "${units[@]}"; do
         after=$(root_client_identity "$unit") || return 1
@@ -544,6 +608,10 @@ verify_selinux_module
 rpm -q qm
 verify_qm_launcher
 qm_state_snapshot 'before live SELinux checks'
+require_initial_qm
+profile_memory=$(/usr/bin/auto-apps-profile-config get qm.memory_max)
+profile_weight=$(/usr/bin/auto-apps-profile-config get qm.cpu_weight)
+verify_qm_resources "$profile_memory" "$profile_weight"
 check_allow() {
     local result
     result=$(sesearch -A -s "$1" -t "$2" -c "$3" -p "$4" /sys/fs/selinux/policy)
@@ -566,7 +634,8 @@ for domain in ipc_t qm_container_ipc_t; do
     check_allow "$domain" auto_apps_mutex_t file write
 done
 declare -A ROOT_CLIENT_IDENTITIES=()
-verify_root_startup_without_qm
+require_initial_qm
+verify_root_startup_without_qm "$profile_weight"
 ready_deadline=$((SECONDS + 120))
 wait_active() {
     local deadline=$ready_deadline
@@ -581,8 +650,6 @@ for unit in qm.service dlt.socket engine.service sensors.service controller.serv
     wait_active systemctl is-active --quiet "$unit"
 done
 verify_qm_mounts
-profile_memory=$(/usr/bin/auto-apps-profile-config get qm.memory_max)
-profile_weight=$(/usr/bin/auto-apps-profile-config get qm.cpu_weight)
 verify_qm_resources "$profile_memory" "$profile_weight"
 # The staged profile is identical in both partitions; consumers receive a
 # read-only copy and never access the writable Root profile directory.

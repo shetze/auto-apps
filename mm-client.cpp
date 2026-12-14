@@ -650,6 +650,8 @@ public:
             draw_text(6, 1, content_width, client_load_text(), client_load_.active() ? PairWarning : PairMuted, true);
         if (monitor)
             draw_monitor(s, sensor_view, rows, cols);
+        else if (rows>7 && !presentation_notice_.empty())
+            draw_text(7,1,content_width,presentation_notice_,PairHeading,true);
         refresh();
     }
 
@@ -1852,7 +1854,7 @@ int main(int argc, char **argv) {
         bool script_profile=false, handoff=false, drive_autostarted=false;
         std::uint64_t script_profile_generation=0;
         demo_runner::Time script_set_deadline{};
-        std::string script_error, script_notice, script_set_label;
+        std::string script_error, script_notice, script_set_label, sync_label;
         const presentation::Slide *current_slide=nullptr;
         bool compare_visible=false;
         presentation::Measurements measurements;
@@ -1866,7 +1868,7 @@ int main(int argc, char **argv) {
         };
         auto script_abort=[&](const std::string &why) {
             trace(demo_runner::Clock::now(),"ABORT",why);
-            script_error=why; runner.abort();
+            script_error=why; runner.abort(); sync_label.clear();
             script_set={}; script_profile=false; handoff=false; current_slide=nullptr;compare_visible=false;
             hold_active=false;measurements.cancel();script_notice="Presentation aborted: "+why;
             if(profiles.open()) profiles.cancel();
@@ -2084,16 +2086,24 @@ int main(int argc, char **argv) {
             };
             // D/A are physical-only runner controls, outside text/modal input.
             // Authentication is never automated; resume explicitly with D.
-            if (controller_gate.prompting() && runner.active()) {runner.pause(key_now);trace(key_now,"PAUSE","authentication");redraw=true;}
+            if (controller_gate.prompting() && runner.active()) {
+                sync_label=controller_gate.challenge()==controller_auth::Challenge::Tune?"TUNING_PIN":"CONTROLLER_PIN";
+                runner.pause(key_now);trace(key_now,"PAUSE_AUTH",sync_label);redraw=true;
+            }
             const bool text_entry=controller_gate.prompting()||profiles.mode()==controller_ui::Profiles::Mode::Name;
             const bool physical_stop=!text_entry&&result==OK&&(key==L's'||key==L'S');
             bool emergency=false;
             if (physical_stop) emergency=stop_gesture.press(key==L'S',key_now);
             else if (result!=ERR && !(result==KEY_CODE_YES&&key==KEY_RESIZE)) stop_gesture.clear();
             input_status.observe(emergency && key==L's' ? "sss" : input_key_name(result,key),text_entry);
-            if (!text_entry && result==OK && (key==L'a'||key==L'A')) {
+            // The Root fault-test client has one fixed task. Any operator
+            // input (except resize) cancels it rather than changing the
+            // driving state while the supervisor is preparing the fault.
+            if(presentation_drive && result!=ERR && !(result==KEY_CODE_YES&&key==KEY_RESIZE)) {
+                script_abort("operator cancelled fault test");result=ERR;redraw=true;
+            } else if (!text_entry && result==OK && (key==L'a'||key==L'A')) {
                 if (demo_loaded) {
-                    runner.abort(); script_set={}; script_profile=false; handoff=false; current_slide=nullptr;compare_visible=false;measurements.cancel();hold_active=false; journey.manual(drive::Mode::Parking);
+                    runner.abort(); sync_label.clear(); script_set={}; script_profile=false; handoff=false; current_slide=nullptr;compare_visible=false;measurements.cancel();hold_active=false; journey.manual(drive::Mode::Parking);
                     if (profiles.open()) profiles.cancel();
                     drive_session.select(journey.mode()); help_visible=false; redraw=true;
                 }
@@ -2102,7 +2112,7 @@ int main(int argc, char **argv) {
                 if (demo_loaded) {
                     if (runner.active()) {
                         if(measurements.active()) script_abort("measurement interrupted by operator");
-                        else {runner.toggle(key_now);hold_active=false;trace(key_now,"PAUSE","operator");}
+                        else {runner.toggle(key_now);sync_label="OPERATOR";hold_active=false;trace(key_now,"PAUSE","operator");}
                     }
                     else if (drive_ready && (runner.state()==demo_runner::Runner::State::Paused ||
                             (!controller_gate.visible()&&!monitor_visible&&!video_visible&&
@@ -2112,7 +2122,7 @@ int main(int argc, char **argv) {
                             script_error.clear();script_notice.clear();script_set={}; script_profile=false; handoff=false;
                             current_slide=nullptr;compare_visible=false;measurements.clear();hold_active=false;
                         }
-                        runner.toggle(key_now);trace(key_now,"START_OR_RESUME",""); help_visible=false;
+                        runner.toggle(key_now);trace(key_now,"START_OR_RESUME",sync_label);sync_label.clear(); help_visible=false;
                     }
                     redraw=true;
                 }
@@ -2121,7 +2131,8 @@ int main(int argc, char **argv) {
                 const auto action=runner.peek()->key;
                 const bool fixed=runner.peek()->fixed_timeline;
                 const bool late=fixed && runner.pause_if_late(key_now);
-                if(late) {trace(key_now,"PAUSE_LATE",action);script_notice="Resync audio, then press D: "+action;redraw=true;}
+                if(late) {sync_label="LATE "+action+" @"+std::to_string(runner.peek()->at.count()/1000)+"s";
+                    trace(key_now,"PAUSE_LATE",sync_label);redraw=true;}
                 const bool transport_settled=drive_ready && !drive_session.awaiting_telemetry(session_mode) &&
                     (actual_mode!=drive::Mode::Halt || before_input.motion.stopped);
                 // A background SET may keep the monitor or diagnostics on screen.
@@ -2146,7 +2157,10 @@ int main(int argc, char **argv) {
                         controller::Command cmd; demo_profiles::Operation op; std::string profile_name;
                         std::uint32_t hold_seconds; unsigned measurement_slot;
                         if(demo_runner::hold_action(next_key,hold_seconds)) {hold_active=false;}
-                        else if(next_key=="SYNC") {runner.pause(key_now);trace(key_now,"PAUSE","sync");}
+                        else if(demo_runner::sync_action(next_key)) {
+                            sync_label=next_key=="SYNC"?"MANUAL":next_key.substr(5);
+                            runner.pause_at(key_now,demo_runner::Ms(planned));trace(key_now,"SYNC",sync_label);
+                        }
                         else if(demo_runner::slide_action(next_key)) {
                             current_slide=presentation::slide(next_key);compare_visible=false;help_visible=false;
                             controller_gate.close();monitor_visible=false;controller_diagnostics=0;
@@ -2195,6 +2209,10 @@ int main(int argc, char **argv) {
                                 controller_gate.begin_open();
                                 controller_diagnostics=next_key=="VIEW:CPU"?1:next_key=="VIEW:MUTEX"?2:0;
                                 controller_selected=0;
+                                if(controller_gate.prompting()) {
+                                    sync_label="CONTROLLER_PIN";runner.pause_at(key_now,demo_runner::Ms(planned));
+                                    trace(key_now,"PAUSE_AUTH",sync_label);
+                                }
                             } else {
                                 controller_gate.close();controller_diagnostics=0;
                                 monitor_visible=next_key=="VIEW:MONITOR";
@@ -2203,7 +2221,13 @@ int main(int argc, char **argv) {
                             }
                         } else if(next_key=="TUNE") {
                             if(!tuning_available) script_abort("tuning unavailable");
-                            else controller_gate.begin_tune(tuning_available);
+                            else {
+                                controller_gate.begin_tune(tuning_available);
+                                if(controller_gate.prompting()) {
+                                    sync_label="TUNING_PIN";runner.pause_at(key_now,demo_runner::Ms(planned));
+                                    trace(key_now,"PAUSE_AUTH",sync_label);
+                                }
+                            }
                         } else if(next_key=="RESET") {
                             if(!(fixed?script_granted:controller_gate.can_tune(tuning_available))) script_abort("tuning grant required for RESET");
                             else {
@@ -2241,7 +2265,7 @@ int main(int argc, char **argv) {
             } else if (runner.active() && result!=ERR && !(result==KEY_CODE_YES&&key==KEY_RESIZE)) {
                 // Physical interaction pauses the timeline before dispatch.
                 if(measurements.active()) {script_abort("measurement interrupted by operator");result=ERR;}
-                else {runner.pause(key_now);hold_active=false;trace(key_now,"PAUSE","physical input");}
+                else {runner.pause(key_now);sync_label="OPERATOR";hold_active=false;trace(key_now,"PAUSE","physical input");}
                 redraw=true;
             }
             // Only D (pause/resume) keeps a conceptual slide visible. Other
@@ -2527,13 +2551,19 @@ int main(int argc, char **argv) {
             // Dispatch a fresh request after input without waiting for another UI tick.
             if (drive_session.tick(std::chrono::steady_clock::now(),
                                    drive_online&&(drive_ready||drive_session.parking_requested()),outgoing)) send_drive(outgoing);
-            const std::string demo_label=runner.status_label()+(script_error.empty()?"":" "+script_error)+
+            const bool paused=runner.state()==demo_runner::Runner::State::Paused;
+            const std::string sync_notice=paused ? "SYNC "+(sync_label.empty()?std::string("OPERATOR"):sync_label)+
+                " | "+(controller_gate.prompting()?"Enter PIN; then D + next audio segment":"D resume with next audio segment") : "";
+            const std::string demo_label=(presentation_drive && runner.state()==demo_runner::Runner::State::Done ?
+                "FAULT:DRIVING (QM stop pending)" : runner.status_label())+(paused&&!sync_label.empty()?" "+sync_label:"")+(script_error.empty()?"":" "+script_error)+
                 (handoff && runner.state()==demo_runner::Runner::State::Done && !presentation_main?" (Root tail not run)":"");
             const std::string drive_warning=!drive_session.error().empty()?"DRV:"+drive_session.error():
                 !drive_ready?"DRV:OFFLINE":drive_session.ack_late(std::chrono::steady_clock::now())?"DRV:ACK WAIT":"";
             redraw|=terminal.set_demo_status(input_status.label(journey),demo_label,drive_warning);
             redraw|=terminal.set_parking_state(pa_state);
-            redraw|=terminal.set_presentation_notice(script_notice);
+            redraw|=terminal.set_presentation_notice(paused?sync_notice:
+                presentation_drive && runner.state()==demo_runner::Runner::State::Done?
+                "FAULT TEST: automatic QM stop pending; any key cancels":script_notice);
 
             redraw |= terminal.set_client_load(client_load.snapshot(), client_cpu.sample());
 
@@ -2651,7 +2681,7 @@ int main(int argc, char **argv) {
                     terminal.render_controller(ctrl, online, fresh,
                         controller_gate.can_tune(online && fresh && ctrl.tuning_enabled), controller_selected,
                         controller_editing, controller_proposed,controller_diagnostics,
-                        tuning_message.empty()?profiles.message():tuning_message);
+                        paused?sync_notice:(tuning_message.empty()?profiles.message():tuning_message));
                     controller_rendered_sequence = ctrl.sequence;
                     last_rendered = now; redraw = false;
                 }

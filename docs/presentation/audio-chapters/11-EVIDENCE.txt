@@ -1,0 +1,1 @@
+The Root journal now supplies the evidence. Before the fault, Engine was moving. QM is inactive. The drive lease expired, Engine initiated emergency braking, and a later sample confirms PARK at zero kilometres per hour. The Engine service remains active. This is the observed local response to this specific communication loss, not a worst-case reaction time.

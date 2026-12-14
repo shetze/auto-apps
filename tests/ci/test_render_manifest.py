@@ -46,6 +46,15 @@ class ManifestTests(unittest.TestCase):
         self.assertNotIn('masked_services', out['qm']['content']['systemd'])
         self.assertEqual(out['qm']['content']['add_files'], self.source['qm']['content']['add_files'])
 
+    def test_qm_lifecycle_budget_does_not_replace_runtime_profile(self):
+        cfg = next(f['text'] for f in self.source['content']['add_files']
+                   if f['path'] == '/etc/systemd/system/qm.service.d/50-auto-apps-ipc.conf')
+        self.assertIn('StartupCPUWeight=100', cfg)
+        self.assertIn('TimeoutStartSec=180s', cfg)
+        self.assertIn('TimeoutStopSec=60s', cfg)
+        self.assertNotRegex(cfg, r'(?m)^CPUWeight=')
+        self.assertIn('qm.cpu_weight=0', (ROOT / 'config/profiles/defaults').read_text())
+
     def test_ci_files_are_opaque_relative_references(self):
         # Reproduce the exact AIB variable collision, plus other shell syntax
         # and CRLF bytes that must never be transformed by the renderer.

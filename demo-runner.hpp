@@ -96,7 +96,7 @@ public:
     // A late cue must be acknowledged by the presenter, not replayed.
     // A bounded wait already in progress is handled by defer/release.
     bool pause_if_late(Time now) {
-        if (!time_due(now) || waiting_ || now-origin_-peek()->at<=std::chrono::seconds(2)) return false;
+        if (!time_due(now) || waiting_ || sync_action(peek()->key) || now-origin_-peek()->at<=std::chrono::seconds(2)) return false;
         origin_=now-peek()->at; pause(now); return true;
     }
     bool waiting() const { return waiting_; }
@@ -124,6 +124,11 @@ public:
         else if (!steps_.empty()) { index_=0; waiting_=false; origin_=now; state_=State::Running; }
     }
     void pause(Time now) { if (active()) {paused_=now;state_=State::Paused;} }
+    // Explicit, already dispatched synchronization anchor: absorb any
+    // earlier bounded delay, freeze exactly at the authored audio offset.
+    void pause_at(Time now,Ms anchor) {
+        if(active()) {origin_=now-anchor; pause(now);}
+    }
     void abort() { state_=State::Aborted; waiting_=false; }
     bool due(Time now,std::string &key) {
         if (!time_due(now)) return false;
@@ -131,7 +136,7 @@ public:
         release(now);
         // A scheduling stall must not replay several stale cues in a burst.
         // Re-anchor to the next cue and require a presenter resume.
-        if (!waited && now-origin_-steps_[index_].at>std::chrono::seconds(2)) {
+        if (!waited && !sync_action(steps_[index_].key) && now-origin_-steps_[index_].at>std::chrono::seconds(2)) {
             origin_=now-steps_[index_].at; pause(now); return false;
         }
         key=steps_[index_++].key;

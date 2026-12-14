@@ -713,10 +713,10 @@ part of CTest. Both probes use the otherwise unused Multimedia client identity (
 CI run. Neither protocol probe issues tuning SET commands or changes SELinux or
 resource settings. The video probe temporarily starts and stops playback. The preceding controlled cold-start test intentionally
 stops/starts QM and the three Root client units and must only be run on a
-fresh disposable CI guest. The serial guest test timeout is 660 seconds and
-the outer validation shell timeout is 1100 seconds (including up to 60 seconds
-of serial preflight command deadlines). The default lease is 30 minutes in
-both the Task and Pipeline; the nominal 650-second flash and 1100-second serial
+fresh disposable CI guest. The serial guest test timeout is 1200 seconds and
+the outer validation shell timeout is 1600 seconds (including up to 60 seconds
+of serial preflight command deadlines). The default lease is 45 minutes in
+both the Task and Pipeline; the nominal 650-second flash and 1600-second serial
 budgets plus their 15-second kill grace periods fit this lease, excluding
 orchestration overhead. Do not run the ncurses client
 simultaneously with the probe.
@@ -731,6 +731,21 @@ before the outage (while the cgroup still exists) and after stop when available.
 The failure handler also prints kernel OOM/memory-cgroup messages. QM-local
 logs are collected via `qmc exec` when QM is active; a missing QM runtime after
 teardown is not treated as an additional independent failure.
+
+QM lifecycle policy: the image drop-in sets `StartupCPUWeight=100`,
+`TimeoutStartSec=180s` and `TimeoutStopSec=60s`. The factory profile still
+sets the normal QM runtime weight to idle. The boot startup weight applies
+while the host is starting, not to an arbitrary later restart. The CI
+validator therefore checks the first boot (active, successful, reachable,
+no restarts) before expensive policy checks and before its intentional stop.
+For the controlled restart only, when the expected weight is idle, it uses
+`systemctl set-property --runtime qm.service CPUWeight=100`, waits for the
+outer container and its application units, and restores and verifies idle
+before further probes (also attempts restoration on failure). The on-disk
+profile is unchanged. No OOM was observed in the failure log; initial startup
+and cleanup timeouts under idle scheduling motivate this mitigation, which
+requires validation on the actual QEMU target. CPU pressure, idle/weight and
+startup/stop timeouts are captured alongside the previous diagnostics.
 
 For `CI: QM unexpectedly failed (immediately after controlled stop)`, compare
 `CI: QM state snapshot (before controlled stop)` with the snapshot after stop

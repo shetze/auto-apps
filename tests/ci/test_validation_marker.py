@@ -42,7 +42,7 @@ class MarkerTest(unittest.TestCase):
         task=yaml.safe_load((ROOT/'.tekton/tasks/auto-apps-validate.yaml').read_text())
         script=task['spec']['steps'][0]['script']
         # Execute the actual validation tail with a fake timeout/jmp transport.
-        start=script.index('if timeout --kill-after=15 1100')
+        start=script.index('if timeout --kill-after=15 1600')
         tail=script[start:].replace('$(results.validated-revision.path)', 'result')
         with tempfile.TemporaryDirectory() as tmp:
             d=Path(tmp); (d/'.ci-artifacts').mkdir(); (d/'scripts/ci').mkdir(parents=True)

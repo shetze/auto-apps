@@ -1,0 +1,37 @@
+Here is the multimedia client on AutoSD 10. The radio is deliberately simple. The status bar shows driving mode, actual speed, the last input, and service health. The DemoRunner issues the same requests we could enter manually.
+
+We start moving forward. Engine is a physical model with acceleration, resistance and braking, not a real actuator. Its reported speed comes from the model, not the keyboard command.
+
+Now we accelerate. In FAST mode the synthetic Engine worker needs twice as much CPU time as at low speed. Engine and Multimedia share one CPU core. The title may become garbled when the simulated radio decoder exceeds its timing threshold.
+
+The Interference Monitor distinguishes this effect from failed services or broken communication. Look at availability, CPU health and work overruns. A service can remain available while missing a timing requirement. When we slow down, Engine requests less CPU time.
+
+The client can also play ASCII video. Here is the animation catalog supplied by the Multimedia service. I select a clip.
+
+Multimedia decodes the animation and publishes frames via SOME/IP. The client renders the received frames using ncurses. Video production shares the Multimedia CPU worker with synthetic work. Later, we will examine interference in a controlled experiment, rather than infer a timing guarantee from playback alone.
+
+Watch what happens when I accelerate. In FAST mode the client replaces the video with a warning. This application rule follows the actual Engine state.
+
+When the vehicle returns to SLOW, playback resumes. Infotainment reacts to telemetry rather than controlling the vehicle. Next, let us see a more interesting form of cooperation.
+
+I stop and park, establishing a new virtual parking scene. The model now has a fixed obstacle behind the vehicle, rather than a prerecorded animation.
+
+The diagram shows three roles. The QM client requests a driving mode and displays the camera. Root Sensors provide four rear clearance measurements. The Root Controller limits reverse speed; Engine enforces that limit. When we reverse, watch speed and distance fall. This is the distinction between an application request and authority over motion.
+
+I request reverse. Watch the speed and the clearance.
+
+The Controller limits reverse speed; Engine integrates motion. Look at the protective stop and remaining clearance.
+
+PA STOP is latched. The vehicle is stationary. Another reverse request must not restart motion.
+
+I am trying to reverse again. The camera and PA STOP indication remain visible. Neither the repeated input nor a new reverse lease may clear this protection.
+
+I acknowledge standstill, then request forward motion.
+
+As we move away, the inhibit releases with sufficient forward clearance. The camera stays visible until the clearance increases, then returns to the monitor. This is a simplified simulation, not a verified stopping-distance guarantee.
+
+Back to the systems engineer’s perspective. The monitor separates CPU and memory health, communication, and service availability. These are different dimensions. Healthy communication does not prove that a periodic job met its deadline.
+
+Consider a periodic job requiring forty milliseconds of actual CPU time. Elapsed time can be longer because the worker was not scheduled, was blocked, or waited for a resource. Even job release can be late. Work threshold overruns, cycle deadline misses and skipped jobs are distinct worker-level measurements, not end-to-end parking response times.
+
+Opening the Controller requires local authentication.

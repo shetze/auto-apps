@@ -1,0 +1,5 @@
+Both mutex modes are off and the earlier workload is restored. I save the isolated configuration as presentation isolated. Look for confirmation. The original baseline stays separate, so both setups remain reproducible.
+
+I reload the original baseline. The Controller applies the configuration through resource agents and confirms the individual changes. Observe how the requested settings and the effective values return to the original configuration. A profile reproduces a test setup, not its measurements. The vehicle remains parked.
+
+Finally I reload the isolated profile. Wait for the confirmed readback. On Root these profiles are text files under /etc/auto-apps. They can be maintained with the application source, packaged into an image and reused in integration tests. The boot defaults are not overwritten.
