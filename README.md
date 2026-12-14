@@ -29,8 +29,11 @@ through the driving modes, `C` to start the automatic journey from Park,
 monitor counter reset. The status shows applied mode and actual signed km/h;
 Controller validates direction changes and Engine brakes to real simulated
 standstill. `CL:C` / `CL:M` / `CL:CM` identify injected client load. To enable the timed presentation, run
-`radio --demo presentation.md`; `D` starts/pauses/resumes and `A` aborts
-and requests Park. Open the Controller with `O`, authenticate, then use
+`radio --demo presentation.md` for the client portion of the English presentation.
+For the full sequence including deliberate QM shutdown on an isolated test instance,
+use `radio --presentation presentation.md --allow-qm-stop` after
+`radio --presentation presentation.md --check`. `D` starts/pauses/resumes
+and `A` aborts and requests Park. See the [presentation instructions](docs/DEMO-RUNNER.md). Open the Controller with `O`, authenticate, then use
 `T` to unlock tuning with a second authentication. `U` toggles automatic
 Multimedia CPU adjustment; the factory default is OFF. `W` saves a profile,
 `L` loads one; saving as `defaults` selects the next boot settings. The

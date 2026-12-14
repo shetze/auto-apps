@@ -226,13 +226,13 @@ void on_controller_response(const std::shared_ptr<vsomeip::message> &msg) {
           controller_state.last.status!=controller::Status::Pending))
         controller_state.last = answer;
 }
-void send_controller_tune(controller::Command cmd) {
+bool send_controller_tune(controller::Command cmd) {
     {
         std::lock_guard<std::mutex> lock(controller_mutex);
         if (!controller_online || !controller_seen || !controller_state.tuning_enabled ||
             std::chrono::steady_clock::now()-controller_received_at>std::chrono::seconds(4) ||
             !controller_changes.begin(cmd, controller_state, controller_ui::DirtyState::Clock::now()))
-            return;
+            return false;
     }
     auto request = vsomeip::runtime::get()->create_request();
     request->set_service(CONTROLLER_SERVICE_ID);
@@ -242,6 +242,7 @@ void send_controller_tune(controller::Command cmd) {
     payload->set_data(controller::encode(cmd));
     request->set_payload(payload);
     app->send(request);
+    return true;
 }
 void on_controller_profile(const std::shared_ptr<vsomeip::message> &msg) {
     demo_profiles::Packet answer;
@@ -1637,17 +1638,40 @@ int main(int argc, char **argv) {
         return EXIT_SUCCESS;
     }
     std::string demo_name;
-    bool check_only=false;
-    if (argc==3 && (std::strcmp(argv[1],"--demo")==0||std::strcmp(argv[1],"--check-demo")==0)) {
+    bool check_only=false, dump_only=false, presentation_main=false, presentation_drive=false;
+    int exit_status=EXIT_SUCCESS;
+    std::string exit_reason;
+    if (argc==3 && (std::strcmp(argv[1],"--demo")==0||std::strcmp(argv[1],"--check-demo")==0||
+                   std::strcmp(argv[1],"--dump-demo")==0||std::strcmp(argv[1],"--presentation-main")==0)) {
         demo_name=argv[2];check_only=std::strcmp(argv[1],"--check-demo")==0;
+        dump_only=std::strcmp(argv[1],"--dump-demo")==0;
+        presentation_main=std::strcmp(argv[1],"--presentation-main")==0;
+    } else if (argc==2 && std::strcmp(argv[1],"--presentation-drive")==0) {
+        presentation_drive=true;
     } else if (argc!=1) {
-        std::cerr<<"Usage: multimedia-client [--set-controller-password | --list-demos | --demo FILE | --check-demo FILE]\n";
+        std::cerr<<"Usage: multimedia-client [--set-controller-password | --list-demos | --demo FILE | --check-demo FILE | --dump-demo FILE]\n";
         return EXIT_FAILURE;
     }
     std::vector<demo_runner::Step> demo_steps; std::string demo_error;
-    const bool demo_loaded=argc!=1 && load_demo(demo_name,demo_steps,demo_error);
-    if (!demo_loaded && argc!=1) {std::cerr<<demo_error<<'\n';return EXIT_FAILURE;}
+    if(presentation_drive) demo_steps={{demo_runner::Ms(0),"DRIVE:SLOW"},{demo_runner::Ms(0),"WAIT:SLOW"}};
+    else if(!demo_name.empty() && !load_demo(demo_name,demo_steps,demo_error)) {
+        std::cerr<<demo_error<<'\n';return EXIT_FAILURE;
+    }
     if (check_only) {std::cout<<demo_name<<": "<<demo_steps.size()<<" commands OK\n";return EXIT_SUCCESS;}
+    if (dump_only) {
+        for(const auto &step:demo_steps) std::cout<<step.at.count()<<" "<<step.key<<'\n';
+        return EXIT_SUCCESS;
+    }
+    // Host instructions are never executed in QM. Only the opt-in Root
+    // supervisor can continue after a confirmed Park handoff (exit 42).
+    auto host=std::find_if(demo_steps.begin(),demo_steps.end(),[](const auto &step){return demo_runner::host_action(step.key);});
+    if(presentation_main && host==demo_steps.end()) {std::cerr<<"No HOST tail in presentation\n";return EXIT_FAILURE;}
+    if(host!=demo_steps.end()) {
+        const auto at=host->at;
+        demo_steps.erase(host,demo_steps.end());
+        demo_steps.push_back({at,"HANDOFF"});
+    }
+    const bool demo_loaded=!demo_steps.empty();
     demo_runner::Runner runner(std::move(demo_steps));
     if (!setup_vsomeip()) {
         std::cerr << "Couldn't initialize the multimedia client\n";
@@ -1687,6 +1711,21 @@ int main(int argc, char **argv) {
         drive::Session drive_session(controller_serial ^ 0x80000000u);
         bool video_visible = false;
         bool overlay_was_visible = false;
+        // A structured command remains outstanding until its correlated
+        // response and, for SET, the effective value have been observed.
+        controller::Command script_set{};
+        bool script_profile=false, handoff=false, drive_autostarted=false;
+        std::uint64_t script_profile_generation=0;
+        demo_runner::Time script_set_deadline{};
+        std::string script_error;
+        auto script_abort=[&](const std::string &why) {
+            script_error=why; runner.abort();
+            script_set={}; script_profile=false; handoff=false;
+            if(profiles.open()) profiles.cancel();
+            journey.manual(drive::Mode::Parking);
+            drive_session.select(journey.mode(),true);
+            tuning_message="Presentation aborted: "+why;
+        };
         bool last_media_active = false;
         auto last_media_report = std::chrono::steady_clock::time_point{};
         bool off_requested = false;
@@ -1776,6 +1815,91 @@ int main(int argc, char **argv) {
                 controller_proposed = 0;
                 redraw = true;
             }
+            controller::Snapshot script_ctrl;
+            bool script_ctrl_fresh;
+            {
+                std::lock_guard<std::mutex> lock(controller_mutex);
+                script_ctrl=controller_state;
+                script_ctrl_fresh=controller_online && controller_seen &&
+                    key_now-controller_received_at<=std::chrono::seconds(4);
+            }
+            // Fail closed on a denied SET, read-back mismatch or profile
+            // failure. A successful send is not a successful experiment.
+            if((runner.active()||runner.state()==demo_runner::Runner::State::Paused) && script_set.serial) {
+                const auto &ack=script_ctrl.last;
+                if(key_now>=script_set_deadline) script_abort("SET confirmation timed out");
+                else if(!command_pending && ack.serial==script_set.serial && ack.status!=controller::Status::Pending) {
+                    if(ack.status!=controller::Status::Ok || ack.target!=script_set.target || ack.knob!=script_set.knob ||
+                       ack.value!=script_set.value) script_abort("SET rejected or read-back mismatch");
+                    else if(script_ctrl_fresh) {
+                        bool effective=false;
+                        if(script_set.target==controller::Target::Controller)
+                            effective=script_ctrl.auto_enabled==script_set.value;
+                        else {
+                            const auto &node=script_ctrl.nodes[static_cast<unsigned>(script_set.target)];
+                            const auto k=controller::index(script_set.knob);
+                            effective=node.statuses[k]==controller::Status::Ok && node.values[k]==script_set.value;
+                        }
+                        if(effective) script_set={};
+                    }
+                }
+            }
+            if((runner.active()||runner.state()==demo_runner::Runner::State::Paused) && script_profile && !profiles.open()) {
+                if(profiles.persisted_generation()==script_profile_generation) script_abort("profile operation failed");
+                else script_profile=false;
+            }
+            if(presentation_drive && !drive_autostarted && drive_ready && actual_mode==drive::Mode::Parking &&
+                before_input.motion.stopped && before_input.radio.availability==Availability::Available) {
+                drive_autostarted=true;runner.toggle(key_now);redraw=true;
+            }
+            if((presentation_drive || presentation_main) && runner.state()==demo_runner::Runner::State::Aborted) {
+                exit_status=EXIT_FAILURE;exit_reason=script_error.empty()?"Presentation aborted":script_error;running.store(false);
+            }
+            auto wait_condition=[&](const std::string &action) {
+                if(action=="WAIT:READY") return drive_ready && script_ctrl_fresh && before_input.volume_received &&
+                    before_input.radio_health_seen && before_input.engine_health_seen && before_input.sensors_health_seen &&
+                    before_input.radio.availability==Availability::Available && before_input.sensors.availability==Availability::Available;
+                if(action=="WAIT:PARK" || action=="HANDOFF") return settled && actual_mode==drive::Mode::Parking && before_input.motion.stopped;
+                if(action=="WAIT:HALT") return settled && actual_mode==drive::Mode::Halt && before_input.motion.stopped;
+                if(action=="WAIT:SLOW") return settled && actual_mode==drive::Mode::Slow && before_input.motion.speed_mm_s>0;
+                if(action=="WAIT:FAST") return settled && actual_mode==drive::Mode::Fast;
+                if(action=="WAIT:REVERSE") return settled && actual_mode==drive::Mode::Reverse;
+                if(action=="WAIT:PA_STOP") return settled && assist_stop;
+                if(action=="WAIT:CAMERA") {
+                    std::lock_guard<std::mutex> lock(sensors_mutex);
+                    return camera_before_input && sensor_view.fresh_frame(key_now)!=nullptr;
+                }
+                if(action=="WAIT:CAMERA_CLEAR") return !camera_before_input && !sensor_camera_active &&
+                    pa_state==parking::State::Inactive;
+                if(action=="WAIT:VOLUME_60") return before_input.volume_received && before_input.volume==60;
+                if(action=="WAIT:VOLUME_30") return before_input.volume_received && before_input.volume==30;
+                if(action=="VOLUME:60") return before_input.volume_received && actual_mode==drive::Mode::Parking;
+                if(action=="CHECK:FACTORY") {
+                    if(!script_ctrl_fresh) return false;
+                    using T=controller::Target; using K=controller::Knob;
+                    const auto &qm=script_ctrl.nodes[static_cast<unsigned>(T::Qm)];
+                    if(qm.statuses[controller::index(K::CpuWeight)]!=controller::Status::Ok) return false;
+                    for(auto target:{T::Engine,T::Multimedia}) {
+                        const auto &node=script_ctrl.nodes[static_cast<unsigned>(target)];
+                        for(auto knob:{K::Affinity,K::DemoCpu,K::DemoMutex,K::SharedMutex,K::RtPriority})
+                            if(node.statuses[controller::index(knob)]!=controller::Status::Ok) return false;
+                        if(!node.cpu.period_ms || node.parent_mask==0xffffffffu) return false;
+                    }
+                }
+                if(action=="RESET") {
+                    auto fresh=[&](const ServiceStatus &svc,bool seen,auto at) {
+                        return seen && key_now-at<=std::chrono::seconds(4) && svc.availability==Availability::Available &&
+                            svc.cpu_metrics.available && svc.overruns.seen;
+                    };
+                    return fresh(before_input.radio,before_input.radio_health_seen,before_input.radio_health_at) &&
+                        fresh(before_input.engine,before_input.engine_health_seen,before_input.engine_health_at) &&
+                        fresh(before_input.sensors,before_input.sensors_health_seen,before_input.sensors_health_at);
+                }
+                if(action=="WAIT:VIDEO_CATALOG") return video_visible && !video.entries().empty();
+                if(action=="WAIT:VIDEO_FRAME") return video_visible && video.playing() && video.frame()!=nullptr &&
+                    !camera_before_input && !fast_before_input;
+                return true;
+            };
             // D/A are physical-only runner controls, outside text/modal input.
             // Authentication is never automated; resume explicitly with D.
             if (controller_gate.prompting() && runner.active()) {runner.pause(key_now);redraw=true;}
@@ -1786,7 +1910,7 @@ int main(int argc, char **argv) {
             else if (result!=ERR && !(result==KEY_CODE_YES&&key==KEY_RESIZE)) stop_gesture.clear();
             if (!text_entry && result==OK && (key==L'a'||key==L'A')) {
                 if (demo_loaded) {
-                    runner.abort(); journey.manual(drive::Mode::Parking);
+                    runner.abort(); script_set={}; script_profile=false; handoff=false; journey.manual(drive::Mode::Parking);
                     if (profiles.open()) profiles.cancel();
                     drive_session.select(journey.mode()); help_visible=false; redraw=true;
                 }
@@ -1797,18 +1921,109 @@ int main(int argc, char **argv) {
                     else if (drive_ready && (runner.state()==demo_runner::Runner::State::Paused ||
                             (!controller_gate.visible()&&!monitor_visible&&!video_visible&&
                              actual_mode==drive::Mode::Parking&&!drive_session.changing()))) {
-                        drive_session.clear_error();runner.toggle(key_now); help_visible=false;
+                        drive_session.clear_error();
+                        if(runner.state()!=demo_runner::Runner::State::Paused) {
+                            script_error.clear(); script_set={}; script_profile=false; handoff=false;
+                        }
+                        runner.toggle(key_now); help_visible=false;
                     }
                     redraw=true;
                 }
                 result=ERR;
-            } else if (result==ERR && runner.active() && !controller_gate.prompting() &&
-                       !drive_session.awaiting_telemetry(session_mode) &&
-                       (actual_mode!=drive::Mode::Halt || before_input.motion.stopped) && !command_pending &&
-                       (!profiles.open()||profiles.mode()==controller_ui::Profiles::Mode::Name||
-                       profiles.mode()==controller_ui::Profiles::Mode::Select)) {
-                std::string next_key;
-                if (runner.due(key_now,next_key)) {result=demo_key(next_key,key);injected=true;redraw=true;}
+            } else if (result==ERR && runner.time_due(key_now) && !controller_gate.prompting()) {
+                const auto action=runner.peek()->key;
+                const bool transport_settled=drive_ready && !drive_session.awaiting_telemetry(session_mode) &&
+                    (actual_mode!=drive::Mode::Halt || before_input.motion.stopped);
+                const bool ready=transport_settled && !command_pending && !script_set.serial && !script_profile &&
+                    (!profiles.open()||(!demo_runner::structured_valid(action) &&
+                     (profiles.mode()==controller_ui::Profiles::Mode::Name||profiles.mode()==controller_ui::Profiles::Mode::Select))) &&
+                    wait_condition(action);
+                if(!ready) {
+                    if(!runner.defer(key_now)) script_abort("timeout waiting for "+action);
+                    redraw=true;
+                } else {
+                    std::string next_key;
+                    if (runner.due(key_now,next_key)) {
+                        injected=true;redraw=true;
+                        using T=controller::Target; using K=controller::Knob;
+                        controller::Command cmd; demo_profiles::Operation op; std::string profile_name;
+                        if(next_key.rfind("WAIT:",0)==0) { /* telemetry predicate already verified */ }
+                        else if(next_key=="HANDOFF") handoff=true;
+                        else if(next_key=="RADIO:ON") {
+                            app->send(new_request(RADIO_SET_PLAYING_METHOD_ID,1));off_requested=false;
+                        } else if(next_key=="VOLUME:60") {
+                            const auto delta=60-static_cast<int>(before_input.volume);
+                            if(delta) app->send(new_request(RADIO_CHANGE_VOLUME_METHOD_ID,static_cast<std::uint32_t>(delta)));
+                        }
+                        else if(next_key=="CHECK:FACTORY") {
+                            auto matches=[&](T target,K knob,std::uint32_t expected) {
+                                const auto &n=script_ctrl.nodes[static_cast<unsigned>(target)];
+                                auto k=controller::index(knob);
+                                return n.statuses[k]==controller::Status::Ok&&n.values[k]==expected;
+                            };
+                            if(!script_ctrl_fresh || !script_ctrl.tuning_enabled || script_ctrl.auto_enabled!=0 ||
+                                !matches(T::Qm,K::CpuWeight,0)||!matches(T::Engine,K::Affinity,2)||
+                                !matches(T::Multimedia,K::Affinity,2)||!matches(T::Engine,K::DemoCpu,80)||
+                                !matches(T::Multimedia,K::DemoCpu,25)||!matches(T::Engine,K::DemoMutex,0)||
+                                !matches(T::Multimedia,K::DemoMutex,0)||!matches(T::Engine,K::SharedMutex,0)||
+                                !matches(T::Multimedia,K::SharedMutex,0)||!matches(T::Engine,K::RtPriority,0)||
+                                (script_ctrl.nodes[static_cast<unsigned>(T::Multimedia)].parent_mask&3u)!=3u ||
+                                script_ctrl.nodes[static_cast<unsigned>(T::Engine)].cpu.period_ms!=100 ||
+                                script_ctrl.nodes[static_cast<unsigned>(T::Multimedia)].cpu.period_ms!=100)
+                                script_abort("factory experiment settings required");
+                        } else if(next_key.rfind("DRIVE:",0)==0) {
+                            drive::Mode desired;
+                            // Same adjacent transition policy as the keyboard.
+                            // Explicit HALT also acknowledges a protective stop.
+                            if(!demo_runner::drive_action(next_key,desired) ||
+                               !demo_runner::drive_allowed(actual_mode,desired,before_input.motion.emergency,assist_stop))
+                                script_abort("invalid drive transition: "+next_key);
+                            else {journey.manual(desired);drive_session.select(desired);}
+                        } else if(next_key.rfind("VIEW:",0)==0) {
+                            help_visible=false;controller_editing=false;controller_proposed=0;
+                            if(next_key=="VIEW:RESOURCE"||next_key=="VIEW:CPU"||next_key=="VIEW:MUTEX") {
+                                controller_gate.begin_open();
+                                controller_diagnostics=next_key=="VIEW:CPU"?1:next_key=="VIEW:MUTEX"?2:0;
+                                controller_selected=0;
+                            } else {
+                                controller_gate.close();controller_diagnostics=0;
+                                monitor_visible=next_key=="VIEW:MONITOR";
+                                if(next_key=="VIEW:VIDEO") {if(!video_visible) video.browse();video_visible=true;}
+                                else {if(video_visible) video.stop();video_visible=false;}
+                            }
+                        } else if(next_key=="TUNE") {
+                            if(!tuning_available) script_abort("tuning unavailable");
+                            else controller_gate.begin_tune(tuning_available);
+                        } else if(next_key=="RESET") {
+                            if(!controller_gate.can_tune(tuning_available)) script_abort("tuning grant required for RESET");
+                            else {
+                                unsigned reset=0;
+                                update_state([&](ClientState &s){reset=s.reset_monitor_overruns(key_now);});
+                                if(reset!=3) script_abort("fresh health telemetry required for RESET");
+                                else tuning_message="Monitor overrun counters reset for 3/3 services (local measurement).";
+                            }
+                        } else if(demo_runner::tune_action(next_key,cmd)) {
+                            if(!controller_gate.can_tune(tuning_available)) script_abort("tuning grant required for SET");
+                            else {
+                                controller_diagnostics=0;controller_editing=false;
+                                const auto &rows=controller_ui::rows();
+                                for(std::size_t n=0;n<rows.size();++n)
+                                    if(rows[n].target==cmd.target&&rows[n].knob==cmd.knob) controller_selected=n;
+                                cmd.serial=++controller_serial;script_set=cmd;script_set_deadline=key_now+std::chrono::seconds(30);
+                                tuning_message="Presentation SET: "+next_key;
+                                if(!send_controller_tune(cmd)) script_abort("SET not accepted by local command gate");
+                            }
+                        } else if(demo_runner::profile_action(next_key,op,profile_name)) {
+                            if(!controller_gate.can_tune(tuning_available)) script_abort("tuning grant required for profile");
+                            else {
+                                controller_diagnostics=0;controller_editing=false;tuning_message.clear();
+                                script_profile_generation=profiles.persisted_generation();
+                                script_profile=profiles.begin_named(op,profile_name,key_now,controller_serial,send_controller_profile);
+                                if(!script_profile) script_abort("profile request not accepted");
+                            }
+                        } else {result=demo_key(next_key,key);}
+                    }
+                }
             } else if (runner.active() && result!=ERR && !(result==KEY_CODE_YES&&key==KEY_RESIZE)) {
                 // Physical interaction pauses the timeline before dispatch.
                 runner.pause(key_now);redraw=true;
@@ -1845,7 +2060,7 @@ int main(int argc, char **argv) {
             } else if (emergency || (injected && !profiles.open() && result==OK && key==L'S')) {
                 // Request PARK directly, not the next Halt. A physical emergency
                 // also aborts the presentation. Scripted S is a planned reset cue.
-                if (!injected && demo_loaded && (runner.active()||runner.state()==demo_runner::Runner::State::Paused)) runner.abort();
+                if (!injected && demo_loaded && (runner.active()||runner.state()==demo_runner::Runner::State::Paused)) {runner.abort(); script_set={}; script_profile=false; handoff=false;}
                 if (profiles.open()) profiles.cancel();
                 journey.manual(drive::Mode::Parking);
                 drive_session.select(journey.mode(),true);
@@ -2080,13 +2295,19 @@ int main(int argc, char **argv) {
             if (injected && controller_gate.prompting()) runner.pause(key_now);
             // Do not complete a script at the instant its last key is emitted:
             // first allow the mode request / profile operation to finish.
-            if (!injected && !drive_session.awaiting_telemetry(session_mode) &&
+            if (!injected && !script_set.serial && !script_profile && !drive_session.awaiting_telemetry(session_mode) &&
                        (actual_mode!=drive::Mode::Halt || before_input.motion.stopped) && !command_pending && !profiles.open() &&
                 !controller_gate.prompting()) redraw|=runner.finish();
+            if(handoff && runner.state()==demo_runner::Runner::State::Done && presentation_main) {
+                if(drive_ready && actual_mode==drive::Mode::Parking && before_input.motion.stopped) {
+                    exit_status=42;running.store(false);
+                } else script_abort("Park not confirmed at host handoff");
+            }
             // Dispatch a fresh request after input without waiting for another UI tick.
             if (drive_session.tick(std::chrono::steady_clock::now(),
                                    drive_online&&(drive_ready||drive_session.parking_requested()),outgoing)) send_drive(outgoing);
-            const std::string demo_label=runner.status_label();
+            const std::string demo_label=runner.status_label()+(script_error.empty()?"":" "+script_error)+
+                (handoff && runner.state()==demo_runner::Runner::State::Done && !presentation_main?" (Root tail not run)":"");
             const std::string drive_warning=!drive_session.error().empty()?"DRV:"+drive_session.error():
                 !drive_ready?"DRV:OFFLINE":drive_session.ack_late(std::chrono::steady_clock::now())?"DRV:ACK WAIT":"";
             redraw|=terminal.set_demo_status(drive::journey_label(journey,runner.active()),demo_label,drive_warning);
@@ -2276,6 +2497,7 @@ int main(int argc, char **argv) {
         app->release_service(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID);
 
     } // Restore the terminal before the original DLT shutdown workaround.
+    if(!exit_reason.empty()) std::cerr<<exit_reason<<'\n';
     std::fflush(nullptr);
-    _exit(EXIT_SUCCESS);
+    _exit(exit_status);
 }

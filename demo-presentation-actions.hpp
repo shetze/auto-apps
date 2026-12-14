@@ -1,0 +1,72 @@
+#pragma once
+#include "demo-profiles.hpp"
+#include "drive-protocol.hpp"
+#include <string>
+#include <vector>
+
+namespace demo_runner {
+// Structured cues use bounded, typed values. There is deliberately no command
+// interpreter, arbitrary pathname, PIN or privileged host operation here.
+inline bool host_action(const std::string &key) { return key.rfind("HOST:",0)==0; }
+inline const std::vector<std::string>& host_actions() {
+    static const std::vector<std::string> keys={"HOST:ROOT", "HOST:QM", "HOST:DRIVE", "HOST:STOP_QM", "HOST:JOURNAL"};
+    return keys;
+}
+inline bool tune_action(const std::string &key, controller::Command &cmd) {
+    if(key.rfind("SET:",0)!=0) return false;
+    auto t=key.find(':',4), k=t==std::string::npos?t:key.find(':',t+1);
+    if(t==std::string::npos||k==std::string::npos) return false;
+    auto target=key.substr(4,t-4), knob=key.substr(t+1,k-t-1);
+    using T=controller::Target; using K=controller::Knob;
+    if(target=="QM") cmd.target=T::Qm;
+    else if(target=="ENGINE") cmd.target=T::Engine;
+    else if(target=="MULTIMEDIA") cmd.target=T::Multimedia;
+    else if(target=="SENSORS") cmd.target=T::Sensors;
+    else if(target=="CONTROLLER") cmd.target=T::Controller;
+    else return false;
+    if(knob=="CPU_WEIGHT") cmd.knob=K::CpuWeight;
+    else if(knob=="AFFINITY") cmd.knob=K::Affinity;
+    else if(knob=="CPU_MS") cmd.knob=K::DemoCpu;
+    else if(knob=="SHARED_MUTEX") cmd.knob=K::SharedMutex;
+    else if(knob=="AUTO_LOAD") cmd.knob=K::AutoLoad;
+    else return false;
+    cmd.status=controller::Status::Pending;
+    return demo_profiles::number(key.substr(k+1),cmd.value)&&controller::valid(cmd);
+}
+inline bool profile_action(const std::string &key, demo_profiles::Operation &op, std::string &name) {
+    if(key.rfind("SAVE:",0)==0) op=demo_profiles::Operation::Save;
+    else if(key.rfind("LOAD:",0)==0) op=demo_profiles::Operation::Load;
+    else return false;
+    name=key.substr(5);
+    return demo_profiles::valid_name(name) && !(op==demo_profiles::Operation::Save && name=="defaults");
+}
+inline bool drive_action(const std::string &key,drive::Mode &mode) {
+    if(key=="DRIVE:PARK") mode=drive::Mode::Parking;
+    else if(key=="DRIVE:HALT") mode=drive::Mode::Halt;
+    else if(key=="DRIVE:SLOW") mode=drive::Mode::Slow;
+    else if(key=="DRIVE:FAST") mode=drive::Mode::Fast;
+    else if(key=="DRIVE:REVERSE") mode=drive::Mode::Reverse;
+    else return false;
+    return true;
+}
+inline bool drive_allowed(drive::Mode actual,drive::Mode desired,bool emergency,bool assist_stop) {
+    using M=drive::Mode;
+    if((emergency&&desired!=M::Parking)||(assist_stop&&desired==M::Reverse)) return false;
+    return desired==actual || (desired==M::Halt&&actual!=M::Parking) ||
+        (desired==M::Parking&&actual==M::Halt) ||
+        (desired!=M::Parking&&desired!=M::Halt&&
+         (desired==drive::step_mode(actual,true)||desired==drive::step_mode(actual,false)));
+}
+inline bool structured_valid(const std::string &key) {
+    static const std::vector<std::string> allowed={
+        "VIEW:RADIO","VIEW:MONITOR","VIEW:VIDEO","VIEW:RESOURCE","VIEW:CPU","VIEW:MUTEX",
+        "DRIVE:PARK","DRIVE:HALT","DRIVE:SLOW","DRIVE:FAST","DRIVE:REVERSE",
+        "WAIT:READY","WAIT:PARK","WAIT:HALT","WAIT:SLOW","WAIT:FAST","WAIT:REVERSE",
+        "WAIT:PA_STOP","WAIT:CAMERA","WAIT:CAMERA_CLEAR","WAIT:VIDEO_CATALOG","WAIT:VIDEO_FRAME",
+        "CHECK:FACTORY","TUNE","RESET","RADIO:ON","VOLUME:60","WAIT:VOLUME_60","WAIT:VOLUME_30"};
+    controller::Command cmd; demo_profiles::Operation op; std::string name;
+    return std::find(allowed.begin(),allowed.end(),key)!=allowed.end() ||
+        std::find(host_actions().begin(),host_actions().end(),key)!=host_actions().end() ||
+        tune_action(key,cmd)||profile_action(key,op,name);
+}
+} // namespace demo_runner

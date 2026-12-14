@@ -144,20 +144,42 @@ int main(int argc,char **argv) {
     assert(parse(in1,false,plain,err)&&parse(in2,true,md,err));
     assert(plain.size()==md.size()&&!plain.empty());
     for (std::size_t i=0;i<plain.size();++i) assert(plain[i].at==md[i].at&&plain[i].key==md[i].key);
-    assert(plain.front().key=="s"&&plain.back().key=="s");
-    // Walk the bundled cues to verify the intended final mode and the two
-    // intermediate Halt crossings; no legacy direct numeric commands.
-    mode=Mode::Parking;unsigned reverses=0,fasts=0;
+    assert(plain.front().key=="WAIT:READY"&&plain.back().key=="HOST:JOURNAL");
+    // Walk the bundled semantic drive commands, including the protective stop.
+    mode=Mode::Parking;unsigned reverses=0,fasts=0,host_count=0;
+    bool assist=false;
     for (const auto &step:plain) {
-        const auto old=mode;
-        if(step.key=="LEFT"||step.key=="RIGHT") mode=drive::step_mode(mode,step.key=="RIGHT");
-        else if(step.key=="s") mode=mode==Mode::Halt?Mode::Parking:mode==Mode::Parking?Mode::Parking:Mode::Halt;
-        assert(!(old==Mode::Fast&&mode==Mode::Reverse));
-        assert(!(old==Mode::Reverse&&mode==Mode::Slow));
-        if(old!=mode&&mode==Mode::Reverse)++reverses;
-        if(old!=mode&&mode==Mode::Fast)++fasts;
+        Mode next;
+        if(drive_action(step.key,next)) {
+            assert(drive_allowed(mode,next,false,assist));
+            if(next==Mode::Reverse&&mode!=next) ++reverses;
+            if(next==Mode::Fast&&mode!=next) ++fasts;
+            mode=next;
+            if(next==Mode::Slow) assist=false;
+        } else if(step.key=="WAIT:PA_STOP") {mode=Mode::Halt;assist=true;}
+        else if(host_action(step.key)) {assert(mode==Mode::Parking);assert(step.key==host_actions().at(host_count++));}
     }
-    assert(mode==Mode::Parking&&reverses==3&&fasts==3);
+    assert(mode==Mode::Parking&&reverses==2&&fasts==3&&host_count==5);
+    assert(!drive_allowed(Mode::Fast,Mode::Reverse,false,false));
+    assert(!drive_allowed(Mode::Parking,Mode::Fast,false,false));
+    assert(!drive_allowed(Mode::Halt,Mode::Reverse,false,true));
+    assert(!drive_allowed(Mode::Slow,Mode::Parking,false,false));
+    assert(drive_allowed(Mode::Halt,Mode::Parking,false,false));
+    controller::Command tune;
+    assert(tune_action("SET:QM:CPU_WEIGHT:31",tune)&&tune.value==31&&tune.target==controller::Target::Qm);
+    assert(tune_action("SET:ENGINE:SHARED_MUTEX:2",tune)&&tune.value==2);
+    demo_profiles::Operation op;std::string name;
+    assert(profile_action("SAVE:presentation-baseline",op,name)&&op==demo_profiles::Operation::Save);
+    assert(profile_action("LOAD:defaults",op,name)&&op==demo_profiles::Operation::Load);
+    for(auto invalid:{"SET:QM:CPU_WEIGHT:101","SET:ENGINE:SHARED_MUTEX:3","SET:QM:CPU_MS:12",
+        "SET:MULTIMEDIA:CPU_MS:-1","SET:ENGINE:CPU_MS:4294967296","SAVE:defaults","SAVE:../foo",
+        "LOAD:/etc/passwd","HOST:SH","DRIVE:INVALID","WAIT:SHELL","PIN:1234"}) assert(!structured_valid(invalid));
+    std::istringstream wrong_version("# auto-apps-controls: 2\nat 0 WAIT:PARK\n");
+    assert(!parse(wrong_version,false,parsed,err));
+    std::istringstream wrong_tail("# auto-apps-controls: 3\nat 0 WAIT:PARK\nat 1 HOST:STOP_QM\n");
+    assert(!parse(wrong_tail,false,parsed,err));
+    std::istringstream incomplete_tail("# auto-apps-controls: 3\nat 0 WAIT:PARK\nat 1 HOST:ROOT\n");
+    assert(!parse(incomplete_tail,false,parsed,err));
     assert(key_valid("LEFT")&&key_valid("RIGHT")&&key_valid("S")&&key_valid("C"));
     for(auto reserved:{"A","a","D","d","Q","q","F6","F7"})assert(!key_valid(reserved));
     std::istringstream legacy("at 0 0\nat 5 C\n");
@@ -180,5 +202,16 @@ int main(int argc,char **argv) {
     runner.toggle(t+20s);assert(!runner.due(t+24s,key)&&runner.state()==Runner::State::Paused);
     runner.toggle(t+30s);assert(runner.due(t+30s,key)&&key=="SPACE");
     runner.abort();assert(!runner.due(t+31s,key));
+    // A due cue waits on actual state instead of becoming a late burst;
+    // manual pause freezes both the presentation and its wait timeout.
+    Runner blocked({{1s,"WAIT:PARK"},{3s,"M"}});blocked.toggle(t);
+    assert(blocked.time_due(t+1s)&&blocked.defer(t+1s));
+    assert(blocked.status_label()=="DEMO:WAIT 0/2");
+    blocked.pause(t+5s);blocked.toggle(t+100s);
+    assert(blocked.defer(t+110s));
+    assert(blocked.due(t+110s,key)&&key=="WAIT:PARK");
+    assert(!blocked.due(t+111s,key));assert(blocked.due(t+112s,key)&&key=="M");
+    Runner timeout({{0ms,"WAIT:PARK"}});timeout.toggle(t);
+    assert(timeout.defer(t)&&timeout.defer(t+60s)&&!timeout.defer(t+60001ms));
     std::cout<<"ATD1 protocol, Engine lease, UI journey/session and identical demo timelines passed\n";
 }

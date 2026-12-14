@@ -11,6 +11,7 @@ Source1:        auto-apps.te
 BuildRequires:  cmake make gcc-c++ boost-devel vsomeip3-devel ncurses-devel libcaca-devel systemd-devel openssl-devel pkgconfig
 # Required tools to compile the SELinux policy from source
 BuildRequires:  checkpolicy policycoreutils
+Requires:       python3
 
 %description
 Sample auto applications
@@ -138,6 +139,7 @@ fi
 %{_bindir}/controller-qm-agent
 %{_bindir}/controller-host-agent
 %{_libexecdir}/auto-apps/configure-qm-agent-vsomeip.py
+%{_libexecdir}/auto-apps/auto-apps-presentation
 %{_datadir}/auto-apps/animations/
 %{_datadir}/auto-apps/vsomeip-ipc.json
 

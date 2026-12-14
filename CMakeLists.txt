@@ -41,7 +41,7 @@ target_link_libraries(multimedia-service  vsomeip3 ${Boost_LIBRARIES} ${LIBCACA_
 
 add_executable(multimedia-client mm-client.cpp controller-auth.cpp controller-auth.hpp mm-video-client.hpp mm-video-protocol.hpp vsomeip-identity.hpp
                mm-client-state.hpp mm-client-load.hpp mm-client-load-keys.hpp controller-dirty-state.hpp demo-health.hpp demo-modes.hpp services.hpp
-               drive-protocol.hpp demo-runner.hpp parking-protocol.hpp
+               drive-protocol.hpp demo-runner.hpp demo-presentation-actions.hpp parking-protocol.hpp
                sensors-protocol.hpp sensors-client-state.hpp)
 target_include_directories(multimedia-client PRIVATE ${CURSES_INCLUDE_DIRS})
 target_link_libraries(multimedia-client  vsomeip3 ${Boost_LIBRARIES} ${CURSES_LIBRARIES} OpenSSL::Crypto pthread)
@@ -77,6 +77,7 @@ install (
 )
 
 install(PROGRAMS radio DESTINATION "${INSTALL_BIN_DIR}")
+install(PROGRAMS tools/auto-apps-presentation DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/auto-apps")
 install(PROGRAMS tools/auto-apps-profile-generator DESTINATION "lib/systemd/system-generators")
 install(FILES config/auto-apps-config.service DESTINATION "lib/systemd/system")
 
@@ -116,7 +117,7 @@ if(BUILD_TESTING)
     target_link_libraries(mm-client-load-keys-test ${CURSES_LIBRARIES})
     add_test(NAME mm-client-load-keys-test COMMAND mm-client-load-keys-test)
     set_tests_properties(mm-client-load-keys-test PROPERTIES TIMEOUT 10)
-    add_executable(drive-runner-test tests/drive-runner-test.cpp drive-protocol.hpp demo-runner.hpp)
+    add_executable(drive-runner-test tests/drive-runner-test.cpp drive-protocol.hpp demo-runner.hpp demo-presentation-actions.hpp)
     target_include_directories(drive-runner-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME drive-runner-test COMMAND drive-runner-test
              "${CMAKE_CURRENT_SOURCE_DIR}/config/presentation.demo"
@@ -154,6 +155,8 @@ if(BUILD_TESTING)
     add_test(NAME controller-systemd-notify-test COMMAND controller-systemd-notify-test)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME presentation-host-test COMMAND ${Python3_EXECUTABLE}
+                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/test-presentation-host.py)
         add_test(NAME demo-profile-generator-test COMMAND ${Python3_EXECUTABLE}
                  ${CMAKE_CURRENT_SOURCE_DIR}/tests/test-demo-profile-generator.py
                  $<TARGET_FILE:auto-apps-profile-config>)

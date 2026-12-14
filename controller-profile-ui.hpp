@@ -25,6 +25,13 @@ public:
     std::string progress()const{return std::to_string(applied_)+" / "+std::to_string(commands_.size());}
     void begin_save(){reset();mode_=Mode::Name;message_="Enter a profile name (defaults applies at next boot).";}
     void begin_load(Time now,std::uint32_t &serial,const SendProfile &send){reset();request(Operation::List,"",Mode::Listing,now,serial,send);}
+    // Named presentation operations avoid guessing the sorted menu index.
+    // Caller must still hold the same live tuning grant as the interactive UI.
+    bool begin_named(Operation op,const std::string &name,Time now,std::uint32_t &serial,const SendProfile &send){
+        if(open() || (op!=Operation::Save && op!=Operation::Load) || !demo_profiles::valid_name(name) ||
+           (op==Operation::Save && name=="defaults")) return false;
+        reset(); request(op,name,op==Operation::Save?Mode::Saving:Mode::Loading,now,serial,send);return true;
+    }
     void append(wint_t c){if(mode_!=Mode::Name||c>127||name_.size()>=48)return;auto n=name_+static_cast<char>(c);if(demo_profiles::valid_name(n)) name_=n;}
     void backspace(){if(mode_==Mode::Name&&!name_.empty())name_.pop_back();}
     void move(int delta){if(mode_==Mode::Select&&!names_.empty()){auto n=static_cast<int>(selected_)+delta;selected_=static_cast<std::size_t>(std::max(0,std::min(n,static_cast<int>(names_.size())-1)));}}

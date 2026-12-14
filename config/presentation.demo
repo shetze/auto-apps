@@ -1,38 +1,131 @@
-# Auto Apps: When the radio gets in the way of the engine.
-# Identical timeline to presentation.md. Start from PARK, plain radio view.
-# Start with D. PIN challenges pause; authenticate and resume with D.
-# auto-apps-controls: 2
-at 0 s
-at 5 SPACE
-at 9 +
-at 18 LEFT
-at 29 RIGHT
-at 30 RIGHT
-at 44 RIGHT
-at 63 LEFT
-at 75 LEFT
-at 81 s
-at 91 M
-at 100 LEFT
-at 111 RIGHT
-at 112 RIGHT
-at 124 RIGHT
-at 141 LEFT
-at 150 LEFT
-at 151 s
-at 159 M
-at 165 V
-at 169 ENTER
-at 182 LEFT
-at 193 RIGHT
-at 194 RIGHT
-at 206 RIGHT
-at 219 LEFT
-at 228 LEFT
-at 229 s
-at 235 V
-at 243 O
-at 258 I
-at 273 I
-at 288 O
-at 295 s
+# Auto Apps – full English presentation; identical cues to presentation.md.
+# Audio calibration: ElevenLabs_Auto_Apps_Demo-02.mp3 (00:41:32.735).
+# D at audio 00:03:25.936 (first marked pause); offsets rounded to 0.1 s.
+# Revised audio provides 28 silence windows (5.1–25.7 s).
+# WAIT/ACK/PIN delays still shift the timeline; independent audio does not pause.
+# Supervised rehearsal only; see docs/PRESENTATION-AUDIO-TIMING.md.
+# Run via radio --presentation presentation.demo --allow-qm-stop for the Root tail.
+# auto-apps-controls: 3
+# D starts the timeline; verify the experiment baseline before driving
+at 0.0 WAIT:READY
+at 0.0 DRIVE:PARK
+at 0.0 WAIT:PARK
+at 0.0 CHECK:FACTORY
+at 0.0 RADIO:ON
+# Reverse and automatic volume reduction
+at 34.5 VOLUME:60
+at 34.5 WAIT:VOLUME_60
+at 34.5 DRIVE:REVERSE
+at 34.5 WAIT:REVERSE
+at 34.5 WAIT:VOLUME_30
+# Confirmed standstill before moving forward
+at 83.4 DRIVE:HALT
+at 83.4 WAIT:HALT
+at 83.4 DRIVE:SLOW
+at 83.4 WAIT:SLOW
+at 83.4 WAIT:VOLUME_60
+# Fast radio-only load
+at 110.3 DRIVE:FAST
+at 110.3 WAIT:FAST
+# Return to slow driving
+at 139.6 DRIVE:SLOW
+at 139.6 WAIT:SLOW
+# Select and confirm server-side video stream
+at 170.6 VIEW:VIDEO
+at 170.6 WAIT:VIDEO_CATALOG
+at 170.6 ENTER
+at 170.6 WAIT:VIDEO_FRAME
+# Fast-mode video warning
+at 219.9 DRIVE:FAST
+at 219.9 WAIT:FAST
+# Confirm video resumes on leaving FAST
+at 242.4 DRIVE:SLOW
+at 242.4 WAIT:SLOW
+at 242.4 WAIT:VIDEO_FRAME
+# New stationary parking scene; keep video intent
+at 255.1 DRIVE:HALT
+at 255.1 WAIT:HALT
+at 255.1 DRIVE:PARK
+at 255.1 WAIT:PARK
+# Observe camera and protective stop
+at 314.5 DRIVE:REVERSE
+at 314.5 WAIT:CAMERA
+at 314.5 WAIT:PA_STOP
+# Attempt to reverse against the latched protective stop
+at 351.5 LEFT
+at 351.5 WAIT:PA_STOP
+# Confirmed forward departure and release of camera
+at 431.9 DRIVE:HALT
+at 431.9 WAIT:HALT
+at 431.9 DRIVE:SLOW
+at 431.9 WAIT:SLOW
+at 431.9 WAIT:CAMERA_CLEAR
+at 431.9 VIEW:RADIO
+# Interference Monitor
+at 522.6 VIEW:MONITOR
+# Detailed timing view; first PIN challenge if necessary
+at 640.8 VIEW:CPU
+# Explicit tuning grant; second PIN challenge if necessary
+at 944.6 VIEW:RESOURCE
+at 944.6 TUNE
+# Baseline observation window; save original first
+at 1079.1 VIEW:RESOURCE
+at 1079.1 SAVE:presentation-baseline
+at 1079.1 SET:MULTIMEDIA:CPU_MS:50
+at 1079.1 DRIVE:FAST
+at 1079.1 WAIT:FAST
+at 1079.1 RESET
+at 1079.1 VIEW:MONITOR
+# Confirmed QM scheduling weight (not a percentage)
+at 1109.1 VIEW:RESOURCE
+at 1109.1 SET:QM:CPU_WEIGHT:31
+# Observation window after weight change
+at 1156.3 RESET
+at 1156.3 VIEW:MONITOR
+# Separate CPU cores; repeat observation window
+at 1282.6 VIEW:RESOURCE
+at 1282.6 SET:MULTIMEDIA:AFFINITY:1
+at 1282.6 RESET
+at 1282.6 VIEW:MONITOR
+# Stationary radio-only shared-mutex baseline
+at 1463.2 DRIVE:SLOW
+at 1463.2 WAIT:SLOW
+at 1463.2 DRIVE:HALT
+at 1463.2 WAIT:HALT
+at 1463.2 DRIVE:PARK
+at 1463.2 WAIT:PARK
+at 1463.2 VIEW:RESOURCE
+at 1463.2 SET:MULTIMEDIA:CPU_MS:100
+at 1463.2 VIEW:MUTEX
+# Both workers BLOCKING; observe lock contention
+at 1489.8 VIEW:RESOURCE
+at 1489.8 SET:ENGINE:SHARED_MUTEX:1
+at 1489.8 SET:MULTIMEDIA:SHARED_MUTEX:1
+at 1489.8 VIEW:MUTEX
+# Engine TIMED, Multimedia BLOCKING
+at 1569.3 VIEW:RESOURCE
+at 1569.3 SET:ENGINE:SHARED_MUTEX:2
+at 1569.3 VIEW:MUTEX
+# Remove lock dependency and restore experiment budget
+at 1604.3 VIEW:RESOURCE
+at 1604.3 SET:ENGINE:SHARED_MUTEX:0
+at 1604.3 SET:MULTIMEDIA:SHARED_MUTEX:0
+at 1604.3 SET:MULTIMEDIA:CPU_MS:50
+at 1604.3 VIEW:MUTEX
+# Save isolated profile, restore original, reload isolated; wait for confirmation
+at 1664.4 VIEW:RESOURCE
+at 1664.4 SAVE:presentation-isolated
+at 1669.4 LOAD:presentation-baseline
+at 1674.4 LOAD:presentation-isolated
+# Finish client stage in normal PARK
+at 1757.1 VIEW:RADIO
+at 1757.1 WAIT:PARK
+# Confirmed PARK handoff; inspect Root and QM containers
+at 1757.1 HOST:ROOT
+at 1760.1 HOST:QM
+# Start fresh driving-only client from PARK; confirm positive speed in Root journal
+at 1971.6 HOST:DRIVE
+# Explicit Root fault injection; fresh moving Engine sample required
+at 1992.5 HOST:STOP_QM
+# Verify and display Root lease expiry and confirmed PARK
+at 2043.3 HOST:JOURNAL

@@ -1,0 +1,241 @@
+#!/usr/bin/python3
+"""Root-owned continuation of a full Auto Apps presentation.
+
+The QM client cannot execute host commands. A Root operator explicitly opts in
+and supplies a trusted, validated timeline. Only these five fixed host actions
+are supported. The planned QM shutdown is never triggered by client stdout.
+"""
+import argparse
+import fcntl
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import time
+import termios
+from pathlib import Path
+
+HOST_ACTIONS = ("HOST:ROOT", "HOST:QM", "HOST:DRIVE", "HOST:STOP_QM", "HOST:JOURNAL")
+ROOT_DIR = Path("/etc/auto-apps")
+QM_CLIENT = ["qmc", "exec", "-i", "-t", "podman", "exec", "-i", "-t", "systemd-multimedia", "multimedia-client"]
+QM_DUMP = ["qmc", "exec", "podman", "exec", "systemd-multimedia", "multimedia-client"]
+MOTION = re.compile(r"^ENGINE: motion (Parking|Halt|Slow|Fast|Reverse) (-?\d+) km/h, position=")
+
+
+def trusted_file(name):
+    if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,122}\.(md|demo)", name) or ".." in name:
+        raise ValueError("Select a .md or .demo basename in /etc/auto-apps")
+    directory = ROOT_DIR.lstat()
+    entry = (ROOT_DIR / name).lstat()
+    if (not stat.S_ISDIR(directory.st_mode) or not stat.S_ISREG(entry.st_mode)
+            or directory.st_uid != 0 or entry.st_uid != 0
+            or directory.st_mode & 0o022 or entry.st_mode & 0o022
+            or not 0 < entry.st_size <= 1024 * 1024):
+        raise ValueError("Presentation must be a Root-owned, non-writable regular file in a trusted directory")
+
+
+def parse_dump(text):
+    cues = []
+    for line in text.splitlines():
+        m = re.fullmatch(r"(\d+) ([^\s]+)", line)
+        if not m:
+            raise ValueError("Invalid canonical demo dump")
+        at, action = int(m[1]), m[2]
+        if at > 86400000 or (cues and at < cues[-1][0]):
+            raise ValueError("Invalid cue timestamp")
+        cues.append((at, action))
+    if not cues or len(cues) > 4096:
+        raise ValueError("Invalid cue count")
+    host = [i for i, (_, key) in enumerate(cues) if key.startswith("HOST:")]
+    if not host or host[0] == 0 or host != list(range(host[0], len(cues))) or tuple(key for _, key in cues[host[0]:]) != HOST_ACTIONS:
+        raise ValueError("Expected the complete, ordered HOST tail after client cues")
+    return cues, cues[host[0]:]
+
+
+def command(args, *, capture=False, timeout=30):
+    return subprocess.run(args, check=True, text=True, timeout=timeout,
+                          stdout=subprocess.PIPE if capture else None).stdout
+
+
+def active(unit):
+    return subprocess.run(["systemctl", "is-active", "--quiet", unit], timeout=10).returncode == 0
+
+
+def journal(limit=200):
+    result = []
+    for line in command(["journalctl", "-q", "-b", "-u", "engine.service", "-n", str(limit), "--no-pager", "-o", "json"], capture=True, timeout=10).splitlines():
+        data = json.loads(line)
+        msg = data.get("MESSAGE")
+        if isinstance(msg, str):
+            result.append((int(data["__MONOTONIC_TIMESTAMP"]) / 1e6, msg))
+    return result
+
+
+def current_motion(records, since, now):
+    """Use the latest motion, not any previously observed moving sample."""
+    motions = [(stamp, MOTION.match(msg)) for stamp, msg in records if MOTION.match(msg)]
+    if motions:
+        stamp, match = max(motions, key=lambda x: x[0])
+        if since <= stamp <= now and now - stamp <= 3.0:
+            return match[1], int(match[2])
+    return None
+
+
+def wait_for_motion(since, predicate, *, child=None, timeout=30):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if child is not None and child.poll() is not None:
+            raise RuntimeError("Driving client exited; QM shutdown cancelled")
+        records = journal()
+        motion = current_motion(records, since, time.monotonic())
+        if motion is not None and predicate(motion):
+            return records
+        time.sleep(0.25)
+    raise RuntimeError("No fresh expected Engine motion in Root journal")
+
+
+def wait_until(deadline, child=None):
+    while True:
+        if child is not None and child.poll() is not None:
+            raise RuntimeError("Driving client exited; QM shutdown cancelled")
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        time.sleep(min(left, 0.25))
+
+
+def run_tail(tail):
+    """Root's fixed continuation. Actual times are relative to the Park handoff."""
+    origin = time.monotonic() - tail[0][0] / 1000
+    child = None
+    started = stopped = None
+    fault_records = []
+    terminal = termios.tcgetattr(sys.stdin) if sys.stdin.isatty() else None
+    try:
+        for at, key in tail:
+            due = origin + at / 1000
+            wait_until(due, child if stopped is None else None)
+            if key == "HOST:ROOT":
+                print("\n=== Root containers ===", flush=True)
+                command(["podman", "ps"])
+            elif key == "HOST:QM":
+                print("\n=== QM containers ===", flush=True)
+                command(["qmc", "exec", "podman", "ps"])
+            elif key == "HOST:DRIVE":
+                # New client, explicit departure from confirmed Park, no D or
+                # Controller PIN required for this bounded driving-only phase.
+                started = time.monotonic()
+                child = subprocess.Popen(QM_CLIENT + ["--presentation-drive"])
+                wait_for_motion(started, lambda m: m[0] == "Slow" and m[1] > 0, child=child)
+            elif key == "HOST:STOP_QM":
+                if child is None or started is None or child.poll() is not None:
+                    raise RuntimeError("No live driving phase; QM shutdown cancelled")
+                if not all(active(unit) for unit in ("qm.service", "engine.service")):
+                    raise RuntimeError("Required services not active; QM shutdown cancelled")
+                # Verify motion again immediately before the single opt-in fault.
+                # Never stop QM solely because an offset has elapsed.
+                records = journal()
+                motion = current_motion(records, started, time.monotonic())
+                if not motion or motion[0] != "Slow" or motion[1] <= 0 or child.poll() is not None:
+                    raise RuntimeError("Engine is not confirmed moving; QM shutdown cancelled")
+                stopped = time.monotonic()
+                command(["systemctl", "stop", "qm.service"], timeout=60)
+                if active("qm.service"):
+                    raise RuntimeError("QM still active after stop")
+                if child.poll() is None:
+                    try:
+                        child.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        child.terminate()
+                        child.wait(timeout=5)
+                if terminal is not None:
+                    termios.tcsetattr(sys.stdin, termios.TCSADRAIN, terminal)
+                print("\n=== QM stopped; observing Engine from Root ===", flush=True)
+                wait_for_motion(stopped, lambda m: m == ("Parking", 0), timeout=30)
+                # Preserve the short-lived expiry evidence before the spoken
+                # explanation, even if the journal is very busy.
+                fault_records = journal(2000)
+            elif key == "HOST:JOURNAL":
+                if stopped is None:
+                    raise RuntimeError("Missing QM stop")
+                fresh = wait_for_motion(stopped, lambda m: m == ("Parking", 0), timeout=30)
+                records = sorted(set(fault_records + fresh))
+                for stamp, msg in records:
+                    if stamp >= stopped and (MOTION.match(msg) or "ENGINE: drive lease expired" in msg):
+                        print(msg)
+                if not active("engine.service"):
+                    raise RuntimeError("Engine service is not active")
+                if not any(stamp >= stopped and "ENGINE: drive lease expired; emergency braking" in msg for stamp, msg in records):
+                    raise RuntimeError("PARK observed, but lease-expiry emergency evidence missing from journal")
+                print("Observed fresh PARK/0 km/h and lease-expiry log; Engine remains active.", flush=True)
+            # Time consumed by an actual operation is not replayed as a burst.
+            # Nominal slots already include time for observation. Shift only
+            # if a prior action overran the next scheduled cue.
+            next_index = HOST_ACTIONS.index(key) + 1
+            if next_index < len(tail):
+                origin += max(0.0, time.monotonic() - (origin + tail[next_index][0] / 1000))
+    finally:
+        if child is not None and child.poll() is None:
+            child.terminate()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+        if terminal is not None:
+            termios.tcsetattr(sys.stdin, termios.TCSADRAIN, terminal)
+        if stopped is not None:
+            print("Check QM state after the presentation; restart with: systemctl start qm.service", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("file", help="Root and QM presentation basename")
+    parser.add_argument("--allow-qm-stop", action="store_true", help="explicitly permit the planned shutdown of qm.service on an isolated demo target")
+    parser.add_argument("--check", action="store_true", help="compare Root and QM cue streams, do not execute")
+    args = parser.parse_args()
+    if os.geteuid() != 0:
+        parser.error("run on the isolated AutoSD Root host as root")
+    if not args.check and not args.allow_qm_stop:
+        parser.error("full presentation stops qm.service; explicitly pass --allow-qm-stop")
+    os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
+    trusted_file(args.file)
+    root, tail = parse_dump(command(["multimedia-client", "--dump-demo", args.file], capture=True))
+    qm, _ = parse_dump(command(QM_DUMP + ["--dump-demo", args.file], capture=True))
+    if root != qm:
+        raise RuntimeError("Root and QM presentation files differ; deploy matching RPM and image")
+    if args.check:
+        print(f"{args.file}: {len(root)} matching Root/QM cues, including {len(tail)} host cues")
+        return 0
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise RuntimeError("Full presentation needs an interactive terminal")
+    # Local, Root-owned lock; do not allow concurrent fault demonstrations.
+    fd = os.open("/run/auto-apps-presentation.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if not all(active(unit) for unit in ("qm.service", "engine.service", "controller.service", "sensors.service")):
+            raise RuntimeError("Required Root/QM services are not active")
+        print("Start D after the client is ready. Authenticate manually at the PIN challenges and resume with D.", flush=True)
+        # Only the planned, confirmed PARK handoff returns 42. A/Q, crash or
+        # link loss must not advance into the Root fault experiment.
+        terminal = termios.tcgetattr(sys.stdin)
+        try:
+            first = subprocess.run(QM_CLIENT + ["--presentation-main", args.file])
+        finally:
+            termios.tcsetattr(sys.stdin, termios.TCSADRAIN, terminal)
+        if first.returncode != 42:
+            raise RuntimeError("Client did not complete the planned Park handoff; no host actions executed")
+        run_tail(tail)
+        return 0
+    finally:
+        os.close(fd)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
+        print(f"Presentation stopped: {exc}", file=sys.stderr)
+        sys.exit(1)

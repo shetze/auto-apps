@@ -1,3 +1,8 @@
 #!/bin/sh
+# Full presentation is explicitly opt-in on Root; the client never runs host commands.
+if [ "${1:-}" = "--presentation" ]; then
+    shift
+    exec /usr/libexec/auto-apps/auto-apps-presentation "$@"
+fi
 # Run the interactive radio client inside its QM application container.
 exec qmc exec -i -t podman exec -i -t systemd-multimedia multimedia-client "$@"

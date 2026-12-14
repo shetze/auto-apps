@@ -283,7 +283,7 @@ camera and Fast warning. Its second field is `WAIT`, `AUTO`, `STOP REQ` or
 `DEMO`; the vehicle mode itself remains an Engine field. Ordinary lease
 renewals are invisible. A separate `DRV:` warning indicates a late ACK or
 communication error. The radio footer shows radio controls and `?` help.
-`radio --demo presentation.md` explicitly enables the [Demo Runner](DEMO-RUNNER.md);
+`radio --demo presentation.md` explicitly enables the client portion of the [Demo Runner](DEMO-RUNNER.md);
 `D` starts/pauses/resumes it and `A` aborts and requests Parking. The `O`
 shortcut opens the PIN dialog; after authentication the status indicator is
 visible and changes colour when tuning is granted. Password and profile
@@ -446,7 +446,8 @@ for direct Park and local counter reset, and `?` for the help overlay.
 Close the client or interrupt Controller while moving and verify Engine
 returns to PARK without restarting, and no movement resumes on reconnect.
 Run `radio --demo presentation.md`, start with `D`, test manual PIN/resume
-and `A` abort. Without `--demo`, no demo indicator or runner controls appear.
+and `A` abort. For the full Root-managed presentation including QM shutdown,
+follow the preflight and rehearsal instructions in [DEMO-RUNNER.md](DEMO-RUNNER.md). Without `--demo`, no demo indicator or runner controls appear.
 This simulation is not a real vehicle-control or functional-safety system.
 
 ## Controller resource sockets (systemd socket activation)

@@ -1,4 +1,5 @@
 #pragma once
+#include "demo-presentation-actions.hpp"
 #include <chrono>
 #include <cstdint>
 #include <istream>
@@ -46,7 +47,7 @@ inline bool parse_time(const std::string &s,Ms &out) {
     out=Ms(whole*1000+frac); return true;
 }
 inline bool parse(std::istream &in,bool markdown,std::vector<Step> &out,std::string &error) {
-    std::vector<Step> steps; std::string line; unsigned line_no=0; bool fenced=false, demo=false, controls_v2=false;
+    std::vector<Step> steps; std::string line; unsigned line_no=0; bool fenced=false, demo=false; unsigned controls_version=0; std::size_t host_index=0;
     auto fail=[&](const std::string &why){error="line "+std::to_string(line_no)+": "+why;return false;};
     while (std::getline(in,line)) {
         ++line_no;
@@ -61,20 +62,25 @@ inline bool parse(std::istream &in,bool markdown,std::vector<Step> &out,std::str
             continue;
         }
         if (markdown&&!demo) continue;
-        if (line=="# auto-apps-controls: 2" && steps.empty()) { controls_v2=true; continue; }
+        if ((line=="# auto-apps-controls: 2" || line=="# auto-apps-controls: 3") && steps.empty()) { controls_version=line.back()-'0'; continue; }
         if (line[0]=='#') continue;
-        if (!controls_v2) return fail("missing # auto-apps-controls: 2; migrate legacy driving/controller keys");
+        if (!controls_version) return fail("missing # auto-apps-controls: 2 or 3; migrate legacy driving/controller keys");
         std::istringstream row(line); std::string at,time,key,extra; Ms offset;
-        if (!(row>>at>>time>>key)||at!="at"||!parse_time(time,offset)||!key_valid(key))
+        if (!(row>>at>>time>>key)||at!="at"||!parse_time(time,offset)||!(key_valid(key)||(controls_version==3&&structured_valid(key))))
             return fail("expected: at <seconds[.mmm]> <KEY>");
         if ((row>>extra)&&extra[0]!='#') return fail("unexpected trailing token");
         if (!steps.empty()&&offset<steps.back().at) return fail("timestamps must not decrease");
+        if (host_action(key)) {
+            if (steps.empty() || host_index>=host_actions().size() || key!=host_actions()[host_index++])
+                return fail("invalid HOST action order");
+        } else if (host_index) return fail("client action after HOST handoff");
         if (steps.size()>=4096) return fail("too many steps");
         steps.push_back({offset,key});
     }
     if (in.bad()||(!in.eof()&&in.fail())) return fail("read failed");
     if (markdown&&demo) return fail("unclosed auto-apps-demo fence");
     if (steps.empty()) return fail("no demo commands found");
+    if (host_index && host_index!=host_actions().size()) return fail("incomplete HOST tail");
     out=std::move(steps); error.clear(); return true;
 }
 class Runner {
@@ -85,22 +91,35 @@ public:
     std::size_t next() const { return index_; }
     std::size_t size() const { return steps_.size(); }
     bool active() const { return state_==State::Running; }
+    const Step* peek() const { return index_<steps_.size()?&steps_[index_]:nullptr; }
+    bool time_due(Time now) const { return active() && peek() && now-origin_>=peek()->at; }
+    // Freeze the timeline at the due cue, not at every background renewal.
+    // Waiting is bounded; operator pause does not consume this timeout.
+    bool defer(Time now) {
+        if (!time_due(now)) return true;
+        if (!waiting_) {waiting_=true; wait_started_=now;}
+        return now-wait_started_<=std::chrono::seconds(60);
+    }
+    void release(Time now) {
+        if (waiting_) {origin_=now-peek()->at; waiting_=false;}
+    }
     bool loaded() const { return !steps_.empty(); }
     std::string status_label() const {
         if (!loaded()) return {};
-        const char *label=state_==State::Ready?"READY":state_==State::Running?"RUN":
+        const char *label=state_==State::Ready?"READY":state_==State::Running?(waiting_?"WAIT":"RUN"):
             state_==State::Paused?"PAUSE":state_==State::Done?"DONE":"ABORT";
         return std::string("DEMO:")+label+" "+std::to_string(index_)+"/"+std::to_string(steps_.size());
     }
     void toggle(Time now) {
         if (state_==State::Running) pause(now);
-        else if (state_==State::Paused) { origin_+=now-paused_; state_=State::Running; }
-        else if (!steps_.empty()) { index_=0; origin_=now; state_=State::Running; }
+        else if (state_==State::Paused) { origin_+=now-paused_; if(waiting_) wait_started_+=now-paused_; state_=State::Running; }
+        else if (!steps_.empty()) { index_=0; waiting_=false; origin_=now; state_=State::Running; }
     }
     void pause(Time now) { if (active()) {paused_=now;state_=State::Paused;} }
-    void abort() { state_=State::Aborted; }
+    void abort() { state_=State::Aborted; waiting_=false; }
     bool due(Time now,std::string &key) {
-        if (!active()||index_>=steps_.size()||now-origin_<steps_[index_].at) return false;
+        if (!time_due(now)) return false;
+        release(now);
         // A scheduling stall must not replay several stale cues in a burst.
         // Re-anchor to the next cue and require a presenter resume.
         if (now-origin_-steps_[index_].at>std::chrono::seconds(2)) {
@@ -115,6 +134,7 @@ private:
     std::vector<Step> steps_;
     State state_=State::Ready;
     std::size_t index_=0;
-    Time origin_{},paused_{};
+    Time origin_{},paused_{},wait_started_{};
+    bool waiting_=false;
 };
 } // namespace demo_runner

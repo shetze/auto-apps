@@ -90,122 +90,127 @@ safety bound. See [Vehicle model](VEHICLE-DYNAMICS.md).
 The resource tuning PIN, profile logic and local/Shared Mutex demonstrations
 remain separate and unchanged in their authorization model.
 
-## Starting a presentation
+## Starting the full English presentation
 
-The RPM installs `presentation.demo` (commands only) and `presentation.md`
-(commands embedded in a German speaker manuscript) in `/etc/auto-apps/`.
-They contain exactly the same 34 cues over 295 seconds. Neither one is loaded
-without an explicit `--demo FILE` argument.
+The RPM installs `presentation.md` (English speaker manuscript with executable
+fences) and `presentation.demo` (cue-only counterpart). Both contain the same
+94 cues: 89 client actions and five Root actions. `[PAUSE]` is a speaker marker,
+not an executable command. The timeline is estimated at 140 spoken words per
+minute plus observation intervals. Press D after the introduction, when the
+radio client has appeared. Nominal duration from D to the end of the speech is
+about 36 minutes, plus the introduction, authentication and variable waits.
 
 ```sh
-radio                           # no demo loaded
-radio --demo presentation.demo  # explicitly load the cue-only file
-radio --demo presentation.md
 radio --list-demos
 radio --check-demo presentation.md
+radio --demo presentation.md        # client portion only
+radio --demo presentation.demo      # identical client cues
+radio --presentation presentation.md --check
+radio --presentation presentation.md --allow-qm-stop
 ```
 
-Wait for Engine PARK and available services. Start in the plain, powered-on
-radio view, with monitor, video and Controller closed. For the bundled demo
-use a terminal of at least 100×31 and ensure animations are available. `D`
-starts the timeline at t=0. `D` again pauses it; `D` resumes from the same time
-position. Physical input pauses a running script before it is handled,
-so the presenter can intervene. `A` aborts and requests Park; restart using
-`D` from the plain radio view in Park. The script's final state is not implicitly
-changed on normal completion; the supplied scripts end with an explicit normal
-stop from Halt (or already Park). `S` can be used as an explicit scripted
-Park-and-reset cue without aborting the script. Only the physical emergency
-gesture aborts it. Pausing the presentation timeline does **not** pause the
-independently running automatic journey or lease; use `A` or emergency `S`
-to park the simulated car.
+Run the full presentation on an isolated AutoSD test instance from a Root
+terminal; **it deliberately stops qm.service**. Use matching Root and QM RPMs
+and presentation files, factory settings, a healthy system, CPUs 0 and 1,
+available animations and a terminal at least 100 x 32. The opening architecture
+illustration and the introduction are presented separately, before starting D.
+The script checks its initial workload and CPU placement assumptions. It does
+not silently overwrite the boot configuration to establish a baseline.
 
-A command that opens a PIN prompt pauses the timeline. Authenticate manually
-and press `D` to resume. Cancelling a challenge aborts the paused script and requests Park. PINs
-must not appear in scripts. No scripted key is ever injected into a password
-prompt; resource tuning continues to require the existing local grant and
-server configuration. Script commands use the normal view-dependent keyboard
-handler (for example `O` opens Controller, `I` selects Controller diagnostics,
-`U` toggles automatic load regulation and `R` resets monitor counters only when
-tuning is granted). The runner waits while a SET, unconfirmed mode change or
-asynchronous profile operation is outstanding. Normal lease renewals do not
-stall unrelated cues. A cue more than two seconds late pauses and re-anchors
-at that cue rather than replaying a backlog; verify the UI and resume with `D`.
-Physical input always has priority. The modified arrows for uncontrolled
-client load are intentionally not script commands. Pausing or aborting the
-presentation does not cancel already active client load. A failed drive request or loss of Controller/Engine availability aborts the
-script. Other existing service operations retain their existing UI error
-handling; a script is not a transactional test or an assertion language.
+D starts, pauses or resumes the active timeline. A aborts and requests Park.
+Physical emergency S also aborts. Physical input pauses a running script before
+handling the key. A timeline pause does not freeze vehicle motion or lease
+renewal. The existing Controller and tuning PIN challenges require manual
+entry and D to resume; never put PINs in a script. Alternatively unlock the
+Controller and tuning in advance (O, authenticate, T, authenticate, O) and
+adjust the spoken introduction to tuning accordingly. A canceled challenge
+aborts the presentation. Authentication is not bypassed by structured actions.
+
+Version 3 cues include telemetry predicates and acknowledged tuning actions.
+While a condition is outstanding, `DEMO:WAIT` freezes the timeline and later
+cues are shifted by the waiting time. An unmet predicate times out after 60 s;
+structured SET confirmation has a 30 s bound. Manual pauses are excluded from
+these limits. An aborted experiment does not roll back previously confirmed
+resource changes. A cue more than two seconds late pauses rather than replaying
+a backlog. The presenter can use D to adjust pacing; there is no speech engine
+or automatic synchronization to spoken words.
+
+The full Root wrapper validates the canonical cue sequence in both Root and
+QM, then launches the normal QM client. The client must confirm PARK and exit
+with the designated handoff status before the Root suffix runs. Root lists the
+containers, starts a new driving-only client and checks recent positive-speed
+Engine journal telemetry before stopping QM. It checks lease expiry and
+stationary PARK in the journal afterwards. A missing handoff, dead driving
+client or stale motion sample aborts the experiment. No arbitrary commands or
+privileged Root IPC are exposed to the QM client. The wrapper only implements
+five predefined host actions and requires a trusted Root-owned script and the
+explicit shutdown flag. QM remains stopped after the demonstration; restore it
+with `systemctl start qm.service` from Root. Ctrl-C interrupts the wrapper.
+
+The presentation saves/reuses `presentation-baseline` and
+`presentation-isolated` profiles (these names may be overwritten), leaves the
+isolated configuration active, and never saves over `defaults`. Restore the
+original factory configuration before a repeat. The CPU experiments hold the
+mode and workload fixed within each comparison, with nominal 12-second
+observation windows after local counter resets. The synthetic multimedia
+budget is increased deliberately to make contention plausible. Actual overrun
+counts and improvements are not promised. Verify the complete sequence on the
+target before a public presentation, including qmc exit-status propagation,
+video/parking state and journal availability.
 
 ## Script syntax
 
-Plain UTF-8 `.demo` files begin with the required marker
-`# auto-apps-controls: 2` before their first command, then contain one
-`at <seconds[.mmm]> <KEY>` instruction per line. Empty lines, other `#`
-comments and trailing `#` comments are ignored. The marker is required also
-inside the first executable Markdown fence. Old scripts used conflicting
-key meanings; rejecting them prevents an old Controller `C` from starting
-a journey or old numeric drive commands from being silently ignored.
-Migrate the actual sequence before adding the marker. In particular use
-`O` instead of old Controller `C`, `I` instead of diagnostics `D`, and `U`
-instead of automatic load `A`. Replace numeric mode jumps with adjacent
-arrow steps, or `S` for an intentional Park-and-reset cue.
-Timestamps are absolute from start of the active timeline, nonnegative and
-nondecreasing. Up to three decimal places give millisecond resolution. Equal
-timestamps dispatch in file order, one event per UI iteration; scheduling
-resolution and service response times limit precision. The maximum offset is
-24 hours, maximum 4096 cues. The entire file is validated before execution.
+Use `# auto-apps-controls: 3` before the first instruction (inside the first
+`auto-apps-demo` fenced block for Markdown). Version 2 scripts with the previous
+keyboard meanings remain supported; version 3 adds bounded structured actions.
+Both formats use `at <seconds[.mmm]> <ACTION>`, nonnegative nondecreasing
+absolute offsets. Equal-time cues are processed in order. Limits are 24 hours,
+4096 cues and 1 MiB per file. All cues are validated before execution. Blank
+lines and `#` comments are ignored. Markdown prose and other code fences are
+ignored; no arbitrary commands, paths, includes or PINs are accepted.
 
 ```text
-# auto-apps-controls: 2
-# short drive and camera sequence; start from PARK
-at 2 M
-at 5 LEFT
-at 14 RIGHT
-at 15 RIGHT
-at 25 RIGHT
-at 40 LEFT
-at 44 LEFT
-at 45 s
-at 47 M
+# auto-apps-controls: 3
+at 0 WAIT:READY
+at 0 WAIT:PARK
+at 2 DRIVE:REVERSE
+at 2 WAIT:REVERSE
+at 10 DRIVE:HALT
+at 10 WAIT:HALT
+at 11 DRIVE:SLOW
+at 11 WAIT:SLOW
+at 20 DRIVE:HALT
+at 20 WAIT:HALT
+at 21 DRIVE:PARK
+at 21 WAIT:PARK
 ```
 
-Keys are letters/digits, `+`, `-`, `_`, `SPACE`, `ENTER`, `ESC`, `UP`, `DOWN`,
-`LEFT`, `RIGHT`, `PAGEUP`, `PAGEDOWN`, `BACKSPACE`; `Q`, `A` and `D` (both
-cases) are reserved for physical input. Digits are not drive commands.
-For Markdown files use fenced blocks with the exact info string
-`auto-apps-demo`. All prose and other fenced code blocks are ignored. Example:
+| Action | Meaning |
+| --- | --- |
+| `DRIVE:PARK/HALT/SLOW/FAST/REVERSE` | Confirmed adjacent intent, never a direct Fast-to-Reverse jump |
+| `WAIT:READY/PARK/HALT/SLOW/FAST/REVERSE` | Service and motion predicates; Halt/Park require standstill |
+| `WAIT:PA_STOP/CAMERA/CAMERA_CLEAR/VIDEO_CATALOG/VIDEO_FRAME` | Parking and display predicates |
+| `RADIO:ON`, `VOLUME:60`, `WAIT:VOLUME_60/ VOLUME_30` | Presentation radio and volume controls |
+| `CHECK:FACTORY` | Verify expected initial resource/workload configuration |
+| `VIEW:RADIO/MONITOR/VIDEO/RESOURCE/CPU/MUTEX` | Select a particular view rather than blindly toggling |
+| `TUNE`, `RESET` | Existing tuning grant and local counter reset |
+| `SET:<TARGET>:<KNOB>:<VALUE>` | Typed controller request; validates bounds, waits for ACK and effective readback |
+| `SAVE:<NAME>`, `LOAD:<NAME>` | Named profiles through the existing profile protocol; scripted SAVE:defaults rejected |
+| `HOST:ROOT/QM/DRIVE/STOP_QM/JOURNAL` | Exact ordered host suffix, only executed by the explicit Root wrapper |
 
-````markdown
-## Setting off
+Use individual values, not the slash-separated notation shown in the table.
+SET supports CPU_WEIGHT, AFFINITY (CPU bitmask), CPU_MS, SHARED_MUTEX
+(0=off, 1=blocking, 2=timed), and AUTO_LOAD, for valid target/knob pairs.
+Targets are QM, ENGINE, MULTIMEDIA, SENSORS and CONTROLLER. Existing version 2
+keys (letters/digits, +, -, _, SPACE, ENTER, ESC, UP, DOWN, LEFT, RIGHT,
+PAGEUP, PAGEDOWN, BACKSPACE) still use the normal view-dependent keyboard
+handler. A/D/Q are reserved for physical input. Modified arrows for process
+fault injection are physical-only. The runner is not a transactional test or
+safety assertion language. Review scripts before running them.
 
-Watch the volume when the simulated vehicle reverses.
-
-```auto-apps-demo
-# auto-apps-controls: 2
-at 0 LEFT
-at 9 RIGHT
-at 10 RIGHT
-```
-
-## Arriving
-
-We park again.
-
-```auto-apps-demo
-at 24 LEFT
-at 25 s
-```
-````
-
-No shell commands, includes, arbitrary paths or network calls are supported.
-Files are selected by basename ending in `.demo` or `.md`; other extensions
-and symlinks are rejected by the loader. Limit: 1 MiB per file. The script
-is parsed into memory at process start; edits require restarting the client.
-The key stream is not a sandbox against an administrator who can modify
-trusted demo configuration: it can perform actions available in the current
-UI, including tuning after the presenter has unlocked it. Review scripts
-before running them. For stable presentation timing, keep profile selection
-and experimental resource changes under operator supervision.
+Files must be basenames ending in `.md` or `.demo`, not symlinks. Restart the
+client after editing. Both copies of a full presentation must have matching
+canonical cues; `--check` verifies this without running the sequence.
 
 ## Installing custom scripts
 
@@ -216,7 +221,7 @@ application image through the existing RPM installation. Modified older
 scripts may be preserved by RPM as the installed files with the new versions
 written as `.rpmnew`. Review and migrate local scripts or copy the matching
 new examples from the RPM/repository; `radio --check-demo FILE` rejects legacy
-scripts until they have the new control marker. To temporarily copy
+scripts without a supported control marker. Version 2 remains supported; migrate old keyboard meanings explicitly. To temporarily copy
 a local script from Root into a running application container without sharing
 the entire host configuration/PIN directory, use:
 
@@ -227,7 +232,8 @@ radio --demo my-demo.md
 ```
 
 For persistence across container recreation package the file into the custom
-application image. SELinux policy and existing IPC mounts need no new socket
+application image. For the full Root-managed sequence, also install the matching
+Root-owned copy under /etc/auto-apps/ and validate with --presentation FILE --check. SELinux policy and existing IPC mounts need no new socket
 or host access for the runner. Rebuild/install the matching RPM, SELinux
 subpackage, app container and AIB image together; older clients' direct
 parking-hold request is no longer implemented by Engine.
@@ -243,5 +249,10 @@ parking-hold request is no longer implemented by Engine.
 3. Load both example scripts explicitly using `--demo` after resetting the initial view. Check the same
    cue order. Pause, resume, authenticate manually, abort, and validate a
    deliberately malformed script with `--check-demo`.
-4. Observe drive errors under load and ensure the UI stays responsive. Tune
-   resource profiles separately; no specific overrun counts are promised.
+4. Rehearse version 3 with the initial factory profile, confirm wait predicates,
+   named profiles, view changes and effective SET readback. Verify the two
+   experiments use comparable measurement windows.
+5. On a disposable target only, run the full Root sequence after --check.
+   Verify the parked handoff, fresh motion evidence, deliberate QM shutdown,
+   lease-expiry log and stationary PARK. Restart QM manually after the session.
+   Also verify cancellation or stale/missing telemetry prevents shutdown.

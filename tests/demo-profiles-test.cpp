@@ -113,6 +113,20 @@ int main(int argc,char **argv) {
     while(ui.open()){state.last=pending_cmd;state.last.status=Status::Ok;assert(ui.tick(state,now,serial,tune));}
     assert(ui.message().find("Loaded profile test")!=std::string::npos);
     assert(ui.persisted_generation()==2);
+    // Named scripted operations use the existing asynchronous protocol,
+    // never a guessed list index or an executable/path payload.
+    assert(!ui.begin_named(Operation::Save,"defaults",now,serial,send));
+    assert(!ui.begin_named(Operation::Load,"../escape",now,serial,send));
+    assert(ui.begin_named(Operation::Save,"presentation-isolated",now,serial,send));
+    assert(pending.name=="presentation-isolated"&&pending.op==Operation::Save);
+    assert(!ui.begin_named(Operation::Load,"test",now,serial,send));
+    reply=pending;reply.status=Status::Failed;
+    assert(ui.receive(reply,c,state,now,serial,tune)&&!ui.open()&&ui.persisted_generation()==2);
+    assert(ui.begin_named(Operation::Load,"presentation-isolated",now,serial,send));
+    reply=pending;reply.status=Status::Ok;reply.data=serialize(wanted);
+    assert(ui.receive(reply,c,state,now,serial,tune));
+    while(ui.open()){state.last=pending_cmd;state.last.status=Status::Ok;assert(ui.tick(state,now,serial,tune));}
+    assert(ui.persisted_generation()==3);
     // Root-only filesystem store. No arbitrary names or symlinks.
     if(geteuid()==0){
         char tmp[]="/tmp/auto-apps-profile-test-XXXXXX";assert(mkdtemp(tmp));
