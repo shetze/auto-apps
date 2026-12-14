@@ -143,6 +143,16 @@ public:
         // Caller acknowledges last key by calling finish() after dispatch.
         return true;
     }
+    // A named authentication chapter immediately follows its VIEW/TUNE at
+    // the same offset. Consume it before displaying the PIN dialog (if any),
+    // so a previously granted session still pauses once, never twice.
+    bool consume_auth_sync(Time now,Ms anchor,const std::string &name) {
+        if(!active() || !peek() || !peek()->fixed_timeline || peek()->at!=anchor ||
+           peek()->key!="SYNC:"+name || !time_due(now)) return false;
+        std::string key;
+        if(!due(now,key)) return false;
+        pause_at(now,anchor);return true;
+    }
     bool finish() { if (active()&&index_==steps_.size()) {state_=State::Done;return true;} return false; }
 private:
     std::vector<Step> steps_;

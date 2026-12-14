@@ -103,12 +103,12 @@ The repository sources are [presentation/presentation.md](presentation/presentat
 (the English speaker manuscript with executable fences) and
 [presentation/presentation.demo](presentation/presentation.demo) (cue-only).
 Both are installed in `/etc/auto-apps/`, as before. They contain identical
-127 cues (122 client cues plus five Root actions). The narration-only source
+128 cues (123 client cues plus five Root actions). The narration-only source
 is [presentation-narration.txt](presentation/presentation-narration.txt).
-The [scene timing](presentation/scene-timing.md) is a proposed new calibration:
-17 scenes with named chapter gates, an earliest nominal evidence cue at 15:18,
+The [scene timing](presentation/scene-timing.md) is calibrated against the corrected narrated recording:
+17 scenes with named chapter gates, an earliest nominal evidence cue at 15:57,
 and a variable completion time. See [audio chapters](presentation/audio-chapters.md).
-Do not reuse the previous MP3.
+Use the prepared clips from the corrected recording, not the previous continuous MP3.
 
 ```sh
 radio --list-demos
@@ -211,11 +211,17 @@ containers, starts a new driving-only client and checks recent positive-speed
 Engine journal telemetry before stopping QM. It checks lease expiry and
 stationary PARK afterwards. The driving-only client displays `FAULT:DRIVING`
 rather than a misleading DONE; any key cancels. `--guided` adds Root Enter
-gates before narration ROOT, QM and DRIVE. The supervisor confirms at least
+gates before narration ROOT, QM and DRIVE. ROOT_HANDOFF uses D with audio off.
+The two same-offset PIN gates are consumed with their VIEW/TUNE commands, so
+there is one audio gate whether or not a PIN is required. Unexpected operator
+or LATE pauses resume the current clip, not the next one. The supervisor confirms at least
 eight seconds of observed movement and a fresh sample before stopping QM.
 PASS requires inactive QM with Result=success, ordered post-fault lease expiry
 and fresh stationary PARK, and the same active Engine service invocation.
-Do not play EVIDENCE before `PRESENTATION:PASS`; there is no key at that gate.
+After a confirmed clean QM stop the wrapper restores and clears the stale
+client terminal, then displays the actual journal evidence. The child exit
+status remains in the Root trace. Do not play EVIDENCE before
+`PRESENTATION:PASS`; there is no key at that gate.
 A missing handoff, dead driving client or stale motion sample aborts the experiment. No arbitrary commands or privileged Root
 IPC are exposed to the QM client. The wrapper only implements five predefined
 host actions and requires a trusted Root-owned script and the explicit shutdown

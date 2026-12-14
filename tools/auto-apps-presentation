@@ -148,6 +148,14 @@ def wait_until(deadline, child=None):
         time.sleep(min(left, 0.25))
 
 
+def clear_presentation_screen():
+    # The child uses the same terminal. Clear its stale curses display only
+    # after it has exited and the tty has been restored; do not erase logs
+    # or hide a failed systemctl command. The trace retains child status.
+    if sys.stdout.isatty():
+        print("\033[2J\033[H", end="", flush=True)
+
+
 def operator_gate(name, instructions):
     """Only called on Root with no interactive driving child owning the TTY."""
     print(f"\n[SYNC {name}] {instructions}", flush=True)
@@ -177,6 +185,7 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False):
             wait_until(due, child if stopped is None else None)
             trace("HOST_CUE", key, at, time.monotonic() - due)
             if key == "HOST:ROOT":
+                clear_presentation_screen()
                 print("\n=== Root containers ===", flush=True)
                 command(["podman", "ps"])
                 sync_gate("ROOT", "Root list visible. Start audio ROOT and press Enter.", at)
@@ -232,7 +241,12 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False):
                         child.wait(timeout=5)
                 if terminal is not None:
                     termios.tcsetattr(sys.stdin, termios.TCSADRAIN, terminal)
-                print("\n=== QM stopped; observing Engine from Root (wait for PRESENTATION:PASS) ===", flush=True)
+                trace("HOST_CHILD_EXIT", f"driving client exit={child.poll()}", at, time.monotonic()-due)
+                clear_presentation_screen()
+                print("=== QM stopped cleanly; checking independent Engine fallback ===", flush=True)
+                print("Loss of the driving client is expected after confirmed QM shutdown.", flush=True)
+                print("Before fault: " + before_fault[1], flush=True)
+                print("QM: inactive / Result=success; waiting for lease expiry and PARK evidence ...", flush=True)
                 wait_for_motion(stopped, lambda m: m == ("Parking", 0), timeout=30)
                 # Preserve the short-lived expiry evidence before the spoken
                 # explanation, even if the journal is very busy.
@@ -247,11 +261,18 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False):
                     raise RuntimeError("Missing ordered post-fault lease expiry and fresh stationary PARK evidence")
                 if not qm_cleanly_stopped() or not active("engine.service") or engine_identity() != engine_before:
                     raise RuntimeError("Expected clean QM stop and the same active Engine service invocation")
-                print("\n=== Verified Root evidence ===", flush=True)
+                clear_presentation_screen()
+                print("=== Verified Root evidence ===", flush=True)
                 print("Before fault: " + before_fault[1], flush=True)
                 print("QM: inactive / Result=success", flush=True)
-                for stamp, msg in evidence:
-                    print(f"+{stamp-stopped:.3f}s  {msg}", flush=True)
+                expiry, parked = evidence
+                print(f"+{expiry[0]-stopped:.3f}s  {expiry[1]}", flush=True)
+                # A HALT sample is illustrative when captured; PASS is based
+                # on the lease-expiry and PARK evidence, not sample frequency.
+                for stamp, msg in records:
+                    if expiry[0] <= stamp < parked[0] and MOTION.match(msg) and "motion Halt " in msg:
+                        print(f"+{stamp-stopped:.3f}s  {msg}", flush=True)
+                print(f"+{parked[0]-stopped:.3f}s  {parked[1]}", flush=True)
                 print("Engine: active, same invocation; latest motion: PARK / 0 km/h", flush=True)
                 print("PRESENTATION:PASS — verified local fallback; not a worst-case timing claim.", flush=True)
                 trace("HOST_PASS", "QM inactive, ordered lease expiry, fresh PARK, Engine active", at, time.monotonic()-due)
@@ -307,7 +328,7 @@ def main():
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if not all(active(unit) for unit in ("qm.service", "engine.service", "controller.service", "sensors.service")):
             raise RuntimeError("Required Root/QM services are not active")
-        print("Start D with audio CLIENT_START. At SYNC/PIN pause audio, authenticate if needed, then D with the named next segment.", flush=True)
+        print("Start D with audio CLIENT_START. At a named chapter gate, authenticate if needed, then D with the named clip. ROOT_HANDOFF: D with audio OFF.", flush=True)
         print("Root gates use Enter (--guided); no key input during the automatic driving/fault phase.", flush=True)
         # Only the planned, confirmed PARK handoff returns 42. A/Q, crash or
         # link loss must not advance into the Root fault experiment.

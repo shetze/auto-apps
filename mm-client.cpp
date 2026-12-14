@@ -1333,7 +1333,8 @@ public:
         if (accepting)
             draw_text(3, 2, width - 4, std::string(input.size(), '*'));
         draw_text(4, 2, width - 4, message, PairWarning);
-        if (height>8 && runner_label_.find("DEMO:PAUSE")==0) draw_text(7,2,width-4,runner_label_+" | Authenticate manually, D resume",PairMuted);
+        if (height>8 && runner_label_.find("DEMO:PAUSE")==0)
+            draw_text(7,2,width-4,presentation_notice_.empty()?runner_label_:presentation_notice_,PairMuted);
         draw_text(6, 2, width - 4, accepting ?
                   "Enter Confirm  Backspace Delete  Ctrl+U Clear  Esc Cancel" :
                   "Esc Cancel", PairMuted);
@@ -2087,7 +2088,7 @@ int main(int argc, char **argv) {
             // D/A are physical-only runner controls, outside text/modal input.
             // Authentication is never automated; resume explicitly with D.
             if (controller_gate.prompting() && runner.active()) {
-                sync_label=controller_gate.challenge()==controller_auth::Challenge::Tune?"TUNING_PIN":"CONTROLLER_PIN";
+                sync_label="OPERATOR_AUTH";
                 runner.pause(key_now);trace(key_now,"PAUSE_AUTH",sync_label);redraw=true;
             }
             const bool text_entry=controller_gate.prompting()||profiles.mode()==controller_ui::Profiles::Mode::Name;
@@ -2209,8 +2210,12 @@ int main(int argc, char **argv) {
                                 controller_gate.begin_open();
                                 controller_diagnostics=next_key=="VIEW:CPU"?1:next_key=="VIEW:MUTEX"?2:0;
                                 controller_selected=0;
-                                if(controller_gate.prompting()) {
-                                    sync_label="CONTROLLER_PIN";runner.pause_at(key_now,demo_runner::Ms(planned));
+                                const bool chapter=runner.consume_auth_sync(key_now,demo_runner::Ms(planned),"CONTROLLER_PIN");
+                                if(chapter) {
+                                    trace(key_now,"CUE","planned_ms="+std::to_string(planned)+" SYNC:CONTROLLER_PIN");
+                                    sync_label="CONTROLLER_PIN";trace(key_now,"SYNC",sync_label);
+                                } else if(controller_gate.prompting()) {
+                                    sync_label="OPERATOR_AUTH";runner.pause_at(key_now,demo_runner::Ms(planned));
                                     trace(key_now,"PAUSE_AUTH",sync_label);
                                 }
                             } else {
@@ -2223,8 +2228,12 @@ int main(int argc, char **argv) {
                             if(!tuning_available) script_abort("tuning unavailable");
                             else {
                                 controller_gate.begin_tune(tuning_available);
-                                if(controller_gate.prompting()) {
-                                    sync_label="TUNING_PIN";runner.pause_at(key_now,demo_runner::Ms(planned));
+                                const bool chapter=runner.consume_auth_sync(key_now,demo_runner::Ms(planned),"TUNING_PIN");
+                                if(chapter) {
+                                    trace(key_now,"CUE","planned_ms="+std::to_string(planned)+" SYNC:TUNING_PIN");
+                                    sync_label="TUNING_PIN";trace(key_now,"SYNC",sync_label);
+                                } else if(controller_gate.prompting()) {
+                                    sync_label="OPERATOR_AUTH";runner.pause_at(key_now,demo_runner::Ms(planned));
                                     trace(key_now,"PAUSE_AUTH",sync_label);
                                 }
                             }
@@ -2552,8 +2561,15 @@ int main(int argc, char **argv) {
             if (drive_session.tick(std::chrono::steady_clock::now(),
                                    drive_online&&(drive_ready||drive_session.parking_requested()),outgoing)) send_drive(outgoing);
             const bool paused=runner.state()==demo_runner::Runner::State::Paused;
-            const std::string sync_notice=paused ? "SYNC "+(sync_label.empty()?std::string("OPERATOR"):sync_label)+
-                " | "+(controller_gate.prompting()?"Enter PIN; then D + next audio segment":"D resume with next audio segment") : "";
+            std::string sync_notice;
+            if(paused) {
+                const auto label=sync_label.empty()?std::string("OPERATOR"):sync_label;
+                if(label=="ROOT_HANDOFF") sync_notice="SYNC ROOT_HANDOFF | Audio OFF; D opens Root list";
+                else if(label.rfind("LATE ",0)==0) sync_notice="SYNC "+label+" | Align CURRENT clip; D resume or A abort";
+                else if(label=="OPERATOR"||label=="OPERATOR_AUTH"||label=="MANUAL")
+                    sync_notice="SYNC "+label+(controller_gate.prompting()?" | Enter PIN; then D + CURRENT clip":" | D + CURRENT clip");
+                else sync_notice="SYNC "+label+(controller_gate.prompting()?" | Enter PIN; then D + audio ":" | D + audio ")+label;
+            }
             const std::string demo_label=(presentation_drive && runner.state()==demo_runner::Runner::State::Done ?
                 "FAULT:DRIVING (QM stop pending)" : runner.status_label())+(paused&&!sync_label.empty()?" "+sync_label:"")+(script_error.empty()?"":" "+script_error)+
                 (handoff && runner.state()==demo_runner::Runner::State::Done && !presentation_main?" (Root tail not run)":"");

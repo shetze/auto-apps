@@ -6,6 +6,9 @@ import subprocess
 import tempfile
 import unittest
 import importlib.util
+import io
+import json
+import wave
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +36,35 @@ class PackagingTests(unittest.TestCase):
         self.assertIn('docs/presentation/presentation.demo',spec)
         for path in ('config/defaults','config/bare-metal','config/presentation.md','config/presentation.demo'):
             self.assertFalse((ROOT/path).exists())
+
+    def test_calibrated_audio_cuts_and_exact_padding(self):
+        path = ROOT/'tools/prepare-presentation-audio.py'
+        spec = importlib.util.spec_from_file_location('prepare_audio', path)
+        mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+        manifest = json.loads((ROOT/'docs/presentation/audio-chapters/recording-cuts.json').read_text())
+        sheet = json.loads((ROOT/'docs/presentation/audio-chapters/cue-sheet.json').read_text())
+        mod.check_manifest(manifest)
+        self.assertEqual(len(manifest['clips']), 13)
+        for clip, chapter in zip(manifest['clips'], sheet['chapters']):
+            self.assertEqual(clip['file'], chapter['audio_file'])
+            self.assertEqual(clip['target_duration_seconds'], chapter['prepared_audio_duration_seconds'])
+            speech = (ROOT/'docs/presentation/audio-chapters'/chapter['file']).read_text().strip()
+            self.assertEqual(speech, '\n\n'.join(p['text'] for p in chapter['paragraphs']))
+            self.assertNotIn('[SYNC', speech)
+        self.assertIsNone(sheet['chapters'][-1]['audio_file'])
+        # Two separated source intervals: retain exact samples and pad to slot.
+        with tempfile.TemporaryDirectory() as d:
+            dest=Path(d)/'clip.wav'
+            raw=io.BytesIO(b'\x01'*mod.FRAME_BYTES*mod.RATE)
+            mod.write_clip(raw,dest,{'source_intervals_seconds':[[0.1,0.2],[0.3,0.4]],'target_duration_seconds':0.25})
+            with wave.open(str(dest),'rb') as f:
+                self.assertEqual(f.getnframes(),mod.frames(0.25))
+                data=f.readframes(f.getnframes())
+                self.assertEqual(data,b'\x01'*mod.FRAME_BYTES*mod.frames(0.2)+b'\x00'*mod.FRAME_BYTES*mod.frames(0.05))
+        bad = json.loads(json.dumps(manifest));bad['clips'][0]['target_duration_seconds'] = 1
+        with self.assertRaises(ValueError):mod.check_manifest(bad)
+        bad = json.loads(json.dumps(manifest));bad['clips'][1]['source_intervals_seconds'][0][0]=0
+        with self.assertRaises(ValueError):mod.check_manifest(bad)
 
     def test_slide_sources(self):
         # Every allowed slide has an editable SVG and an identical generated

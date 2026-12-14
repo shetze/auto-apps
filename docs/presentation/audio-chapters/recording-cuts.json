@@ -1,0 +1,156 @@
+{
+  "schema_version": 1,
+  "source_filename": "2026-12-14 20-04-06.mp4",
+  "source_sha256": "00f274fc7322c3768957fda9214ad10d3d88d40088f10b092fdb5c5038c3b647",
+  "source_duration_seconds": 1133.312,
+  "note": "Source cuts were selected from speech activity and offline approximate speech recognition; not a word-accurate transcript. All scheduled chapter clips are padded to their slot. EVIDENCE and SUMMARY are event-triggered. Source speech 1041.4\u20131063.05 (old unverified fault narration) is deliberately not reused. NOT_VERIFIED is a live or newly rendered alternative, not in this recording.",
+  "clips": [
+    {
+      "chapter": "INTRO",
+      "file": "00-INTRO.m4a",
+      "source_intervals_seconds": [
+        [
+          6.1,
+          80.2
+        ]
+      ],
+      "target_duration_seconds": 74.1
+    },
+    {
+      "chapter": "CLIENT_START",
+      "file": "01-CLIENT_START.m4a",
+      "source_intervals_seconds": [
+        [
+          80.2,
+          356.85
+        ]
+      ],
+      "target_duration_seconds": 278
+    },
+    {
+      "chapter": "CONTROLLER_PIN",
+      "file": "02-CONTROLLER_PIN.m4a",
+      "source_intervals_seconds": [
+        [
+          356.85,
+          360.15
+        ],
+        [
+          372.75,
+          463.9
+        ]
+      ],
+      "target_duration_seconds": 97
+    },
+    {
+      "chapter": "TUNING_PIN",
+      "file": "03-TUNING_PIN.m4a",
+      "source_intervals_seconds": [
+        [
+          477.95,
+          522.0
+        ]
+      ],
+      "target_duration_seconds": 46
+    },
+    {
+      "chapter": "CPU",
+      "file": "04-CPU.m4a",
+      "source_intervals_seconds": [
+        [
+          522.0,
+          732.9
+        ]
+      ],
+      "target_duration_seconds": 214
+    },
+    {
+      "chapter": "MUTEX",
+      "file": "05-MUTEX.m4a",
+      "source_intervals_seconds": [
+        [
+          732.9,
+          859.4
+        ]
+      ],
+      "target_duration_seconds": 129
+    },
+    {
+      "chapter": "PROFILES",
+      "file": "06-PROFILES.m4a",
+      "source_intervals_seconds": [
+        [
+          859.4,
+          923.2
+        ]
+      ],
+      "target_duration_seconds": 66
+    },
+    {
+      "chapter": "DEPLOYMENT",
+      "file": "07-DEPLOYMENT.m4a",
+      "source_intervals_seconds": [
+        [
+          923.2,
+          986.15
+        ]
+      ],
+      "target_duration_seconds": 65
+    },
+    {
+      "chapter": "ROOT",
+      "file": "08-ROOT.m4a",
+      "source_intervals_seconds": [
+        [
+          986.15,
+          997.1
+        ]
+      ],
+      "target_duration_seconds": 14
+    },
+    {
+      "chapter": "QM",
+      "file": "09-QM.m4a",
+      "source_intervals_seconds": [
+        [
+          1000.0,
+          1022.85
+        ]
+      ],
+      "target_duration_seconds": 25
+    },
+    {
+      "chapter": "DRIVE",
+      "file": "10-DRIVE.m4a",
+      "source_intervals_seconds": [
+        [
+          1022.85,
+          1041.4
+        ]
+      ],
+      "target_duration_seconds": 22
+    },
+    {
+      "chapter": "EVIDENCE",
+      "file": "11-EVIDENCE.m4a",
+      "source_intervals_seconds": [
+        [
+          1063.05,
+          1081.65
+        ]
+      ],
+      "target_duration_seconds": 18.6
+    },
+    {
+      "chapter": "SUMMARY",
+      "file": "12-SUMMARY.m4a",
+      "source_intervals_seconds": [
+        [
+          1083.9,
+          1131.1
+        ]
+      ],
+      "target_duration_seconds": 47.2
+    }
+  ]
+}

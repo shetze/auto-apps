@@ -250,6 +250,20 @@ int main(int argc,char **argv) {
     named.pause_at(t+12s,5s);assert(named.elapsed(t+80s)==5s);
     named.toggle(t+80s);assert(named.due(t+80s,key)&&key=="VIEW:RESOURCE");
     assert(!named.time_due(t+82s)&&named.time_due(t+83s));
+    // A named authentication chapter is consumed with the view/tune cue.
+    // Already granted sessions take the same single gate as fresh PIN entry.
+    Runner auth({{5s,"VIEW:CPU",true},{5s,"SYNC:CONTROLLER_PIN",true},{7s,"HOLD:6",true}});
+    auth.toggle(t);assert(auth.due(t+5s,key)&&key=="VIEW:CPU");
+    assert(!auth.consume_auth_sync(t+5s,5s,"TUNING_PIN"));
+    assert(!auth.consume_auth_sync(t+5s,4s,"CONTROLLER_PIN"));
+    assert(auth.consume_auth_sync(t+5s,5s,"CONTROLLER_PIN"));
+    assert(auth.next()==2&&auth.state()==Runner::State::Paused&&auth.elapsed(t+80s)==5s);
+    assert(!auth.consume_auth_sync(t+80s,5s,"CONTROLLER_PIN"));
+    auth.toggle(t+80s);assert(!auth.time_due(t+81s)&&auth.due(t+82s,key)&&key=="HOLD:6");
+    Runner tune_auth({{1s,"TUNE",true},{1s,"SYNC:TUNING_PIN",true},{3s,"HOLD:6",true}});
+    tune_auth.toggle(t);assert(tune_auth.due(t+1s,key)&&key=="TUNE");
+    assert(tune_auth.consume_auth_sync(t+1s,1s,"TUNING_PIN"));
+    tune_auth.toggle(t+20s);assert(tune_auth.due(t+22s,key)&&key=="HOLD:6");
     assert(sync_action("SYNC")&&sync_action("SYNC:ROOT_HANDOFF"));
     for(auto invalid:{"SYNC:","SYNC:../x","SYNC:a","SYNC:AAAAAAAAAAAAAAAAAAAAAAAAA"}) assert(!sync_action(invalid));
     std::uint32_t seconds; unsigned slot;

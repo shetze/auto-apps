@@ -7,20 +7,21 @@ The reverse volume experiment is removed, and eight conceptual slide views,
 three equal nominal CPU observation windows and persistent configuration
 readback replace prolonged static monitor views.
 
-## New proposed timeline
+## Recording-calibrated timeline
 
-The [scene timing table](presentation/scene-timing.md) and the [guided audio
-chapter cue sheet](presentation/audio-chapters.md) define the provisional
-plan. The supplied repeat recording is byte-identical to the previous silent
-recording. The 17 scenes reach the earliest nominal Root evidence cue at
-15:18 from D; completion depends on observed state, operator gates and host
-latency. There is no fixed final duration. The clean chapter input files and
-paragraph-level timing manifest are under `presentation/audio-chapters/`.
-Measure actual speech before padding the individual anchors. Do not play a
-single uninterrupted audio file. Run the full isolated test only with
-`--allow-qm-stop --guided`; PINs and named client gates use D, safe Root gates
-use Enter, and verified evidence uses no key. Never claim success on an absent
-or failed evidence gate.
+The [scene timing table](presentation/scene-timing.md) and [guided audio
+chapter cue sheet](presentation/audio-chapters.md) use the corrected narrated
+recording `2026-12-14 20-04-06.mp4` (18:53). The 17 scenes reach the earliest
+nominal Root evidence cue at 15:57 from D; completion depends on observed state,
+operator gates and host latency. There is no fixed final duration. The clean
+chapter inputs, approximate speech anchors and exact source cuts are under
+`presentation/audio-chapters/`. The supplied M4A clips are already padded to
+these slots. Regenerate them locally with `tools/prepare-presentation-audio.py`
+and the verified original MP4. Do not add more PAUSE silence or use auto-advance.
+Run the full isolated test only with `--allow-qm-stop --guided`; PINs and named
+client gates use D, safe Root gates use Enter, ROOT_HANDOFF uses D without
+an audio clip, and verified evidence uses no key. Never claim success on an
+absent or failed evidence gate.
 
 ## Timing semantics
 

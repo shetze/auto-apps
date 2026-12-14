@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Pure host orchestration regression tests: never access a real service."""
+import json
 import importlib.machinery
 import importlib.util
 import pathlib
@@ -23,14 +24,37 @@ class PresentationHostTests(unittest.TestCase):
         self.assertEqual(embedded, plain)
         dump = "\n".join(f"{round(float(t)*1000)} {action}" for _, t, action in map(str.split, plain))
         cues, tail = host.parse_dump("# auto-apps-controls: 4\n"+dump)
-        self.assertEqual(len(cues), 127)
-        self.assertEqual([k for _, k in cues if k.startswith("SYNC:")], ["SYNC:CPU", "SYNC:MUTEX", "SYNC:PROFILES", "SYNC:DEPLOYMENT", "SYNC:ROOT_HANDOFF"])
+        self.assertEqual(len(cues), 128)
+        self.assertEqual([k for _, k in cues if k.startswith("SYNC:")], ["SYNC:CONTROLLER_PIN", "SYNC:TUNING_PIN", "SYNC:CPU", "SYNC:MUTEX", "SYNC:PROFILES", "SYNC:DEPLOYMENT", "SYNC:ROOT_HANDOFF"])
         self.assertIn("# auto-apps-controls: 4", demo)
         self.assertNotIn("VOLUME:", demo)
         self.assertNotIn("WAIT:VOLUME_", demo)
         self.assertEqual([k for _, k in cues if k.startswith("MEASURE:")], ["MEASURE:A", "MEASURE:B", "MEASURE:C"])
         self.assertEqual(tuple(k for _, k in tail), host.HOST_ACTIONS)
         self.assertEqual(len(tail), 5)
+
+    def test_calibrated_chapters_and_evidence_tail(self):
+        data = json.loads((ROOT / "docs/presentation/audio-chapters/cue-sheet.json").read_text())
+        plain = (ROOT / "docs/presentation/presentation.demo").read_text().splitlines()
+        cues = [(int(t), k) for _, t, k in map(str.split, (l for l in plain if l.startswith("at ")))]
+        by_key = {k: t for t, k in cues}
+        chapters = [c for c in data["chapters"] if c["nominal_start_seconds_from_D"] is not None]
+        for left, right in zip(chapters, chapters[1:]):
+            self.assertEqual(left["nominal_start_seconds_from_D"] + left["nominal_slot_seconds"], right["nominal_start_seconds_from_D"])
+        for c in chapters:
+            self.assertEqual(c["prepared_audio_duration_seconds"], c["nominal_slot_seconds"])
+            if c["chapter"] != "CLIENT_START":
+                prefix = "HOST:" if c["chapter"] in ("ROOT", "QM", "DRIVE") else "SYNC:"
+                self.assertEqual(c["nominal_start_seconds_from_D"], by_key[prefix + c["chapter"]])
+        for action, sync in (("VIEW:CPU", "SYNC:CONTROLLER_PIN"), ("TUNE", "SYNC:TUNING_PIN")):
+            i = next(i for i, (_, k) in enumerate(cues) if k == sync)
+            self.assertEqual(cues[i-1], (cues[i][0], action))
+        self.assertEqual(by_key["HOST:STOP_QM"], by_key["HOST:DRIVE"] + chapters[-1]["nominal_slot_seconds"])
+        self.assertEqual(by_key["HOST:JOURNAL"], by_key["HOST:STOP_QM"] + 1)
+        for slot in "ABC":
+            self.assertGreaterEqual(by_key["WAIT:MEASURE_"+slot] - by_key["MEASURE:"+slot], 30)
+        evidence = next(c for c in data["chapters"] if c["chapter"] == "EVIDENCE")
+        self.assertIsNone(evidence["nominal_start_seconds_from_D"])
 
     def test_reject_bad_host_tail(self):
         for bad in ("0 WAIT:PARK\n1 HOST:STOP_QM", "0 HOST:ROOT", "0 WAIT:PARK\n0 HOST:SH",

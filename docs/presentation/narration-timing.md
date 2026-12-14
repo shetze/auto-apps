@@ -1,73 +1,40 @@
-# Presentation narration — recording review, 2026-12-14
+# Review of the corrected narrated recording
 
-Basis: snapshot `20261214-192925` and `2026-12-14 17-36-38(1).mp4` (931.243 s). Both supplied recordings are byte-identical (SHA-256 `1ed7c923b3a56e166d46d6d307fde3de2ee653c7ea03836e6d3d163e999687ab`). There is no usable continuous narration in the AAC track. The timing below is based on sampled screen transitions and manuscript estimates, **not measured audio alignment**. The recording ends before the QM stop and Root evidence.
+Basis: snapshot `20261214-192925`, earlier synchronization/QM-lifecycle delta, and the corrected `2026-12-14 20-04-06.mp4` (1133.312 s, SHA256 `00f274fc7322c3768957fda9214ad10d3d88d40088f10b092fdb5c5038c3b647`). This is **not** the prior silent recording. The AAC track has continuous English narration. Offline speech recognition (local PocketSphinx), ordered alignment to the manuscript, silence detection, and sampled frames (2–10 s) were used. Word timestamps are approximate; clip boundaries and durations are sample-defined. No new narration was synthesized. This recording predates the new named chapter gates and strict PASS check.
 
-## Usage
+## Observed synchronization
 
-Follow [audio-chapters.md](audio-chapters.md) for precise operator steps. Clean per-chapter speech inputs and a paragraph-level pause/anchor manifest are in `audio-chapters/`. The `presentation-narration.txt` file is the annotated master. Do not speak PAUSE/SYNC markers. Render paragraphs or chapters, measure actual durations, then pad/adjust to the anchors in the cue sheet. Do not simply add the recommended silences to natural TTS pauses. All timings below exclude operator gate durations; no fixed audio delay can replace a PIN or evidence gate. The updated executable cues in `presentation.md` and `presentation.demo` must be deployed together.
+All times below are MP4 wall-clock times, not runner offsets. Values are approximate; sampled display times may be a few seconds after the actual transition.
 
-## Sampled observations (MP4 time, approximate)
+| MP4 time | Spoken anchor | Visible state / discrepancy | Change |
+|---|---|---|---|
+| 01:20.7 | Here is the multimedia client | READY; D is between 01:24 and 01:26 | Start clip 01 and D together. |
+| 02:31.9 | Client can play ASCII video | Catalog near 02:30–02:40 | Small timing adjustment; keep six-second catalog hold. |
+| 04:16.9 | I request reverse | Protective stop reached around 04:20 | Explain architecture before motion; retry and departure remain spaced. |
+| 05:53.2 | Opening the Controller requires local authentication | PIN/CPU view transition; audio pauses mid CPU paragraph for 13.08 s (05:59.94–06:13.02) | Explicit named gate at 04:38 from D; remove the recorded operator gap. |
+| 07:58.4 | Tuning is now unlocked | Another operator gap (07:43.53–07:58.36; 14.83 s) | Cut between chapters; always pause at TUNING_PIN, even if granted. |
+| 08:42.3 | Here is the experiment | CPU overview | Use chapter-local anchor. |
+| 09:45.9 | Here is the captured baseline | A comparison at approximately 09:46 | Schedule A compare just before speech; keep six-second hold. |
+| 09:55 | Change weight to 31 | B setting shown shortly after | Keep ACK/hold; preserve 30 s windows. |
+| 10:47–10:56 | Compare A/B | B comparison around 10:50 | Earlier comparison, during the spoken explanation. |
+| 11:58–12:09 | Compare all three | C comparison already visible by 11:50 and remains through 12:10 | Align C comparison to start of the paragraph, retain eight-second minimum hold. |
+| 13:37 | Switch Engine to TIMED | Mutex diagnostics visible; configuration changes around this point | Align command and persistent confirmed mode. |
+| 14:19.7 | Save isolated profile | Resource view already visible | Explicit profile chapter, readbacks and adequate holds. |
+| 15:23.6 | Under the hood | Deployment slide visible | Align deployment and fallback slides to the two paragraphs. |
+| 15:58–16:26 | Local fallback explanation | Radio/Root list replaces fallback slide around 15:58–16:02, while the explanation continues | Keep fallback slide until the ROOT_HANDOFF gate at end of clip. |
+| 16:26.6 | Here are Root containers | Root list already appeared roughly 25 s earlier | Root gate holds the list; do not start its clip until visible. |
+| 16:40.4 | And here are QM containers | QM list already visible; by 16:38–16:40 the driving client starts | Give QM its own 25 s audio slot and Enter gate. |
+| 17:03.4 | We launch a fresh driving-only client | Driving already underway, QM shutdown underway or complete | Wait for DRIVE gate; schedule stop after 22 s clip plus state guards. |
+| 17:24.8 | I deliberately stop QM | QM has disappeared, stale radio and runtime error remain; old stop confirmation visible around 17:06 | Do not play this obsolete fault paragraph. Explain intent before injection; clear stale screen only after clean QM stop. |
+| 17:43.5 | Root journal supplies evidence | Root evidence appears around 17:24–17:30 | Play evidence only after strict PASS; show actual motion and lease expiry. |
+| 18:04.4 | Summary | Root evidence remains visible | Show summary illustration and advance manually. |
 
-| Video time | Observed view / event | Narration decision |
-|---|---|---|
-| 00:00 | PARK, DEMO RUN | Start scene 1; intro external |
-| 00:20 / 00:35 / 00:50 | SLOW / FAST / interference monitor | Keep action cues and describe effect during observation |
-| 01:10 / 01:20 / 01:45 / 02:00 | Catalog / playback / FAST warning / playback resumes | Keep visual order; short viewing gaps |
-| 02:30 | Parking architecture slide | Explain the four distances, limit, and stop before motion |
-| 02:55–03:00 | REV with PA:LIM, then HALT at 60 cm and PA:STOP | Short motion cue, speak about latch after the stop |
-| 03:20 / 03:35 / 03:40 | LEFT with motion still stopped / forward request / camera cleared | Align the retry and departure with actual states |
-| 04:10 | Timing slide | Explain measurements before CPU view |
-| 04:35–05:00 | First Controller PIN, then CPU view DEMO:PAUSE until D | Manual sync at D=04:34; no fixed pause |
-| 05:20 / 05:50 | Guardian / resources slide | After resumption, runner about 25 s behind unpaused nominal clock |
-| 06:15 / 06:25–06:35 | Read-only Resource Guard / tuning PIN and resume | Manual sync at D=06:01 |
-| 06:45 / 07:00 / 07:20 | Save baseline / confirmed 50 ms / experiment slide | Keep distinct actions |
-| 07:50–08:25 | A measurement then A comparison | Describe live observation, then look at snapshot |
-| 08:35–09:25 | B intervention and measurement, A/B comparison | More CPU time is not necessarily fewer misses |
-| 09:40–10:30 | C intervention and measurement, A/B/C comparison | Short comparison viewing pause; no hardcoded result |
-| 11:00 / 11:25 | Mutex slide / diagnostic view | Explain shared resource before observation |
-| 12:00 / 12:10 / 12:25 | BLOCKING/BLOCKING, TIMED/BLOCKING, Engine OFF | Discuss actual modes, not guaranteed contention or timeout |
-| 12:45–13:40 | Resource view; save, load baseline, load isolated | Pause for confirmed readbacks; preserve operation order |
-| 13:45 / 14:15 | Deployment / fallback slide | Keep conceptual explanation |
-| 14:40 / 14:55 | Root / QM container lists | Re-anchor host clock |
-| 15:20–15:31 | Driving-only client, SLOW, DEMO:DONE 2/2 | End of evidence; stop and journal not captured |
+The original recording demonstrates the expected local behavior: `Slow 20 km/h`, `drive lease expired; emergency braking`, `Halt 17 km/h ... emergency`, then repeated `Parking 0 km/h ... emergency`; the old supervisor reported Engine remained active. It does **not** independently establish a clean systemd stop result, unchanged invocation ID or worst-case response time. The stricter PASS gates from the preceding delta remain essential. The runtime error about a vanished container is consistent with the deliberate loss of QM; it is not itself evidence of a successful shutdown. The updated wrapper preserves the child exit status in the Root trace and presents a clean evidence screen only after checking systemd and the journal.
 
-### Observed A/B/C comparison (~10:35)
+## New time base
 
-| Metric | A: Idle | B: Weight 31 | C: Isolated |
-|---|---:|---:|---:|
-| Window (s) | 30.2 | 30.1 | 30.2 |
-| CPU mask Engine / Multimedia | 2 / 2 | 2 / 2 | 2 / 1 |
-| Engine CPU mean (%) | 80.0 | 76.2 | 80.0 |
-| Multimedia CPU mean (%) | 17.8 | 22.9 | 25.0 |
-| Engine work misses | 0 | 277 | 0 |
-| Multimedia work misses | 221 | 278 | 0 |
-| Engine cycle misses | 0 | 286 | 0 |
-| Multimedia cycle misses | 221 | 260 | 0 |
-| Engine / Multimedia skipped | 0 / 90 | 15 / 24 | 0 / 0 |
+See [operator cue sheet](audio-chapters.md) for all clip and gate names. The seven client chapter slots are 278 / 97 / 46 / 214 / 129 / 66 / 65 s; the Root/QM/DRIVE slots are 14 / 25 / 22 s. Intro and success clips are event-driven. The earliest nominal evidence cue is 957 s from D, but it is never a deadline. The source audio between 1041.4 and 1063.05 s is excluded to avoid describing an unverified fault as a completed fact. DRIVE finishes before injection and EVIDENCE only plays after verification.
 
-At the sampled TIMED view (~12:10), Engine's wait budget is 50 ms, its observed maximum wait is 2 ms and timeouts are zero; this does not demonstrate a timeout. The reusable narration describes the dependency and the meaning of the modes without promising a particular observation. If a reliably visible timeout is required, design a controlled overlapping lock-hold/acquisition experiment separately instead of lengthening narration or manufacturing evidence.
+`audio-chapters/recording-cuts.json` binds source intervals, hash and output durations. `audio-chapters/cue-sheet.json` records approximate speech anchors after removal of the operator gap and sample-defined padding. `tools/prepare-presentation-audio.py` reconstructs the audio clips locally. No original MP4 or generated audio is embedded in the code delta. The existing CI lifecycle changes from the preceding delta are preserved, not re-diagnosed from this recording.
 
-## Proposed chapter timing
-
-| Chapter | Nominal D time | Slot (s) | Words | Est. speech (s) | Explicit pauses (s) |
-|---|---:|---:|---:|---:|---:|
-| INTRO | event | variable | 156 | 64.6 | 0 |
-| CLIENT_START | 00:00 | 274 | 542 | 224.3 | 21 |
-| CONTROLLER_PIN | 04:34 | 87 | 178 | 73.7 | 9 |
-| TUNING_PIN | 06:01 | 43 | 91 | 37.7 | 0 |
-| CPU | 06:44 | 206 | 393 | 162.6 | 26 |
-| MUTEX | 10:10 | 120 | 248 | 102.6 | 9 |
-| PROFILES | 12:10 | 68 | 120 | 49.7 | 8 |
-| DEPLOYMENT | 13:18 | 58 | 129 | 53.4 | 0 |
-| ROOT | 14:16 | 15 | 25 | 10.3 | 3 |
-| QM | 14:31 | 21 | 37 | 15.3 | 0 |
-| DRIVE | 14:52 | 16 | 27 | 11.2 | 2 |
-| EVIDENCE | 15:18 | variable | 56 | 23.2 | 2 |
-| SUMMARY | event | variable | 97 | 40.1 | 0 |
-| NOT_VERIFIED | event | variable | 75 | 31.0 | 0 |
-
-EVIDENCE is released only after `PRESENTATION:PASS`; 15:18 is an earliest nominal anchor, not a deadline. Use NOT_VERIFIED instead of EVIDENCE and SUMMARY after a failed/incomplete fault experiment. The chapter manifest provides individual paragraph offsets, not measured word boundaries.
-
-## Alternative conclusion if the Root fault experiment is not completed
-
-> The three CPU measurements show how platform configuration can change the distribution of timing interference. The parking example shows why an independent authority must constrain application requests. We have also examined a shared resource dependency. The intended local response to loss of QM is a separate experiment that has not been demonstrated in this run. These observations help investigate the platform, but they do not establish a complete safety argument or worst-case guarantees. Thank you.
+A live rehearsal with the new RPM, prepared clips and explicit gates remains necessary: acknowledgements, telemetry and qmc teardown latency vary, and the local audio player is not controlled by the runner. Do not hide failures or turn a missing verification into a success. The fallback shown in this video is an observation, not a safety certification.
