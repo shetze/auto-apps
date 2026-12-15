@@ -1,6 +1,6 @@
 # Scene timing — recording-calibrated
 
-Nominal offsets from D exclude manual gates, actual host latency and final evidence/summary audio. The Root evidence cue is an earliest anchor, not a deadline. See [audio chapters](audio-chapters.md).
+Nominal offsets from CLIENT_START (formerly D) exclude automatic chapter transition latency, actual host latency and final evidence/summary audio. The Root evidence cue is an earliest anchor, not a deadline. See [audio chapters](audio-chapters.md).
 
 | Scene | Start from D | Slot |
 |---|---:|---:|

@@ -1,6 +1,8 @@
 #include "drive-protocol.hpp"
 #include "demo-runner.hpp"
 #include "mm-input-status.hpp"
+#include "controller-ui-state.hpp"
+#include <stdexcept>
 #include <cassert>
 #include <chrono>
 #include <fstream>
@@ -264,6 +266,37 @@ int main(int argc,char **argv) {
     tune_auth.toggle(t);assert(tune_auth.due(t+1s,key)&&key=="TUNE");
     assert(tune_auth.consume_auth_sync(t+1s,1s,"TUNING_PIN"));
     tune_auth.toggle(t+20s);assert(tune_auth.due(t+22s,key)&&key=="HOLD:6");
+    // Keep these checks active in Release builds (NDEBUG).
+    auto verify=[](bool pass){if(!pass)throw std::runtime_error("unattended presentation regression");};
+    Runner auto_auth({{5s,"VIEW:CPU",true},{5s,"SYNC:CONTROLLER_PIN",true},{7s,"HOLD:6",true}},true);
+    auto_auth.toggle(t);verify(auto_auth.due(t+5s,key)&&key=="VIEW:CPU");
+    verify(auto_auth.consume_auth_sync(t+5s,5s,"CONTROLLER_PIN"));
+    verify(auto_auth.active()&&auto_auth.next()==2);
+    auto_auth.chapter(t+9s,5s);
+    verify(!auto_auth.time_due(t+10s)&&auto_auth.due(t+11s,key)&&key=="HOLD:6");
+    verify(auto_auth.finish());
+    Runner auto_tune({{1s,"TUNE",true},{1s,"SYNC:TUNING_PIN",true},{3s,"HOLD:6",true}},true);
+    auto_tune.toggle(t);verify(auto_tune.due(t+1s,key));
+    verify(auto_tune.consume_auth_sync(t+1s,1s,"TUNING_PIN")&&auto_tune.active());
+    auto_tune.chapter(t+10s,1s);verify(auto_tune.due(t+12s,key));
+    Runner auto_late({{1s,"VIEW:CPU",true},{2s,"HOLD:6",true}},true);
+    auto_late.toggle(t);verify(auto_late.pause_if_late(t+4s)&&auto_late.active());
+    verify(auto_late.recover_late(t+4s)&&auto_late.due(t+4s,key));
+    verify(auto_late.pause_if_late(t+8s)&&!auto_late.recover_late(t+8s));
+    auto_late.pause(t+8s);verify(auto_late.state()==Runner::State::Aborted);
+    using T=controller::Target;
+    const std::array<T,4> order{{T::Engine,T::Sensors,T::Qm,T::Multimedia}};
+    verify(controller_ui::display_targets()==order);
+    for(unsigned i=0;i<order.size();++i) {
+        verify(controller_ui::display_node(i)==static_cast<unsigned>(order[i]));
+        verify(controller_ui::display_x(i)+controller_ui::kTableValueWidth<=controller_ui::kTableMinCols);
+    }
+    controller::Node qm{};
+    verify(controller_ui::qm_resource_access(qm,false)=="--");
+    qm.statuses[0]=controller::Status::Unavailable;
+    verify(controller_ui::qm_resource_access(qm,true)=="UNAVAILABLE");
+    qm.available=true;qm.age_ms=0;
+    verify(controller_ui::qm_resource_access(qm,true)=="ACCESSIBLE");
     assert(sync_action("SYNC")&&sync_action("SYNC:ROOT_HANDOFF"));
     for(auto invalid:{"SYNC:","SYNC:../x","SYNC:a","SYNC:AAAAAAAAAAAAAAAAAAAAAAAAA"}) assert(!sync_action(invalid));
     std::uint32_t seconds; unsigned slot;

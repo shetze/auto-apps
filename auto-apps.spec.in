@@ -151,6 +151,7 @@ fi
 %{_libexecdir}/auto-apps/auto-apps-presentation
 %{_datadir}/auto-apps/animations/
 %{_datadir}/auto-apps/slides/
+%{_datadir}/auto-apps/presentation/recording-cuts.json
 %{_datadir}/auto-apps/vsomeip-ipc.json
 
 %files selinux

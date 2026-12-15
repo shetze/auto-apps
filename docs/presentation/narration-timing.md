@@ -2,6 +2,8 @@
 
 Basis: snapshot `20261214-192925`, earlier synchronization/QM-lifecycle delta, and the corrected `2026-12-14 20-04-06.mp4` (1133.312 s, SHA256 `00f274fc7322c3768957fda9214ad10d3d88d40088f10b092fdb5c5038c3b647`). This is **not** the prior silent recording. The AAC track has continuous English narration. Offline speech recognition (local PocketSphinx), ordered alignment to the manuscript, silence detection, and sampled frames (2–10 s) were used. Word timestamps are approximate; clip boundaries and durations are sample-defined. No new narration was synthesized. This recording predates the new named chapter gates and strict PASS check.
 
+> Historical recording review: the D/Enter recommendations below describe the previous guided design. The current [automatic run card](audio-chapters.md) supersedes them.
+
 ## Observed synchronization
 
 All times below are MP4 wall-clock times, not runner offsets. Values are approximate; sampled display times may be a few seconds after the actual transition.
@@ -37,4 +39,4 @@ See [operator cue sheet](audio-chapters.md) for all clip and gate names. The sev
 
 `audio-chapters/recording-cuts.json` binds source intervals, hash and output durations. `audio-chapters/cue-sheet.json` records approximate speech anchors after removal of the operator gap and sample-defined padding. `tools/prepare-presentation-audio.py` reconstructs the audio clips locally. No original MP4 or generated audio is embedded in the code delta. The existing CI lifecycle changes from the preceding delta are preserved, not re-diagnosed from this recording.
 
-A live rehearsal with the new RPM, prepared clips and explicit gates remains necessary: acknowledgements, telemetry and qmc teardown latency vary, and the local audio player is not controlled by the runner. Do not hide failures or turn a missing verification into a success. The fallback shown in this video is an observation, not a safety certification.
+A live rehearsal with the new RPM and prepared clips remains necessary: acknowledgements, telemetry, SSH/audio startup and qmc teardown latency vary. The current orchestrator controls chapter playback automatically. Do not hide failures or turn a missing verification into a success. The fallback shown in this video is an observation, not a safety certification.

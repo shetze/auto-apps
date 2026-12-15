@@ -2,6 +2,7 @@
 #include "controller-protocol.hpp"
 #include "controller-auto-policy.hpp"
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <sstream>
@@ -9,6 +10,19 @@
 #include <vector>
 
 namespace controller_ui {
+// Visual order only: never change the Target enum or snapshot wire indices.
+inline const std::array<controller::Target,4> &display_targets() {
+    static const std::array<controller::Target,4> order{{controller::Target::Engine,
+        controller::Target::Sensors, controller::Target::Qm, controller::Target::Multimedia}};
+    return order;
+}
+// Shared geometry for Monitor and all Controller tables (87 columns).
+constexpr int kTableLabelX=2, kTableLabelWidth=20, kTableValueWidth=15;
+constexpr int kTableMinCols=87;
+inline int display_x(unsigned column) {return 23+16*static_cast<int>(column);}
+inline unsigned display_node(unsigned column) {
+    return static_cast<unsigned>(display_targets().at(column));
+}
 // Unsupported measurements are not faults and must not be confused with
 // temporarily missing or stale telemetry.
 enum class Diagnostic { BasicHealth, WorkerShare, JobWindow, SharedMutex };
@@ -18,6 +32,14 @@ inline bool diagnostic_supported(controller::Target target, Diagnostic metric) {
     if (metric==Diagnostic::BasicHealth || metric==Diagnostic::WorkerShare) return true;
     return target==T::Engine || target==T::Multimedia;
 }
+inline std::string qm_resource_access(const controller::Node &n,bool fresh) {
+    if(!fresh) return "--";
+    if(n.available && n.age_ms!=0xffffffffu) return "ACCESSIBLE";
+    if(std::any_of(n.statuses.begin(),n.statuses.begin()+3,[](controller::Status st){
+        return st==controller::Status::Unavailable || st==controller::Status::Timeout;
+    })) return "UNAVAILABLE";
+    return "--";
+}
 inline bool diagnostic_fresh(const controller::Node &n, bool online, bool fresh) {
     return online && fresh && n.available && n.health!=4 && n.age_ms!=0xffffffffu;
 }
@@ -25,8 +47,7 @@ struct Row { controller::Target target; controller::Knob knob; int step; };
 inline const std::vector<Row> &rows() {
     static const std::vector<Row> items = [] {
         std::vector<Row> r;
-        for (auto t : {controller::Target::Qm, controller::Target::Engine,
-                       controller::Target::Multimedia, controller::Target::Sensors}) {
+        for (auto t : display_targets()) {
             r.push_back({t, controller::Knob::MemoryMax, t == controller::Target::Qm ? 5 : 128});
             r.push_back({t, controller::Knob::CpuWeight, t == controller::Target::Qm ? 10 : 100});
             r.push_back({t, controller::Knob::Affinity, 1});

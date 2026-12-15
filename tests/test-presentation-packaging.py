@@ -45,6 +45,8 @@ class PackagingTests(unittest.TestCase):
         manifest = json.loads((ROOT/'docs/presentation/audio-chapters/recording-cuts.json').read_text())
         sheet = json.loads((ROOT/'docs/presentation/audio-chapters/cue-sheet.json').read_text())
         mod.check_manifest(manifest)
+        self.assertIn("install(FILES docs/presentation/audio-chapters/recording-cuts.json", (ROOT / "CMakeLists.txt").read_text())
+        self.assertIn("%{_datadir}/auto-apps/presentation/recording-cuts.json", (ROOT / "auto-apps.spec.in").read_text())
         self.assertEqual(len(manifest['clips']), 13)
         for clip, chapter in zip(manifest['clips'], sheet['chapters']):
             self.assertEqual(clip['file'], chapter['audio_file'])

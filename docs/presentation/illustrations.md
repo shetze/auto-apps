@@ -4,12 +4,15 @@ All ten 16:9 SVGs are editable vector illustrations under `docs/images/`.
 They describe the architecture or experiment design; none invents measured
 CPU shares, timing results or certification evidence. The Multimedia service renders the terminal views from JSON in `slides/`
 (not an external SVG viewer or compiled slide header).
-Regenerate the external SVGs with
+In automatic narrated playback, the Root supervisor displays terminal summaries
+from `architecture.json` and `summary.json` before and after the QM client,
+so no separate SVG viewer or manual slide switch is required. The SVGs remain
+available for external use. Regenerate the external SVGs with
 `python3 tools/create-presentation-slides.py`.
 
 | Illustration | Moment | What it explains |
 |---|---|---|
-| [Architecture](../images/presentation-architecture.svg) | Introduction, external | Root, QM and shared Linux/hardware resources |
+| [Architecture](../images/presentation-architecture.svg) | Introduction, Root / external | Root, QM and shared Linux/hardware resources |
 | [Parking](../images/presentation-parking.svg) | Scene 3, before reversing | Request, range, Controller limit, local Engine execution |
 | [Timing](../images/presentation-timing.svg) | Scene 5 | CPU work vs elapsed time, release and deadline metrics |
 | [Guardian](../images/presentation-guardian.svg) | Scene 6 | Asymmetric control and independent fallback |
@@ -18,4 +21,4 @@ Regenerate the external SVGs with
 | [Mutex](../images/presentation-mutex.svg) | Scene 12 | Shared lock despite isolated CPU cores |
 | [Deployment](../images/presentation-deployment.svg) | Scene 15 | Root/QM containers, agents and shared IPC |
 | [Fallback](../images/presentation-fallback.svg) | Scene 15 | QM loss, lease expiry and local braking |
-| [Summary](../images/presentation-summary.svg) | Conclusion, external | Function, platform and engineering evidence |
+| [Summary](../images/presentation-summary.svg) | Conclusion, Root / external | Function, platform and engineering evidence |

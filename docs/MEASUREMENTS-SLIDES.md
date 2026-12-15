@@ -160,10 +160,11 @@ public demo credential through the existing PBKDF2 verifier and Gate. They
 show the dialog for at least two seconds; verification runs on a bounded
 background worker, and the UI continues renewing its drive lease. A changed
 credential is rejected (not bypassed). No credential is put in the script,
-trace or wire request. Interactive access remains manual. Guided audio uses
-existing named chapter gates, but no PIN typing. `radio --demo-automatic
-presentation.md` automatically starts once ready and passes planned gates;
-`radio --presentation presentation.md --allow-qm-stop --automatic` also runs
-the guarded Root tail on the isolated target. Unexpected LATE pauses or errors
-still require intervention. The separate calibrated audio clips and guided
-operator workflow are retained; automatic audio playback is not integrated.
+trace or wire request. Interactive access remains manual. `radio --demo-automatic
+presentation.md` automatically starts once ready and re-anchors at chapter
+boundaries. `radio --presentation presentation.md --allow-qm-stop` also runs
+the guarded Root tail on the isolated target. No planned operator pauses;
+failed predicates or excessive lateness abort. Use explicit `--guided` only
+for manual troubleshooting. The [automatic audio run card](presentation/audio-chapters.md)
+describes playback of the existing clips on a workstation using the same
+Root supervisor.

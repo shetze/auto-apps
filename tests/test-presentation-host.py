@@ -58,6 +58,42 @@ class PresentationHostTests(unittest.TestCase):
         evidence = next(c for c in data["chapters"] if c["chapter"] == "EVIDENCE")
         self.assertIsNone(evidence["nominal_start_seconds_from_D"])
 
+    def test_automatic_audio_manifest_and_event_order(self):
+        clips = host.audio_manifest()
+        self.assertEqual(len(clips), 13)
+        cues = [(int(t)*1000, k) for _, t, k in map(str.split,
+                (l for l in (ROOT / "docs/presentation/presentation.demo").read_text().splitlines() if l.startswith("at ")))]
+        host.check_audio_timeline(cues, clips)
+        with self.assertRaises(ValueError):
+            host.check_audio_timeline([(t+1000 if k=="SYNC:CPU" else t,k) for t,k in cues],clips)
+        expected = list(host.CLIENT_CHAPTERS)
+        emitted = []
+        host.consume_chapter_events(expected[:], expected, emitted.append)
+        self.assertEqual(emitted, list(host.CLIENT_CHAPTERS[:-1]))
+        self.assertFalse(expected)
+        with self.assertRaises(RuntimeError):
+            host.consume_chapter_events(["CPU"], ["CLIENT_START"], emitted.append)
+        with self.assertRaises(ValueError):
+            host.event_path("../unsafe")
+        self.assertEqual(host.event_path("a"*32,qm=True),"/tmp/auto-apps-presentation-"+"a"*32+".events")
+
+    def test_main_automatic_is_default(self):
+        with patch.object(host.subprocess,"run",return_value=Mock(returncode=42)) as run:
+            self.assertEqual(host.run_main("presentation.md", [(895000,"HOST:ROOT")]),42)
+            self.assertIn("--presentation-main-automatic",run.call_args.args[0])
+            self.assertEqual(host.run_main("presentation.md", [(895000,"HOST:ROOT")],guided=True),42)
+            self.assertIn("--presentation-main",run.call_args.args[0])
+
+    def test_main_forwards_ordered_chapters_without_operator(self):
+        child = Mock();child.poll.return_value=42
+        follower = Mock();follower.read.return_value=list(host.CLIENT_CHAPTERS)
+        audio = Mock()
+        with patch.object(host,"EventReader",return_value=follower), patch.object(host.subprocess,"Popen",return_value=child) as run:
+            self.assertEqual(host.run_main("presentation.md", [(895000,"HOST:ROOT")], audio=audio,run_id="a"*32),42)
+            self.assertIn("--presentation-main-automatic",run.call_args.args[0])
+            self.assertEqual([c.args[0] for c in audio.emit.call_args_list],list(host.CLIENT_CHAPTERS[:-1]))
+            follower.close.assert_called_once()
+
     def test_reject_bad_host_tail(self):
         for bad in ("0 WAIT:PARK\n1 HOST:STOP_QM", "0 HOST:ROOT", "0 WAIT:PARK\n0 HOST:SH",
                     "0 WAIT:PARK\n1 HOST:ROOT\n2 WAIT:PARK", "1 WAIT:PARK\n0 HOST:ROOT"):
@@ -122,8 +158,7 @@ class PresentationHostTests(unittest.TestCase):
             if moving and not exited and clean_stop and lease and not engine_restarted:
                 host.run_tail(tail, guided=guided)
                 self.assertEqual(calls, [("podman", "ps"), ("qmc", "exec", "podman", "ps"), ("systemctl", "stop", "qm.service")])
-                if guided:
-                    self.assertEqual(gates, ["ROOT", "QM", "DRIVE"])
+                self.assertEqual(gates, ["ROOT", "QM", "DRIVE"] if guided else [])
                 self.assertGreaterEqual(stop_time[0], 100 + host.MIN_MOVING_SECONDS)
             else:
                 with self.assertRaises(RuntimeError):

@@ -33,8 +33,13 @@ standstill. `CL:C` / `CL:M` / `CL:CM` identify injected client load. To enable t
 `radio --demo presentation.md` for the client portion of the English presentation.
 For the full sequence including deliberate QM shutdown on an isolated test instance,
 use `radio --presentation presentation.md --allow-qm-stop` after
-`radio --presentation presentation.md --check`. `D` starts/pauses/resumes
-and `A` aborts and requests Park. See the [presentation instructions](docs/DEMO-RUNNER.md). Open the Controller with `O`, authenticate, then use
+`radio --presentation presentation.md --check`. The full presentation starts and
+continues automatically (including both PIN challenges and Root actions).
+On a workstation with the prepared clips, run
+`python3 tools/auto-apps-presentation presentation.md --remote root@TARGET --audio-dir ./prepared-audio --allow-qm-stop`.
+`D` starts a client-only `--demo`; `--demo-guided` or full `--guided` explicitly
+enables manual gates. Any key during an automatic run cancels and requests Park;
+Ctrl-C cancels the Root supervisor. See the [presentation instructions](docs/DEMO-RUNNER.md). Open the Controller with `O`, authenticate, then use
 `T` to unlock tuning with a second authentication. `U` toggles automatic
 Multimedia CPU adjustment; the factory default is OFF. `W` saves a profile,
 `L` loads one; saving as `defaults` selects the next boot settings. The

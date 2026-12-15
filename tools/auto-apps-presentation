@@ -8,9 +8,15 @@ are supported. The planned QM shutdown is never triggered by client stdout.
 import argparse
 import fcntl
 import json
+import math
 import os
 import re
 import stat
+import select
+import shlex
+import shutil
+import signal
+import uuid
 import subprocess
 import sys
 import time
@@ -163,7 +169,7 @@ def operator_gate(name, instructions):
         raise RuntimeError("Unexpected input at synchronization gate; presentation cancelled")
 
 
-def run_tail(tail, trace=lambda *args: None, *, guided=False):
+def run_tail(tail, trace=lambda *args: None, *, guided=False, audio=None):
     """Root continuation with optional narration gates at safe boundaries."""
     origin = time.monotonic() - tail[0][0] / 1000
     child = None
@@ -178,6 +184,13 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False):
             operator_gate(name, instructions)
             origin = time.monotonic() - at / 1000
             trace("HOST_SYNC_RESUME", name, at, 0)
+        else:
+            # Anchor each Root chapter after the requested view is actually
+            # visible. Never shorten the next chapter by command latency.
+            if audio is not None:
+                audio.emit(name)
+            origin = time.monotonic() - at / 1000
+            trace("HOST_CHAPTER_READY", name, at, 0)
     terminal = termios.tcgetattr(sys.stdin) if sys.stdin.isatty() else None
     try:
         for at, key in tail:
@@ -190,6 +203,7 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False):
                 command(["podman", "ps"])
                 sync_gate("ROOT", "Root list visible. Start audio ROOT and press Enter.", at)
             elif key == "HOST:QM":
+                clear_presentation_screen()
                 print("\n=== QM containers ===", flush=True)
                 command(["qmc", "exec", "podman", "ps"])
                 sync_gate("QM", "QM list visible. Start audio QM and press Enter.", at)
@@ -211,6 +225,8 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False):
             elif key == "HOST:STOP_QM":
                 if child is None or started is None or moving_since is None or child.poll() is not None:
                     raise RuntimeError("No live driving phase; QM shutdown cancelled")
+                if audio is not None and hasattr(audio, "finish"):
+                    audio.finish()
                 wait_until(moving_since + MIN_MOVING_SECONDS, child)
                 if not all(active(unit) for unit in ("qm.service", "engine.service")):
                     raise RuntimeError("Required services not active; QM shutdown cancelled")
@@ -276,7 +292,11 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False):
                 print("Engine: active, same invocation; latest motion: PARK / 0 km/h", flush=True)
                 print("PRESENTATION:PASS — verified local fallback; not a worst-case timing claim.", flush=True)
                 trace("HOST_PASS", "QM inactive, ordered lease expiry, fresh PARK, Engine active", at, time.monotonic()-due)
-                print("[SYNC EVIDENCE] Start audio EVIDENCE only now; no terminal key required.", flush=True)
+                if guided:
+                    print("[SYNC EVIDENCE] Start audio EVIDENCE only now; no terminal key required.", flush=True)
+                elif audio is not None:
+                    # No success audio until every Root evidence check passed.
+                    trace("HOST_CHAPTER_READY", "EVIDENCE", at, 0)
             # Time consumed by an actual operation is not replayed as a burst.
             # Nominal slots already include time for observation. Shift only
             # if a prior action overran the next scheduled cue.
@@ -298,6 +318,283 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False):
             print("Check QM state after the presentation; restart with: systemctl start qm.service", flush=True)
 
 
+# The recording manifest is immutable package data; the audio itself stays on
+# the presentation workstation. No arbitrary player command comes from QM.
+CLIENT_CHAPTERS = ("CLIENT_START", "CONTROLLER_PIN", "TUNING_PIN", "CPU",
+                   "MUTEX", "PROFILES", "DEPLOYMENT", "ROOT_HANDOFF")
+AUDIO_CHAPTERS = ("INTRO", *CLIENT_CHAPTERS[:-1], "ROOT", "QM", "DRIVE", "EVIDENCE", "SUMMARY")
+EVENT_ID = re.compile(r"[0-9a-f]{32}")
+
+
+def audio_manifest():
+    source = Path(__file__).resolve().parents[1] / "docs/presentation/audio-chapters/recording-cuts.json"
+    path = source if source.is_file() else Path("/usr/share/auto-apps/presentation/recording-cuts.json")
+    clips = json.loads(path.read_text())["clips"]
+    if tuple(c["chapter"] for c in clips) != AUDIO_CHAPTERS:
+        raise ValueError("Invalid calibrated audio chapter order")
+    result = {}
+    for i, clip in enumerate(clips):
+        name = clip["chapter"]
+        seconds = float(clip["target_duration_seconds"])
+        if clip["file"] != f"{i:02d}-{name}.m4a" or not 0 < seconds <= 600:
+            raise ValueError("Invalid calibrated audio chapter metadata")
+        result[name] = (clip["file"], seconds)
+    return result
+
+
+def check_audio_timeline(cues, clips):
+    """Audio mode is only for the calibrated script, not arbitrary demos."""
+    offsets = {"CLIENT_START": 0}
+    for at, key in cues:
+        if key.startswith("SYNC:"):
+            if key[5:] in offsets:
+                raise ValueError("Duplicate audio chapter")
+            offsets[key[5:]] = at
+        elif key in HOST_ACTIONS:
+            offsets[key[5:]] = at
+    chapter_keys = (*CLIENT_CHAPTERS[:-1], "ROOT", "QM", "DRIVE", "STOP_QM")
+    for left, right in zip(chapter_keys, chapter_keys[1:]):
+        if offsets.get(right, -1) != offsets.get(left, -2) + round(clips[left][1] * 1000):
+            raise ValueError(f"Audio calibration differs from timeline at {left}/{right}")
+    if offsets.get("ROOT_HANDOFF") != offsets.get("ROOT") or tuple(k[5:] for _, k in cues if k.startswith("SYNC:")) != CLIENT_CHAPTERS[1:]:
+        raise ValueError("Audio calibration differs from client chapter order")
+
+
+def event_path(run_id, *, qm=False):
+    if not EVENT_ID.fullmatch(run_id):
+        raise ValueError("Invalid presentation event ID")
+    return ("/tmp/" if qm else "/run/") + f"auto-apps-presentation-{run_id}.events"
+
+
+def stop_process(process):
+    if process is not None and process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+
+
+class EventReader:
+    """One read-only follower per run, no polling via repeated podman exec."""
+    def __init__(self, argv):
+        self.process = subprocess.Popen(argv, stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.pending = b""
+
+    def read(self, timeout=0.1):
+        if not select.select([self.process.stdout], [], [], timeout)[0]:
+            if self.process.poll() is not None:
+                raise RuntimeError("Presentation event follower exited")
+            return []
+        data = os.read(self.process.stdout.fileno(), 4096)
+        if not data:
+            raise RuntimeError("Presentation event stream closed")
+        self.pending += data
+        lines = self.pending.split(b"\n")
+        self.pending = lines.pop()
+        if len(self.pending) > 64 or any(len(line) > 64 for line in lines):
+            raise RuntimeError("Invalid presentation event record")
+        return [line.decode("ascii") for line in lines]
+
+    def close(self):
+        stop_process(self.process)
+        self.process.stdout.close()
+
+
+class EventWriter:
+    """Root-owned event output for workstation playback; no commands in it."""
+    def __init__(self, run_id):
+        self.fd = os.open(event_path(run_id), os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                          os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+
+    def emit(self, name):
+        if name not in AUDIO_CHAPTERS and name not in ("COMPLETE", "ABORT"):
+            raise ValueError("Invalid audio event")
+        data = (name + "\n").encode("ascii")
+        if os.write(self.fd, data) != len(data):
+            raise RuntimeError("Audio event write failed")
+
+    def close(self):
+        os.close(self.fd)
+
+
+class ClipPlayer:
+    """Fixed local ffplay invocation; audio data and audio device are local."""
+    def __init__(self, directory, clips):
+        self.paths = {}
+        self.clips = clips
+        self.process = None
+        self.started = None
+        self.duration = None
+        if not shutil.which("ffplay") or not shutil.which("ffprobe"):
+            raise RuntimeError("Narration needs ffplay and ffprobe on the playback machine")
+        for name, (filename, seconds) in clips.items():
+            path = (Path(directory) / filename).resolve(strict=True)
+            if not path.is_file():
+                raise ValueError(f"Missing audio clip: {filename}")
+            duration = float(command(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                      "-of", "default=noprint_wrappers=1:nokey=1", str(path)], capture=True, timeout=10).strip())
+            if not math.isfinite(duration) or abs(duration - seconds) > 0.3:
+                raise ValueError(f"Wrong duration for {filename}: {duration}s (expected {seconds}s)")
+            self.paths[name] = path
+
+    def check(self):
+        if self.process is not None:
+            rc = self.process.poll()
+            if rc is not None and (rc != 0 or time.monotonic() - self.started < self.duration - 2):
+                raise RuntimeError("Narration player failed or stopped early")
+            if rc is None and time.monotonic() - self.started > self.duration + 3:
+                raise RuntimeError("Narration player exceeded the calibrated clip duration")
+
+    def finish(self):
+        if self.process is not None:
+            self.check()
+            # A small decode/transport lead is expected; never overlap clips.
+            self.process.wait(timeout=3)
+            self.check()
+            self.process = None
+
+    def emit(self, name):
+        if name == "ABORT":
+            self.close()
+        elif name == "COMPLETE":
+            self.finish()
+        else:
+            self.finish()
+            self.duration = self.clips[name][1]
+            self.started = time.monotonic()
+            self.process = subprocess.Popen(["ffplay", "-nodisp", "-autoexit", "-loglevel", "error",
+                                             "-nostats", "-i", str(self.paths[name])],
+                                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+
+    def close(self):
+        stop_process(self.process)
+        self.process = None
+
+
+def consume_chapter_events(events, expected, emit):
+    for name in events:
+        if not expected or name != expected[0]:
+            raise RuntimeError(f"Unexpected presentation chapter: {name!r}")
+        expected.pop(0)
+        if name != "ROOT_HANDOFF":
+            emit(name)
+
+
+def run_main(file, tail, *, guided=False, audio=None, run_id=None):
+    args = QM_CLIENT + ["--presentation-main" if guided else "--presentation-main-automatic", file]
+    if audio is None:
+        return subprocess.run(args, timeout=None if guided else tail[0][0]/1000 + 240).returncode
+    # The only purpose of these untrusted QM notifications is to select a
+    # known audio clip. They never authorize or execute a Root host action.
+    pos = args.index("systemd-multimedia")
+    args[pos:pos] = ["--env", f"AUTO_APPS_PRESENTATION_RUN_ID={run_id}"]
+    reader = EventReader(QM_DUMP[:-1] + ["tail", "-n", "+1", "-F", "-s", "0.1", "--", event_path(run_id, qm=True)])
+    child = None
+    expected = list(CLIENT_CHAPTERS)
+    deadline = time.monotonic() + tail[0][0]/1000 + 240
+    try:
+        child = subprocess.Popen(args)
+        exit_deadline = None
+        while True:
+            if time.monotonic() > deadline:
+                raise RuntimeError("Main presentation exceeded its bounded timeline")
+            if hasattr(audio, "check"):
+                audio.check()
+            consume_chapter_events(reader.read(), expected, audio.emit)
+            rc = child.poll()
+            if rc is not None:
+                if rc != 42:
+                    return rc
+                if not expected:
+                    return rc
+                if exit_deadline is None:
+                    exit_deadline = time.monotonic() + 3
+                elif time.monotonic() > exit_deadline:
+                    raise RuntimeError("Main client ended without all chapter notifications")
+    finally:
+        stop_process(child)
+        reader.close()
+
+
+def render_root_slide(name):
+    if name not in ("architecture", "summary"):
+        raise ValueError("Unsupported Root slide")
+    source = Path(__file__).resolve().parents[1] / "docs/presentation/slides"
+    directory = source if source.is_dir() else Path("/usr/share/auto-apps/slides")
+    slide = json.loads((directory / (name + ".json")).read_text())
+    clear_presentation_screen()
+    print("\n=== " + slide["title"] + " ===\n", flush=True)
+    for element in slide["elements"]:
+        print(element["title"] + ":", flush=True)
+        for line in element["lines"]:
+            print("  " + line, flush=True)
+        print(flush=True)
+    print(slide["takeaway"], flush=True)
+
+
+def play_stationary_chapter(audio, clips, name):
+    audio.emit(name)
+    wait_until(time.monotonic() + clips[name][1])
+    if hasattr(audio, "finish"):
+        audio.finish()
+
+
+def run_remote(args):
+    """One operator command on the workstation, two SSH channels.
+
+    The TTY remains owned by the SSH session. Audio uses a separate read-only
+    event stream; no keystrokes or privileged actions are synthesized locally.
+    """
+    if not re.fullmatch(r"(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*", args.remote):
+        raise ValueError("Use an SSH host or user@host (or an SSH config alias)")
+    base = ["ssh", "-o", "BatchMode=yes"]
+    remote = ["radio", "--presentation", args.file]
+    if args.check:
+        return subprocess.run(base + ["-T", args.remote, shlex.join(remote + ["--check"])]).returncode
+    remote.append("--allow-qm-stop")
+    if not args.audio_dir:
+        return subprocess.run(base + ["-tt", args.remote, shlex.join(remote + ["--guided"] if args.guided else remote)]).returncode
+    clips = audio_manifest()
+    player = ClipPlayer(args.audio_dir, clips)
+    run_id = uuid.uuid4().hex
+    reader = EventReader(base + ["-T", args.remote,
+                                 shlex.join(["tail", "-n", "+1", "-F", "-s", "0.1", "--", event_path(run_id)])])
+    child = None
+    expected = list(AUDIO_CHAPTERS) + ["COMPLETE"]
+    try:
+        child = subprocess.Popen(base + ["-tt", args.remote, shlex.join(remote + ["--audio-events", run_id])])
+        exit_deadline = None
+        deadline = time.monotonic() + sum(v[1] for v in clips.values()) + 600
+        while expected or child.poll() is None:
+            if time.monotonic() > deadline:
+                raise RuntimeError("Remote presentation exceeded its bounded runtime")
+            player.check()
+            for name in reader.read():
+                if name == "ABORT":
+                    raise RuntimeError("Root presentation aborted")
+                if not expected or name != expected.pop(0):
+                    raise RuntimeError("Unexpected or duplicate Root audio event")
+                player.emit(name)
+            rc = child.poll()
+            if rc is not None:
+                if rc != 0:
+                    return rc
+                if not expected:
+                    return 0
+                if exit_deadline is None:
+                    exit_deadline = time.monotonic() + 3
+                elif time.monotonic() > exit_deadline:
+                    raise RuntimeError("Remote presentation ended before all audio events")
+        return 0
+    finally:
+        player.close()
+        stop_process(child)
+        reader.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", help="Root and QM presentation basename")
@@ -305,12 +602,22 @@ def main():
     parser.add_argument("--check", action="store_true", help="compare Root and QM cue streams, do not execute")
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument("--guided", action="store_true", help="wait for Enter at safe Root audio synchronization gates; client SYNC cues use D")
-    mode.add_argument("--automatic", action="store_true", help="start automatically, pass planned chapter gates without audio; exceptional delays still pause")
+    mode.add_argument("--automatic", action="store_true", help="default: fully automatic; no operator pauses")
+    audio_mode = parser.add_mutually_exclusive_group()
+    audio_mode.add_argument("--audio-dir", type=Path, help="directory of the 13 calibrated M4A clips on the playback machine")
+    audio_mode.add_argument("--audio-events", help=argparse.SUPPRESS)
+    parser.add_argument("--remote", help="run the installed Root presentation over SSH; play audio locally")
     args = parser.parse_args()
-    if os.geteuid() != 0:
-        parser.error("run on the isolated AutoSD Root host as root")
     if not args.check and not args.allow_qm_stop:
         parser.error("full presentation stops qm.service; explicitly pass --allow-qm-stop")
+    if args.guided and (args.audio_dir or args.audio_events):
+        parser.error("automatic audio cannot be combined with --guided")
+    if args.remote:
+        if args.audio_events:
+            parser.error("--audio-events is Root-side only")
+        return run_remote(args)
+    if os.geteuid() != 0:
+        parser.error("run on the isolated AutoSD Root host as root")
     os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
     trusted_file(args.file)
     root_dump = command(["multimedia-client", "--dump-demo", args.file], capture=True)
@@ -330,39 +637,68 @@ def main():
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if not all(active(unit) for unit in ("qm.service", "engine.service", "controller.service", "sensors.service")):
             raise RuntimeError("Required Root/QM services are not active")
-        if args.automatic:
-            print("Automatic silent rehearsal: planned gates auto-resume, default demo PIN verified automatically; A aborts and requests PARK.", flush=True)
+        if args.guided:
+            print("Guided troubleshooting: D starts/resumes client chapters; Enter resumes Root chapters.", flush=True)
         else:
-            print("Start D with audio CLIENT_START. At a named chapter gate wait for automatic PIN verification if required, then D with the named clip. ROOT_HANDOFF: D with audio OFF.", flush=True)
-        print("Root gates use Enter (--guided); no key input during the automatic driving/fault phase.", flush=True)
-        # Only the planned, confirmed PARK handoff returns 42. A/Q, crash or
-        # link loss must not advance into the Root fault experiment.
-        terminal = termios.tcgetattr(sys.stdin)
+            print("Fully automatic presentation; no D, PIN or Enter required. Any key during the client phase cancels; Ctrl-C cancels Root.", flush=True)
+        audio = None
+        clips = None
+        run_id = None
+        if args.audio_dir or args.audio_events:
+            clips = audio_manifest()
+            check_audio_timeline(root, clips)
+            run_id = args.audio_events or uuid.uuid4().hex
+            audio = EventWriter(run_id) if args.audio_events else ClipPlayer(args.audio_dir, clips)
         try:
-            first = subprocess.run(QM_CLIENT + ["--presentation-main-automatic" if args.automatic else "--presentation-main", args.file])
+            if audio is not None:
+                render_root_slide("architecture")
+                play_stationary_chapter(audio, clips, "INTRO")
+            terminal = termios.tcgetattr(sys.stdin)
+            try:
+                first = run_main(args.file, tail, guided=args.guided, audio=audio, run_id=run_id)
+            finally:
+                termios.tcsetattr(sys.stdin, termios.TCSADRAIN, terminal)
+            # Neither a QM chapter event nor a client exit by itself authorizes
+            # fault injection. Require the exact handoff code and fresh PARK.
+            if first != 42 or current_motion(journal(), 0, time.monotonic()) != ("Parking", 0):
+                raise RuntimeError("Client did not complete the planned Park handoff; no host actions executed")
+            trace_fd = os.open("/run/auto-apps-presentation.trace", os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+            try:
+                if not stat.S_ISREG(os.fstat(trace_fd).st_mode) or os.fstat(trace_fd).st_uid != 0:
+                    raise RuntimeError("Invalid Root trace file")
+                os.fchmod(trace_fd, 0o600)
+                def trace(event, key, planned_ms, delay):
+                    os.write(trace_fd, (f"PRESENTATION TRACE monotonic_ms={int(time.monotonic()*1000)} {event} planned_ms={planned_ms} delay_s={delay:.3f} {key}\n").encode())
+                trace("HOST_HANDOFF", args.file, tail[0][0], 0)
+                run_tail(tail, trace, guided=args.guided, audio=audio)
+                if audio is not None:
+                    play_stationary_chapter(audio, clips, "EVIDENCE")
+                    render_root_slide("summary")
+                    play_stationary_chapter(audio, clips, "SUMMARY")
+                    audio.emit("COMPLETE")
+                print("PRESENTATION:COMPLETE", flush=True)
+            finally:
+                os.close(trace_fd)
+        except BaseException:
+            if audio is not None:
+                try:
+                    audio.emit("ABORT")
+                except (OSError, RuntimeError):
+                    pass  # preserve the actual presentation failure
+            raise
         finally:
-            termios.tcsetattr(sys.stdin, termios.TCSADRAIN, terminal)
-        if first.returncode != 42:
-            raise RuntimeError("Client did not complete the planned Park handoff; no host actions executed")
-        # A Root-local trace survives the QM teardown; no arbitrary commands
-        # or trace paths can be supplied by the QM client or the script.
-        trace_fd = os.open("/run/auto-apps-presentation.trace", os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-        try:
-            if not stat.S_ISREG(os.fstat(trace_fd).st_mode) or os.fstat(trace_fd).st_uid != 0:
-                raise RuntimeError("Invalid Root trace file")
-            os.fchmod(trace_fd, 0o600)
-            def trace(event, key, planned_ms, delay):
-                os.write(trace_fd, (f"PRESENTATION TRACE monotonic_ms={int(time.monotonic()*1000)} {event} planned_ms={planned_ms} delay_s={delay:.3f} {key}\n").encode())
-            trace("HOST_HANDOFF", args.file, tail[0][0], 0)
-            run_tail(tail, trace, guided=args.guided)
-        finally:
-            os.close(trace_fd)
+            if audio is not None:
+                audio.close()
         return 0
     finally:
         os.close(fd)
 
 
 if __name__ == "__main__":
+    def cancel(signum, frame):
+        raise KeyboardInterrupt("Presentation interrupted")
+    for signum in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(signum, cancel)
     try:
         sys.exit(main())
     except (OSError, EOFError, ValueError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt) as exc:

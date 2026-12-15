@@ -103,6 +103,9 @@ install(DIRECTORY animations/
 install(DIRECTORY docs/presentation/slides/ DESTINATION "${CMAKE_INSTALL_DATADIR}/auto-apps/slides"
         FILES_MATCHING PATTERN "*.json")
 
+install(FILES docs/presentation/audio-chapters/recording-cuts.json
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/auto-apps/presentation")
+
 include(CTest)
 if(BUILD_TESTING)
     add_executable(parking-assistant-test tests/parking-assistant-test.cpp sensors-simulation.cpp

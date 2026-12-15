@@ -6,7 +6,7 @@ Auto Apps is a small, deliberately observable model of that problem. Root contai
 
 Let us start with the user's perspective.
 
-[SYNC — CLIENT_START: At DEMO:READY, start CLIENT_START and press D together.]
+[SYNC — CLIENT_START: Automatic start when PARK and services are ready; play CLIENT_START at CHAPTER_READY.]
 
 Here is the multimedia client on AutoSD 10. The radio is deliberately simple. The status bar shows driving mode, actual speed, the last input, and service health. The DemoRunner issues the same requests we could enter manually.
 
@@ -60,7 +60,7 @@ Opening the Controller requires local authentication.
 
 [PAUSE 1.9s — included in prepared audio]
 
-[SYNC — CONTROLLER_PIN: At SYNC CONTROLLER_PIN, pause playback. Wait for automatic demo PIN verification; when the CPU view is visible, start CONTROLLER_PIN and press D.]
+[SYNC — CONTROLLER_PIN: Verify demo PIN automatically if needed; start CONTROLLER_PIN when CPU view is rendered.]
 
 Here is the detailed Controller CPU view. We can inspect job windows, CPU share, off-CPU time, runqueue data where supported, work misses and cycle misses. Missing data are not zero. Sensors report worker CPU but do not implement synthetic periodic jobs.
 
@@ -76,7 +76,7 @@ The Resource Guard is initially read-only. We already authenticated to inspect i
 
 [PAUSE 2.9s — included in prepared audio]
 
-[SYNC — TUNING_PIN: At SYNC TUNING_PIN, wait for automatic demo PIN verification; when tuning is unlocked, start TUNING_PIN and press D.]
+[SYNC — TUNING_PIN: Verify demo PIN automatically if needed; start TUNING_PIN when unlocked Resource view is rendered.]
 
 Tuning is now unlocked. The local PIN protects interactive operation; it is not server-side authentication for SOME/IP. The indicator also distinguishes a granted session from unsaved changes.
 
@@ -86,7 +86,7 @@ I raise Multimedia’s peak CPU budget to fifty milliseconds. With radio-only pl
 
 [PAUSE 2.3s — included in prepared audio]
 
-[SYNC — CPU: At SYNC CPU, start CPU and press D. No operator input during measurements.]
+[SYNC — CPU: Start CPU when its overview slide is rendered; no operator input.]
 
 Here is the experiment. A uses QM idle scheduling on a shared core. B changes only QM CPU weight to thirty-one. C keeps that weight but moves Multimedia to CPU zero; Engine stays on CPU one. Driving mode and work budgets remain the same. We capture three thirty-second windows. The results are observations, not predetermined targets.
 
@@ -126,7 +126,7 @@ Compare all three windows: work misses, cycle misses and skipped jobs. These obs
 
 [PAUSE 7.3s — included in prepared audio]
 
-[SYNC — MUTEX: At SYNC MUTEX, start MUTEX and press D.]
+[SYNC — MUTEX: Start MUTEX at the automatic chapter anchor.]
 
 I slow down and park while keeping the isolated CPU placement. Notice the actual speed as the model returns to standstill. Have we achieved freedom from interference just by assigning separate cores? Not necessarily.
 
@@ -146,7 +146,7 @@ I remove both lock dependencies and restore Multimedia’s earlier budget. CPU p
 
 [PAUSE 6.7s — included in prepared audio]
 
-[SYNC — PROFILES: At SYNC PROFILES, start PROFILES and press D.]
+[SYNC — PROFILES: Start PROFILES when the Resource view is rendered.]
 
 The resource settings are confirmed. I save the isolated configuration under a new profile name, presentation isolated. Look for the confirmation. The original baseline is retained separately, so we can reproduce both setups without manually entering each setting again.
 
@@ -156,7 +156,7 @@ Finally I reload the isolated profile. On Root these profiles are text files und
 
 [PAUSE 6.9s — included in prepared audio]
 
-[SYNC — DEPLOYMENT: At SYNC DEPLOYMENT, start DEPLOYMENT and press D.]
+[SYNC — DEPLOYMENT: Start DEPLOYMENT when the deployment slide is rendered.]
 
 Under the hood, Engine, Sensors and Controller run in Root containers. QM has its own systemd instance under qmc and crun; the multimedia application and vSomeIP router run there. Services use local Unix-domain sockets across the partition boundary. Resource tuning is delegated to restricted native agents in Root and QM, rather than exposing the host systemd bus. File permissions and SELinux contribute to protection; the effective authorization boundary must be verified.
 
@@ -164,29 +164,29 @@ One dependency deserves particular attention: the common routing manager is in Q
 
 [PAUSE 2.6s — included in prepared audio]
 
-[SYNC — ROOT: At SYNC ROOT_HANDOFF, finish DEPLOYMENT and press D without audio. At [SYNC ROOT] with the Root list visible, start ROOT and press Enter.]
+[SYNC — ROOT: After confirmed PARK and designated handoff exit, show Root list and start ROOT.]
 
 Here are the containers running in Root. Notice that Engine, Sensors and Controller are separate processes. The list shows what is deployed on this target.
 
 [PAUSE 3.4s — included in prepared audio]
 
-[SYNC — QM: At [SYNC QM] with QM list visible, start QM and press Enter.]
+[SYNC — QM: Show QM list and start QM.]
 
 And here are the containers inside QM, including the multimedia service and routing manager. The two native resource agents mediate allowed systemd operations and enforce target and value restrictions. This is a configurable deployment. The next experiment tests a particular failure, rather than claiming that every possible failure is covered.
 
 [PAUSE 2.6s — included in prepared audio]
 
-[SYNC — DRIVE: At [SYNC DRIVE], start DRIVE and press Enter. After that, no terminal input. Wait silently after the clip; QM stop follows automatically.]
+[SYNC — DRIVE: Start DRIVE at the guarded driving-client launch; stop QM only after its slot and confirmed motion.]
 
 We launch a fresh driving-only client from confirmed PARK. The supervisor must observe a recent positive speed in the Root journal before permitting the fault. It must not stop QM just because a timer has elapsed. Watch the actual speed and the confirmed driving state.
 
 [PAUSE 3.8s — included in prepared audio]
 
-[SYNC — EVIDENCE: Only when PRESENTATION:PASS and [SYNC EVIDENCE] appear, start EVIDENCE; no key. On failure or no result, use NOT_VERIFIED.]
+[SYNC — EVIDENCE: Start EVIDENCE only after PRESENTATION:PASS; otherwise skip success narration.]
 
 The Root journal now supplies the evidence. Look for the lease-expiry message, subsequent stationary PARK telemetry and a still active Engine service. This demonstrates the observed local response to this specific communication loss, not a worst-case reaction time.
 
-[SYNC — SUMMARY: After EVIDENCE, show summary illustration and start SUMMARY.]
+[SYNC — SUMMARY: Show the Root-side summary and play SUMMARY after EVIDENCE.]
 
 We have seen three related aspects of functional safety engineering: a control authority can constrain the requests of another function; platform configuration and application dependencies can affect timely execution; and an appropriate local fallback must remain available when communication fails.
 

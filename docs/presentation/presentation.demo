@@ -74,8 +74,9 @@ at 390 HOLD:6
 at 401 SET:MULTIMEDIA:CPU_MS:50
 at 402 HOLD:6
 # 8. CPU experiment: controlled comparison (07:01)
-at 421 SYNC:CPU
+at 417 PREFETCH:SLIDE:cpu
 at 421 SLIDE:cpu
+at 421 SYNC:CPU
 at 423 HOLD:6
 # 9. A: baseline window (07:29)
 at 449 VIEW:MONITOR
@@ -128,8 +129,8 @@ at 747 BG:SET:MULTIMEDIA:SHARED_MUTEX:0
 at 750 BG:SET:MULTIMEDIA:CPU_MS:50
 at 751 HOLD:6
 # 14. Save, restore and reload profiles (12:44)
-at 764 SYNC:PROFILES
 at 764 VIEW:RESOURCE
+at 764 SYNC:PROFILES
 at 767 SAVE:presentation-isolated
 at 768 HOLD:6
 at 781 LOAD:presentation-baseline
@@ -137,8 +138,9 @@ at 782 HOLD:6
 at 803 LOAD:presentation-isolated
 at 804 HOLD:6
 # 15. Deployment and local fallback (13:50)
-at 830 SYNC:DEPLOYMENT
+at 826 PREFETCH:SLIDE:deployment
 at 830 SLIDE:deployment
+at 830 SYNC:DEPLOYMENT
 at 832 HOLD:6
 at 860 PREFETCH:SLIDE:fallback
 at 865 SLIDE:fallback

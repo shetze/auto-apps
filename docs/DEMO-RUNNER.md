@@ -113,43 +113,56 @@ Use the prepared clips from the corrected recording, not the previous continuous
 ```sh
 radio --list-demos
 radio --check-demo presentation.md
-radio --demo presentation.md        # client portion only
-radio --demo presentation.demo      # identical client cues
+radio --demo presentation.md        # D starts; thereafter automatic
+radio --demo-automatic presentation.md  # no D needed
 radio --presentation presentation.md --check
-radio --presentation presentation.md --allow-qm-stop --guided
+radio --presentation presentation.md --allow-qm-stop  # automatic, silent
 ```
 
 Run the full presentation on an isolated AutoSD test instance from a Root
 terminal; **it deliberately stops qm.service**. Use matching Root and QM RPMs
 and presentation files, factory settings, a healthy system, CPUs 0 and 1,
-available animations and a terminal at least 100 x 32. Show the architecture
-illustration for the introduction, prepare the READY client, then start D at
-scene 1. The script checks the initial workload and CPU placement assumptions;
-it does not silently overwrite the boot configuration to establish a baseline.
+available animations and a terminal at least 100 x 32. The script checks the
+initial workload and CPU placement assumptions; it does not silently overwrite
+the boot configuration to establish a baseline. To play the existing calibrated
+narration on a workstation, use:
 
-D starts, pauses or resumes the active timeline. A aborts and requests Park.
-Physical emergency S also aborts. Physical input pauses a running script before
-handling the key, except that interrupting a CPU measurement aborts the
-experiment (no invalid partial result is displayed). A timeline pause does not
-freeze vehicle motion or lease renewal. Scripted Controller and tuning PIN challenges automatically verify the public
-factory demo PIN after a two-second visible dialog. Verification runs off the
-UI/lease thread. A changed verifier, cancellation or failed challenge aborts
-the presentation; interactive access still requires manual entry. Never put
-PINs in a script or trace. Guided audio gates still require D; automatic silent
-rehearsal skips planned gates. Existing session grants can be reused.
+```sh
+python3 tools/auto-apps-presentation presentation.md --remote root@TARGET \
+    --audio-dir ./prepared-audio --allow-qm-stop
+```
+
+The workstation needs noninteractive SSH authentication, ffplay and ffprobe.
+The target needs the updated RPM and matching QM image. The target's Root
+supervisor executes all host actions; a separate read-only event stream selects
+local clips. Do not separately start an audio player or press D/Enter. See the
+[automatic cue sheet](presentation/audio-chapters.md). Local `--audio-dir` on
+Root is supported if an audio device and tools are available there, but playback
+on the workstation avoids adding that load to the measured platform.
+
+For an automatic client run, physical input cancels rather than pausing it;
+resize remains permitted. Ctrl-C cancels the Root supervisor. The scripted
+Controller and tuning challenges each verify the public factory demo PIN after a
+two-second visible dialog, outside the UI/lease thread. They are internal waits,
+not human gates. A changed verifier, cancellation or failed challenge aborts;
+interactive access still requires manual entry. Never put PINs in a script or
+trace. Existing session grants can be reused. For troubleshooting only,
+`radio --demo-guided presentation.md` or full `--guided` retains D/Enter gates.
 
 ### Clock, background work and visibility
 
 Version 4 uses a monotonic presentation clock. Normal bounded predicate or
 acknowledgement waits consume available slack but do not shift subsequent
-absolute timestamps. A cue that has not begun waiting and is more than two
-seconds late pauses/re-anchors the clock at that cue rather than replaying a
-backlog. Resume with D after resynchronizing narration. Unmet predicates time
-out after 60 s; SET confirmation has a 30 s bound. Manual pauses extend the
-runner timeline, not independent audio. Version 2/3 scripts retain their prior
-wait/re-anchor behavior. An explicit `SYNC` or `SYNC:<ID>` cue pauses at its authored offset until D.
-The named gate is shown on screen; start the matching audio chapter with D.
-PIN challenges freeze the clock at the opening cue, not after authentication.
+absolute timestamps. An unattended cue more than two seconds late can re-anchor
+within a cumulative five-second per-chapter budget. Larger lateness aborts;
+no manual LATE gate and no replayed burst. Unmet predicates time out after 60 s;
+SET confirmation has a 30 s bound. Guided mode preserves the explicit manual
+pause/resume behavior. A `SYNC` or `SYNC:<ID>` cue automatically re-anchors the
+chapter after the required view is rendered, with a bounded 20 s display wait.
+The paired PIN gate is consumed with the action; the new chapter begins after
+successful authentication and rendering. The live vehicle/watchdog do not
+pause with the timeline. Audio is chapter-synchronized, not sample-clock locked;
+small OS/SSH/player startup latencies and within-chapter drift remain possible.
 
 `BG:SET` sends a validated SET without switching views. It requires the
 existing authenticated session tuning grant, fresh enabled Controller state,
@@ -208,15 +221,12 @@ with the designated handoff status before the Root suffix runs. Root lists the
 containers, starts a new driving-only client and checks recent positive-speed
 Engine journal telemetry before stopping QM. It checks lease expiry and
 stationary PARK afterwards. The driving-only client displays `FAULT:DRIVING`
-rather than a misleading DONE; any key cancels. `--guided` adds Root Enter
-gates before narration ROOT, QM and DRIVE. ROOT_HANDOFF uses D with audio off.
-For silent rehearsal use `radio --demo-automatic presentation.md` or
-`radio --presentation presentation.md --allow-qm-stop --automatic` on the
-isolated target. Planned gates auto-resume, but unexpected LATE pauses and
-all safety/evidence predicates remain. No audio is played by the runner.
-The two same-offset PIN gates are consumed with their VIEW/TUNE commands, so
-there is one audio gate whether or not a PIN is required. Unexpected operator
-or LATE pauses resume the current clip, not the next one. The supervisor confirms at least
+rather than a misleading DONE; any key cancels. By default neither the client
+nor Root waits for a key at chapter boundaries. The supervisor publishes ordered,
+run-specific chapter events; the audio player starts the matching clip only at
+that event. The handoff itself still requires the designated exit and fresh PARK;
+QM event messages do not authorize any Root action. `--guided` is an explicit
+manual troubleshooting mode, incompatible with automatic audio playback. The supervisor confirms at least
 eight seconds of observed movement and a fresh sample before stopping QM.
 PASS requires inactive QM with Result=success, ordered post-fault lease expiry
 and fresh stationary PARK, and the same active Engine service invocation.
@@ -275,7 +285,7 @@ at 38 HOLD:6
 | `HOLD:<1..45>` | v4 only: confirmed-view dwell in seconds |
 | `SLIDE:<id>[:cells]`, `PREFETCH:SLIDE:<id>[:cells]` | v4: installed JSON static slide or dynamic template; ordered unique cells 0–9 |
 | `MEASURE:<cell>:<seconds>:<label>`, `WAIT:MEASURE:<cell>` | v4: Controller-owned measurement (2–300 s), then wait for its valid generation |
-| `SYNC` / `SYNC:<ID>` | v4 only: explicit presenter pause at cue offset until D; optional uppercase chapter ID |
+| `SYNC` / `SYNC:<ID>` | v4 only: automatic chapter anchor after the view is ready; optional uppercase ID; explicit guided mode pauses until D |
 | `SAVE:<NAME>`, `LOAD:<NAME>` | Named profiles through the existing profile protocol; scripted SAVE:defaults rejected |
 | `HOST:ROOT/QM/DRIVE/STOP_QM/JOURNAL` | Exact ordered host suffix, only executed by the explicit Root wrapper |
 

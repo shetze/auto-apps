@@ -65,7 +65,7 @@ using mm_ui::TextColor;
 constexpr int kRefreshMs = 100;
 constexpr int kCameraRefreshMs = 33; // allows up to 30fps camera display
 constexpr int kMonitorMinRows = 17;
-constexpr int kMonitorMinCols = 70;
+constexpr int kMonitorMinCols = controller_ui::kTableMinCols;
 
 std::shared_ptr<vsomeip::application> app;
 std::mutex state_mutex;
@@ -576,7 +576,8 @@ public:
     }
 
     void render(const ClientState &s, bool monitor,
-                const sensors::ClientView &sensor_view) const {
+                const sensors::ClientView &sensor_view,
+                const controller::Snapshot &ctrl, bool ctrl_fresh) const {
         erase();
         int rows, cols;
         getmaxyx(stdscr, rows, cols);
@@ -612,7 +613,7 @@ public:
         if (rows > 6 && (monitor || client_load_.active()))
             draw_text(6, 1, content_width, client_load_text(), client_load_.active() ? PairWarning : PairMuted, true);
         if (monitor)
-            draw_monitor(s, sensor_view, rows, cols);
+            draw_monitor(s, sensor_view, ctrl, ctrl_fresh, rows, cols);
         else if (rows>7 && !presentation_notice_.empty())
             draw_text(7,1,content_width,presentation_notice_,PairHeading,true);
         refresh();
@@ -631,7 +632,7 @@ public:
             "        s Normal stop (auto: park at next Halt; manual: Halt, then Park)",
             "        S (Shift+s) or sss within 750 ms: emergency PARK + reset counters",
             runner_label_.empty()?"DEMO    Start with radio --demo FILE to enable the runner":
-                                  "DEMO    D Start / Pause / Resume | A Abort and Park",
+                                  "DEMO    D Start (guided: Pause/Resume) | A Abort and Park",
             "SYSTEM  O Open/Close Controller | I Next diagnostics",
             "        T Unlock tuning | UP/DOWN Select | +/- Edit | ENTER Apply",
             "        U Auto load | W Save | L Load | R Reset monitor counters",
@@ -1070,12 +1071,6 @@ private:
                          controller_indicator_ == Indicator::Tuning ? PairControllerTuning : PairGood, true);
         }
         sep();
-        draw_service_status(token, "R", s.radio);
-        if (s.radio.cpu.state == Health::Degraded || s.radio.cpu.state == Health::Failed)
-            token(cpu_label, PairWarning, true);
-        if (s.radio.ram.state == Health::Degraded || s.radio.ram.state == Health::Failed)
-            token(ram_label, PairError, true);
-        sep();
         draw_service_status(token, "E", s.engine);
         if (s.engine.cpu.state == Health::Degraded || s.engine.cpu.state == Health::Failed)
             token(cpu_label, PairWarning, true);
@@ -1083,6 +1078,12 @@ private:
             token(ram_label, PairError, true);
         sep();
         draw_service_status(token, "SNS", s.sensors);
+        sep();
+        draw_service_status(token, "R", s.radio);
+        if (s.radio.cpu.state == Health::Degraded || s.radio.cpu.state == Health::Failed)
+            token(cpu_label, PairWarning, true);
+        if (s.radio.ram.state == Health::Degraded || s.radio.ram.state == Health::Failed)
+            token(ram_label, PairError, true);
         if (!runner_label_.empty()) { sep(); token(runner_label_,PairWarning,true); }
         if (client_load_.active() && window && limit-x>static_cast<int>(client_load_text(true).size()+3)) {
             sep(); token(client_load_text(true),PairWarning,true);
@@ -1212,33 +1213,42 @@ private:
     }
 
     void draw_monitor(const ClientState &s, const sensors::ClientView &view,
+                      const controller::Snapshot &ctrl, bool ctrl_fresh,
                       int rows, int cols) const {
         if (rows < kMonitorMinRows || cols < kMonitorMinCols) {
-            draw_text(7, 1, cols - 2, "Monitor: resize to at least 70x17", PairWarning);
+            draw_text(7, 1, cols - 2, "Monitor: resize to at least 87x17", PairWarning);
             return;
         }
         draw_text(7, 1, cols - 2,
                   "INTERFERENCE MONITOR (M close)  " + drive_label_,
                   PairHeading, true);
-        // Fixed columns keep the table readable even on a 200-column terminal.
-        // 70 columns is sufficient: label + 3 x 16-character value columns.
-        constexpr int label_x = 1, radio_x = 19, engine_x = 36, sensor_x = 53;
-        constexpr int label_width = 17, value_width = 16;
-        draw_text(8, radio_x, value_width, "RADIO", PairHeading, true);
-        draw_text(8, engine_x, value_width, "ENGINE", PairHeading, true);
-        draw_text(8, sensor_x, value_width, "SENSORS", PairHeading, true);
+        // Use the same visual order as the Controller. QM describes the
+        // resource partition, not a fourth synthetic application worker.
+        constexpr int label_x=controller_ui::kTableLabelX, label_width=controller_ui::kTableLabelWidth,
+                      value_width=controller_ui::kTableValueWidth;
+        const auto &qm=ctrl.nodes[static_cast<unsigned>(controller::Target::Qm)];
+        const bool qm_fresh=ctrl_fresh && qm.age_ms!=0xffffffffu;
+        for (unsigned col=0;col<4;++col)
+            draw_text(8,controller_ui::display_x(col),value_width,controller::target_name(controller_ui::display_targets()[col]),PairHeading,true);
         auto line = [&](int row, const std::string &name,
                         const std::string &radio_value, const std::string &engine_value,
-                        const std::string &sensor_value) {
-            if (row >= rows)
-                return;
-            draw_text(row, label_x, label_width, name, PairMuted);
-            draw_text(row, radio_x, value_width, radio_value);
-            draw_text(row, engine_x, value_width, engine_value);
-            draw_text(row, sensor_x, value_width, sensor_value);
+                        const std::string &sensor_value, const std::string &qm_value="N/A") {
+            if (row >= rows) return;
+            draw_text(row,label_x,label_width,name,PairMuted);
+            for(unsigned col=0;col<4;++col) {
+                using T=controller::Target;
+                switch(controller_ui::display_targets()[col]) {
+                case T::Engine: draw_text(row,controller_ui::display_x(col),value_width,engine_value);break;
+                case T::Sensors: draw_text(row,controller_ui::display_x(col),value_width,sensor_value);break;
+                case T::Qm: draw_text(row,controller_ui::display_x(col),value_width,qm_value);break;
+                case T::Multimedia: draw_text(row,controller_ui::display_x(col),value_width,radio_value);break;
+                default: break;
+                }
+            }
         };
-        line(9,  "Service", availability_text(s.radio.availability),
-             availability_text(s.engine.availability), availability_text(s.sensors.availability));
+        line(9,  "Service / access", availability_text(s.radio.availability),
+             availability_text(s.engine.availability), availability_text(s.sensors.availability),
+             controller_ui::qm_resource_access(qm,ctrl_fresh));
         line(10, "CPU", health_text(s.radio.cpu), health_text(s.engine.cpu),
              health_text(s.sensors.cpu));
         line(11, "RAM", health_text(s.radio.ram), health_text(s.engine.ram),
@@ -1254,9 +1264,10 @@ private:
         line(16, "Allocated RAM", ram_text(s.radio), ram_text(s.engine),
              ram_text(s.sensors));
         line(17, "Last event", age_text(s.radio), age_text(s.engine), age_text(s.sensors));
-        line(18, "Health age", health_age_text(s.radio_health_seen, s.radio_health_at),
+        line(18, "Health / res age", health_age_text(s.radio_health_seen, s.radio_health_at),
              health_age_text(s.engine_health_seen, s.engine_health_at),
-             health_age_text(s.sensors_health_seen, s.sensors_health_at));
+             health_age_text(s.sensors_health_seen, s.sensors_health_at),
+             qm_fresh?std::to_string(qm.age_ms/1000u)+"."+std::to_string((qm.age_ms%1000u)/100u)+"s":"--");
         line(19, "Health seq", s.radio_health_seen ? std::to_string(s.radio_health_sequence) : "--",
              s.engine_health_seen ? std::to_string(s.engine_health_sequence) : "--",
              s.sensors_health_seen ? std::to_string(s.sensors_health_sequence) : "--");
@@ -1289,10 +1300,25 @@ private:
             distances = out.str();
         }
         line(21, "Ultrasonic (m)", "--", "--", distances);
-        if (rows > 23 && (rows>25 || presentation_notice_.empty()))
-            draw_text(23, 1, cols - 2,
-                      "Sensors: actual worker CPU, camera frame buffers (not RSS); (demo) = metadata", PairMuted);
-        if(rows>=24 && !presentation_notice_.empty()) draw_text(rows>25?25:22,1,cols-2,presentation_notice_,PairHeading,true);
+        // The resource configuration is Controller telemetry, not inferred
+        // from the worker counters above. Keep the same columns as Resource Guard.
+        if(rows>=28) {
+            using T=controller::Target;using K=controller::Knob;
+            auto resource=[&](T target,K knob){
+                const auto &n=ctrl.nodes[static_cast<unsigned>(target)];
+                const auto k=controller::index(knob);
+                return ctrl_fresh?controller_ui::with_status(knob,n.values[k],target,n.statuses[k]):std::string("--");
+            };
+            for(const auto &metric:std::array<std::pair<K,const char*>,3>{{
+                    {K::CpuWeight,"CPUWeight"},{K::Affinity,"Allowed CPUs"},{K::MemoryMax,"Memory max"}}}) {
+                const int row=metric.first==K::CpuWeight?22:metric.first==K::Affinity?23:24;
+                line(row,metric.second,resource(T::Multimedia,metric.first),resource(T::Engine,metric.first),
+                     resource(T::Sensors,metric.first),resource(T::Qm,metric.first));
+            }
+        }
+        if(rows>=24 && (rows>=28 || presentation_notice_.empty()))
+            draw_text(rows>=28?26:23,1,cols-2,"QM: resource access, not worker health; N/A = not applicable; -- = unknown",PairMuted);
+        if(rows>=24 && !presentation_notice_.empty()) draw_text(rows>=28?27:22,1,cols-2,presentation_notice_,PairHeading,true);
     }
 
 public:
@@ -1351,9 +1377,9 @@ public:
         erase();
         int height, width;
         getmaxyx(stdscr, height, width);
-        if (width < 80 || height < 24) {
+        if (width < controller_ui::kTableMinCols || height < 24) {
             draw_text(0, 1, width - 2,
-                      "Controller requires a terminal of at least 80x24", PairWarning);
+                      "Controller requires a terminal of at least 87x24", PairWarning);
             refresh(); return;
         }
         draw_text(0, 2, width - 4, "SYSTEM CONTROLLER / AUTOSD 10"+ (runner_label_.empty()?std::string{}:"  |  "+runner_label_) +
@@ -1370,21 +1396,21 @@ public:
                    "O Close  I Diagnostics  T Unlock tuning  Up/Down Select  ? Help"), PairMuted);
         if (client_load_.active()) draw_text(3, 2, width - 4, client_load_text(), PairWarning, true);
         else draw_text(3, 2, width - 4, "Input: "+drive_label_, PairMuted);
-        const int xs[4] = {23, 37, 51, 65};
+        constexpr int value_width=controller_ui::kTableValueWidth;
         draw_text(4, 2, 20, diagnostics ? (view.auto_enabled==1 && online && fresh ? "AUTO LOAD ON" : view.auto_enabled==0 && online && fresh ? "AUTO LOAD OFF" : "AUTO LOAD UNKNOWN") : "RESOURCE / STATUS", PairMuted);
         for (unsigned j=0; j<4; ++j)
-            draw_text(4, xs[j], 13,
-                      controller::target_name(static_cast<controller::Target>(j)), PairHeading, true);
+            draw_text(4, controller_ui::display_x(j), value_width,
+                      controller::target_name(controller_ui::display_targets()[j]), PairHeading, true);
         if(diagnostics==2) {
             draw_text(4,2,20,"SHARED MUTEX",PairMuted);
             auto row=[&](int line,const char *label,const auto &format) {
                 draw_text(line,2,20,label,PairMuted);
                 for(unsigned j=0;j<4;++j) {
-                    const auto &n=view.nodes[j]; const auto &m=n.shared_mutex;
-                    const bool supported=controller_ui::diagnostic_supported(static_cast<controller::Target>(j),
+                    const auto &n=view.nodes[controller_ui::display_node(j)]; const auto &m=n.shared_mutex;
+                    const bool supported=controller_ui::diagnostic_supported(controller_ui::display_targets()[j],
                         controller_ui::Diagnostic::SharedMutex);
                     const bool valid=controller_ui::diagnostic_fresh(n,online,fresh) && m.valid;
-                    draw_text(line,xs[j],13,!supported?"N/A":valid?format(m):"--");
+                    draw_text(line,controller_ui::display_x(j),value_width,!supported?"N/A":valid?format(m):"--");
                 }
             };
             row(5,"Mapping",[](const auto &m){return std::string(m.available?"AVAILABLE":"MISSING");});
@@ -1392,12 +1418,12 @@ public:
             draw_text(7,2,20,"Configured mode",PairMuted);
             draw_text(12,2,20,"Wait budget",PairMuted);
             for(unsigned j=0;j<4;++j) {
-                const auto &n=view.nodes[j]; const auto k=controller::index(controller::Knob::SharedMutex);
-                const bool supported=j==1||j==2;
+                const auto &n=view.nodes[controller_ui::display_node(j)]; const auto k=controller::index(controller::Knob::SharedMutex);
+                const bool supported=controller_ui::diagnostic_supported(controller_ui::display_targets()[j],controller_ui::Diagnostic::SharedMutex);
                 const bool valid=online&&fresh&&n.statuses[k]==controller::Status::Ok;
                 const auto mode=n.values[k];
-                draw_text(7,xs[j],13,!supported?"N/A":!valid?"--":mode==0?"OFF":mode==1?"BLOCKING":mode==2?"TIMED":"--",PairHeading,true);
-                draw_text(12,xs[j],13,!supported?"N/A":!valid?"--":mode==0?"N/A":mode==1?"UNBOUNDED":mode==2?"50 ms":"--");
+                draw_text(7,controller_ui::display_x(j),value_width,!supported?"N/A":!valid?"--":mode==0?"OFF":mode==1?"BLOCKING":mode==2?"TIMED":"--",PairHeading,true);
+                draw_text(12,controller_ui::display_x(j),value_width,!supported?"N/A":!valid?"--":mode==0?"N/A":mode==1?"UNBOUNDED":mode==2?"50 ms":"--");
             }
             row(8,"Wait ms",[](const auto &m){return std::to_string(m.wait_ms);});
             row(9,"Max wait ms",[](const auto &m){return std::to_string(m.max_wait_ms);});
@@ -1423,11 +1449,11 @@ public:
             auto row=[&](int line,const char *label,const auto &format,Diagnostic metric=Diagnostic::JobWindow) {
                 draw_text(line,2,20,label,PairMuted);
                 for (unsigned j=0;j<4;++j) {
-                    const auto &n=view.nodes[j]; const auto &d=n.cpu;
-                    const bool supported=controller_ui::diagnostic_supported(static_cast<controller::Target>(j),metric);
+                    const auto &n=view.nodes[controller_ui::display_node(j)]; const auto &d=n.cpu;
+                    const bool supported=controller_ui::diagnostic_supported(controller_ui::display_targets()[j],metric);
                     const bool valid=controller_ui::diagnostic_fresh(n,online,fresh) &&
                         (metric!=Diagnostic::JobWindow || d.window_valid);
-                    draw_text(line,xs[j],13,!supported?"N/A":valid?format(d):"--");
+                    draw_text(line,controller_ui::display_x(j),value_width,!supported?"N/A":valid?format(d):"--");
                 }
             };
             row(5,"CPU health",[&](const auto &d){return std::string(level(d.cpu_level));},Diagnostic::BasicHealth);
@@ -1455,34 +1481,38 @@ public:
                                 controller::Knob knob) {
             draw_text(line, 2, 20, label, PairMuted);
             for (unsigned j=0; j<4; ++j) {
-                const auto &n = view.nodes[j];
-                if(knob==controller::Knob::SharedMutex && (j==0 || j==3)) {
-                    draw_text(line,xs[j],13,"--");continue;
+                const auto &n = view.nodes[controller_ui::display_node(j)];
+                if(knob==controller::Knob::SharedMutex && !controller_ui::diagnostic_supported(controller_ui::display_targets()[j],controller_ui::Diagnostic::SharedMutex)) {
+                    draw_text(line,controller_ui::display_x(j),value_width,"--");continue;
                 }
-                draw_text(line, xs[j], 13,
+                draw_text(line, controller_ui::display_x(j), value_width,
                           controller_ui::with_status(knob, n.values[controller::index(knob)],
-                              static_cast<controller::Target>(j),
+                              controller_ui::display_targets()[j],
                               n.statuses[controller::index(knob)]));
             }
         };
         summary_line(5, "Memory max", controller::Knob::MemoryMax);
         summary_line(6, "CPUWeight", controller::Knob::CpuWeight);
         summary_line(7, "Allowed CPUs", controller::Knob::Affinity);
-        draw_text(8, 2, 18, "Health / events", PairMuted);
+        draw_text(8, 2, 20, "Health / access", PairMuted);
         for (unsigned j=0; j<4; ++j) {
-            const auto &n = view.nodes[j];
+            const auto &n = view.nodes[controller_ui::display_node(j)];
+            if(controller_ui::display_targets()[j]==controller::Target::Qm) {
+                draw_text(8,controller_ui::display_x(j),value_width,controller_ui::qm_resource_access(n,online&&fresh));
+                continue;
+            }
             const char *name = !n.available ? "OFFLINE" :
                 n.health == 4 ? "STALE" : n.health == 3 ? "FAILED" :
                 n.health == 2 ? "DEGRADED" : n.health == 1 ? "NORMAL" : "WAITING";
-            draw_text(8, xs[j], 13, name, n.health >= 2 ? PairWarning : PairGood);
+            draw_text(8, controller_ui::display_x(j), value_width, name, n.health >= 2 ? PairWarning : PairGood);
         }
-        draw_text(9, 2, 18, "Health age", PairMuted);
+        draw_text(9, 2, 20, "Health / res age", PairMuted);
         for (unsigned j=0; j<4; ++j) {
-            const auto age = view.nodes[j].age_ms;
+            const auto age = view.nodes[controller_ui::display_node(j)].age_ms;
             const auto text = age == 0xffffffffu ? "--" :
                     std::to_string(age / 1000u) + "." +
                     std::to_string((age % 1000u) / 100u) + "s";
-            draw_text(9, xs[j], 13, text);
+            draw_text(9, controller_ui::display_x(j), value_width, text);
         }
         summary_line(10, "Demo CPU ms", controller::Knob::DemoCpu);
         summary_line(11, "Demo RAM MiB", controller::Knob::DemoRam);
@@ -1753,20 +1783,21 @@ int main(int argc, char **argv) {
         return EXIT_SUCCESS;
     }
     std::string demo_name;
-    bool check_only=false, dump_only=false, presentation_main=false, presentation_drive=false, automatic=false;
+    bool check_only=false, dump_only=false, presentation_main=false, presentation_drive=false, automatic=false, guided=false;
     int exit_status=EXIT_SUCCESS;
     std::string exit_reason;
-    if (argc==3 && (std::strcmp(argv[1],"--demo")==0||std::strcmp(argv[1],"--check-demo")==0||
+    if (argc==3 && (std::strcmp(argv[1],"--demo")==0||std::strcmp(argv[1],"--demo-guided")==0||std::strcmp(argv[1],"--check-demo")==0||
                    std::strcmp(argv[1],"--dump-demo")==0||std::strcmp(argv[1],"--presentation-main")==0||
                    std::strcmp(argv[1],"--demo-automatic")==0||std::strcmp(argv[1],"--presentation-main-automatic")==0)) {
         demo_name=argv[2];check_only=std::strcmp(argv[1],"--check-demo")==0;
         dump_only=std::strcmp(argv[1],"--dump-demo")==0;
         presentation_main=std::strcmp(argv[1],"--presentation-main")==0||std::strcmp(argv[1],"--presentation-main-automatic")==0;
         automatic=std::strcmp(argv[1],"--demo-automatic")==0||std::strcmp(argv[1],"--presentation-main-automatic")==0;
+        guided=std::strcmp(argv[1],"--demo-guided")==0||std::strcmp(argv[1],"--presentation-main")==0;
     } else if (argc==2 && std::strcmp(argv[1],"--presentation-drive")==0) {
         presentation_drive=true;
     } else if (argc!=1) {
-        std::cerr<<"Usage: multimedia-client [--set-controller-password | --list-demos | --demo FILE | --demo-automatic FILE | --check-demo FILE | --dump-demo FILE]\n";
+        std::cerr<<"Usage: multimedia-client [--set-controller-password | --list-demos | --demo FILE | --demo-guided FILE | --demo-automatic FILE | --check-demo FILE | --dump-demo FILE]\n";
         return EXIT_FAILURE;
     }
     std::vector<demo_runner::Step> demo_steps; std::string demo_error;
@@ -1790,7 +1821,23 @@ int main(int argc, char **argv) {
         demo_steps.push_back({at,"HANDOFF",fixed});
     }
     const bool demo_loaded=!demo_steps.empty();
-    demo_runner::Runner runner(std::move(demo_steps));
+    // Optional, run-specific audio notifications. This is only an output
+    // channel in QM; it cannot authorize host actions or accept commands.
+    int chapter_fd=-1;
+    if(presentation_main && automatic) {
+        if(const char *id=std::getenv("AUTO_APPS_PRESENTATION_RUN_ID")) {
+            const std::string token(id);
+            if(token.size()!=32 || !std::all_of(token.begin(),token.end(),[](char c){
+                return (c>='0'&&c<='9')||(c>='a'&&c<='f');
+            })) {std::cerr<<"Invalid presentation run ID\n";return EXIT_FAILURE;}
+            const std::string path="/tmp/auto-apps-presentation-"+token+".events";
+            chapter_fd=open(path.c_str(),O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
+            if(chapter_fd<0) {std::cerr<<"Cannot create presentation event channel\n";return EXIT_FAILURE;}
+        }
+    }
+    bool chapter_event_error=false;
+    const bool unattended=demo_loaded && !guided;
+    demo_runner::Runner runner(std::move(demo_steps),unattended);
     if (!setup_vsomeip()) {
         std::cerr << "Couldn't initialize the multimedia client\n";
         return EXIT_FAILURE;
@@ -1841,6 +1888,9 @@ int main(int argc, char **argv) {
         measurement::Client measurements(measurement_inbox,send_measurement);
         bool auto_auth_pending=false,auto_auth_started=false;
         demo_runner::Time auto_auth_due{};
+        demo_runner::Ms auto_auth_anchor{};
+        std::string pending_chapter, render_chapter;
+        demo_runner::Ms render_chapter_anchor{};
         demo_runner::Time hold_started{};
         bool hold_active=false;
         std::string rendered_view, held_view;
@@ -1848,12 +1898,16 @@ int main(int argc, char **argv) {
             // stdout/stderr are redirected by Terminal to the client log, not the UI.
             std::clog<<"PRESENTATION TRACE monotonic_ms="<<std::chrono::duration_cast<demo_runner::Ms>(now.time_since_epoch()).count()
                 <<" timeline_ms="<<runner.elapsed(now).count()<<" "<<event<<" "<<detail<<std::endl;
+            if(chapter_fd>=0 && event=="CHAPTER_READY") {
+                const std::string line=detail+"\n";
+                if(write(chapter_fd,line.data(),line.size())!=static_cast<ssize_t>(line.size())) chapter_event_error=true;
+            }
         };
         auto script_abort=[&](std::string why) {
             trace(demo_runner::Clock::now(),"ABORT",why);
             script_error=why; runner.abort(); sync_label.clear();
             script_set={}; script_profile=false; handoff=false; slides.reset();
-            hold_active=false;auto_auth_pending=false;auto_auth_started=false;if(controller_gate.prompting())controller_gate.cancel();measurements.cancel(demo_runner::Clock::now());script_notice="Presentation aborted: "+why;
+            hold_active=false;pending_chapter.clear();render_chapter.clear();auto_auth_pending=false;auto_auth_started=false;if(controller_gate.prompting())controller_gate.cancel();measurements.cancel(demo_runner::Clock::now());script_notice="Presentation aborted: "+why;
             if(profiles.open()) profiles.cancel();
             journey.manual(drive::Mode::Parking);
             drive_session.select(journey.mode(),true);
@@ -1867,6 +1921,7 @@ int main(int argc, char **argv) {
         std::uint64_t rendered_sensor_generation = static_cast<std::uint64_t>(-1);
         bool redraw = true;
         auto last_rendered = std::chrono::steady_clock::time_point{};
+        const auto start_deadline=demo_runner::Clock::now()+std::chrono::seconds(60);
         while (running.load()) {
             ClientState before_input;
             {
@@ -1999,10 +2054,20 @@ int main(int argc, char **argv) {
             }
             redraw|=slides.poll(key_now,before_input.radio.availability==Availability::Available);
             if(!slides.error().empty() && (runner.active()||runner.state()==demo_runner::Runner::State::Paused))script_abort(slides.error());
-            if((presentation_drive||automatic) && !drive_autostarted && runner.state()==demo_runner::Runner::State::Ready && drive_ready && actual_mode==drive::Mode::Parking &&
-                before_input.motion.stopped && before_input.radio.availability==Availability::Available) {
-                drive_autostarted=true;runner.toggle(key_now);redraw=true;
+            if((presentation_drive||automatic) && !drive_autostarted && runner.state()==demo_runner::Runner::State::Ready) {
+                const bool ready=drive_ready && actual_mode==drive::Mode::Parking && before_input.motion.stopped &&
+                    before_input.radio.availability==Availability::Available && (presentation_drive ||
+                    (script_ctrl_fresh && before_input.volume_received && before_input.radio_health_seen &&
+                     before_input.engine_health_seen && before_input.sensors_health_seen &&
+                     before_input.sensors.availability==Availability::Available));
+                if(ready) {
+                    drive_autostarted=true;runner.toggle(key_now);trace(key_now,"START_OR_RESUME","automatic");
+                    if(!presentation_drive) {render_chapter="CLIENT_START";render_chapter_anchor=demo_runner::Ms(0);}
+                    redraw=true;
+                } else if(key_now>=start_deadline) script_abort("automatic start: no confirmed PARK and ready services within 60s");
             }
+            if(chapter_event_error && runner.state()!=demo_runner::Runner::State::Aborted)
+                script_abort("presentation audio event channel failed");
             if((presentation_drive || presentation_main || automatic) && runner.state()==demo_runner::Runner::State::Aborted) {
                 exit_status=EXIT_FAILURE;exit_reason=script_error.empty()?"Presentation aborted":script_error;running.store(false);
             }
@@ -2070,8 +2135,9 @@ int main(int argc, char **argv) {
             // D/A are physical-only runner controls, outside text/modal input.
             // Only scripted VIEW/TUNE may use the demo default credential.
             if (controller_gate.prompting() && runner.active() && !auto_auth_pending) {
-                sync_label="OPERATOR_AUTH";
-                runner.pause(key_now);trace(key_now,"PAUSE_AUTH",sync_label);redraw=true;
+                if(unattended) script_abort("unexpected interactive authentication");
+                else {sync_label="OPERATOR_AUTH"; runner.pause(key_now);trace(key_now,"PAUSE_AUTH",sync_label);}
+                redraw=true;
             }
             const bool text_entry=controller_gate.prompting()||profiles.mode()==controller_ui::Profiles::Mode::Name;
             const bool physical_stop=!text_entry&&result==OK&&(key==L's'||key==L'S');
@@ -2082,8 +2148,8 @@ int main(int argc, char **argv) {
             // The Root fault-test client has one fixed task. Any operator
             // input (except resize) cancels it rather than changing the
             // driving state while the supervisor is preparing the fault.
-            if(presentation_drive && result!=ERR && !(result==KEY_CODE_YES&&key==KEY_RESIZE)) {
-                script_abort("operator cancelled fault test");result=ERR;redraw=true;
+            if((presentation_drive || (unattended && runner.active())) && result!=ERR && !(result==KEY_CODE_YES&&key==KEY_RESIZE)) {
+                script_abort(presentation_drive?"operator cancelled fault test":"operator cancelled automatic demo");result=ERR;redraw=true;
             } else if (!text_entry && result==OK && (key==L'a'||key==L'A')) {
                 if (demo_loaded) {
                     runner.abort(); sync_label.clear(); script_set={}; script_profile=false; handoff=false; slides.reset();measurements.cancel(demo_runner::Clock::now());hold_active=false; journey.manual(drive::Mode::Parking);
@@ -2110,12 +2176,22 @@ int main(int argc, char **argv) {
                     redraw=true;
                 }
                 result=ERR;
-            } else if (result==ERR && runner.time_due(key_now) && !controller_gate.prompting()) {
+            } else if (result==ERR && runner.time_due(key_now) && !controller_gate.prompting() && (render_chapter.empty() ||
+                        (runner.peek()->at==render_chapter_anchor &&
+                         ((render_chapter=="CPU" && runner.peek()->key=="SLIDE:cpu") ||
+                          (render_chapter=="PROFILES" && runner.peek()->key=="VIEW:RESOURCE") ||
+                          (render_chapter=="DEPLOYMENT" && runner.peek()->key=="SLIDE:deployment"))))) {
                 const auto action=runner.peek()->key;
                 const bool fixed=runner.peek()->fixed_timeline;
-                const bool late=fixed && runner.pause_if_late(key_now);
-                if(late) {sync_label="LATE "+action+" @"+std::to_string(runner.peek()->at.count()/1000)+"s";
-                    trace(key_now,"PAUSE_LATE",sync_label);redraw=true;}
+                const bool late=(fixed||unattended) && runner.pause_if_late(key_now);
+                if(late) {
+                    const auto why="LATE "+action+" @"+std::to_string(runner.peek()->at.count()/1000)+"s";
+                    if(unattended) {
+                        if(runner.recover_late(key_now)) trace(key_now,"AUTO_RESYNC",why);
+                        else script_abort(why+"; chapter timing budget exceeded");
+                    } else {sync_label=why;trace(key_now,"PAUSE_LATE",sync_label);}
+                    redraw=true;
+                }
                 const bool transport_settled=drive_ready && !drive_session.awaiting_telemetry(session_mode) &&
                     (actual_mode!=drive::Mode::Halt || before_input.motion.stopped);
                 // A background SET may keep the monitor or diagnostics on screen.
@@ -2142,8 +2218,10 @@ int main(int argc, char **argv) {
                         if(demo_runner::hold_action(next_key,hold_seconds)) {hold_active=false;}
                         else if(demo_runner::sync_action(next_key)) {
                             sync_label=next_key=="SYNC"?"MANUAL":next_key.substr(5);
-                            runner.pause_at(key_now,demo_runner::Ms(planned));trace(key_now,"SYNC",sync_label);
-                            if(automatic){runner.toggle(key_now);sync_label.clear();}
+                            trace(key_now,"SYNC",sync_label);
+                            if(unattended) {
+                                render_chapter=sync_label;render_chapter_anchor=demo_runner::Ms(planned);sync_label.clear();
+                            } else runner.chapter(key_now,demo_runner::Ms(planned));
                         }
                         else if(mm_slide::action(next_key,slide_request,prefetch)) {
                             // Pin generations started in this run. An untouched cell
@@ -2204,10 +2282,14 @@ int main(int argc, char **argv) {
                                 if(chapter) {
                                     trace(key_now,"CUE","planned_ms="+std::to_string(planned)+" SYNC:CONTROLLER_PIN");
                                     sync_label="CONTROLLER_PIN";trace(key_now,"SYNC",sync_label);
-                                    if(automatic&&!controller_gate.prompting()){runner.toggle(key_now);sync_label.clear();}
+                                    if(unattended) {
+                                        if(controller_gate.prompting()) {pending_chapter=sync_label;auto_auth_anchor=demo_runner::Ms(planned);}
+                                        else {render_chapter=sync_label;render_chapter_anchor=demo_runner::Ms(planned);}
+                                        sync_label.clear();
+                                    }
                                 } else if(controller_gate.prompting()) {
-                                    sync_label="OPERATOR_AUTH";runner.pause_at(key_now,demo_runner::Ms(planned));
-                                    trace(key_now,"PAUSE_AUTH",sync_label);
+                                    if(unattended) {auto_auth_anchor=demo_runner::Ms(planned);pending_chapter.clear();}
+                                    else {sync_label="OPERATOR_AUTH";runner.pause_at(key_now,demo_runner::Ms(planned));trace(key_now,"PAUSE_AUTH",sync_label);}
                                 }
                             } else {
                                 controller_gate.close();controller_diagnostics=0;
@@ -2224,10 +2306,14 @@ int main(int argc, char **argv) {
                                 if(chapter) {
                                     trace(key_now,"CUE","planned_ms="+std::to_string(planned)+" SYNC:TUNING_PIN");
                                     sync_label="TUNING_PIN";trace(key_now,"SYNC",sync_label);
-                                    if(automatic&&!controller_gate.prompting()){runner.toggle(key_now);sync_label.clear();}
+                                    if(unattended) {
+                                        if(controller_gate.prompting()) {pending_chapter=sync_label;auto_auth_anchor=demo_runner::Ms(planned);}
+                                        else {render_chapter=sync_label;render_chapter_anchor=demo_runner::Ms(planned);}
+                                        sync_label.clear();
+                                    }
                                 } else if(controller_gate.prompting()) {
-                                    sync_label="OPERATOR_AUTH";runner.pause_at(key_now,demo_runner::Ms(planned));
-                                    trace(key_now,"PAUSE_AUTH",sync_label);
+                                    if(unattended) {auto_auth_anchor=demo_runner::Ms(planned);pending_chapter.clear();}
+                                    else {sync_label="OPERATOR_AUTH";runner.pause_at(key_now,demo_runner::Ms(planned));trace(key_now,"PAUSE_AUTH",sync_label);}
                                 }
                             }
                         } else if(next_key=="RESET") {
@@ -2267,6 +2353,7 @@ int main(int argc, char **argv) {
             } else if (runner.active() && result!=ERR && !(result==KEY_CODE_YES&&key==KEY_RESIZE)) {
                 // Physical interaction pauses the timeline before dispatch.
                 if(measurements.active()) {script_abort("measurement interrupted by operator");result=ERR;}
+                else if(unattended) {script_abort("operator cancelled automatic demo");result=ERR;}
                 else {runner.pause(key_now);sync_label="OPERATOR";hold_active=false;trace(key_now,"PAUSE","physical input");}
                 redraw=true;
             }
@@ -2292,7 +2379,14 @@ int main(int argc, char **argv) {
                                 auto_auth_pending=auto_auth_started=false;
                                 if(decision!=controller_auth::Result::Success)script_abort("automatic demo PIN rejected; use the documented demo credential or interactive mode");
                                 else {controller_editing=false;trace(key_now,"AUTH_CONFIRMED","local demo authentication");
-                                    if(automatic || sync_label=="OPERATOR_AUTH"){runner.toggle(demo_runner::Clock::now());sync_label.clear();}}
+                                    if(unattended) {
+                                        // Named audio starts only after successful verification.
+                                        // An un-named challenge has no chapter to re-anchor.
+                                        if(!pending_chapter.empty()) {
+                                            render_chapter=pending_chapter;render_chapter_anchor=auto_auth_anchor;pending_chapter.clear();
+                                        }
+                                        sync_label.clear();
+                                    } else if(sync_label=="OPERATOR_AUTH") {runner.toggle(demo_runner::Clock::now());sync_label.clear();}}
                             } else if(key_now-auto_auth_due>std::chrono::seconds(15))script_abort("automatic demo PIN verification timed out");
                         }
                         redraw=true;
@@ -2558,12 +2652,12 @@ int main(int argc, char **argv) {
                 redraw = true;
             }
 
-            if (injected && controller_gate.prompting()) runner.pause(key_now);
+            if (injected && controller_gate.prompting() && !unattended) runner.pause(key_now);
             // Do not complete a script at the instant its last key is emitted:
             // first allow the mode request / profile operation to finish.
             if (!injected && !script_set.serial && !script_profile && !drive_session.awaiting_telemetry(session_mode) &&
                        (actual_mode!=drive::Mode::Halt || before_input.motion.stopped) && !command_pending && !profiles.open() &&
-                !controller_gate.prompting()&&!slides.loading()&&!measurements.active()) redraw|=runner.finish();
+                !controller_gate.prompting()&&render_chapter.empty()&&!slides.loading()&&!measurements.active()) redraw|=runner.finish();
             if(handoff && runner.state()==demo_runner::Runner::State::Done && presentation_main) {
                 if(drive_ready && actual_mode==drive::Mode::Parking && before_input.motion.stopped) {
                     exit_status=42;running.store(false);
@@ -2582,7 +2676,7 @@ int main(int argc, char **argv) {
                     sync_notice="SYNC "+label+(controller_gate.prompting()?" | Authentication pending; D + CURRENT clip after confirmation":" | D + CURRENT clip");
                 else sync_notice="SYNC "+label+(controller_gate.prompting()?" | Automatic PIN; after confirmation D + audio ":" | D + audio ")+label;
             }
-            const std::string demo_label=(presentation_drive && runner.state()==demo_runner::Runner::State::Done ?
+            const std::string demo_label=(auto_auth_pending && unattended ? "DEMO:WAIT AUTH" : presentation_drive && runner.state()==demo_runner::Runner::State::Done ?
                 "FAULT:DRIVING (QM stop pending)" : runner.status_label())+(paused&&!sync_label.empty()?" "+sync_label:"")+(script_error.empty()?"":" "+script_error)+
                 (handoff && runner.state()==demo_runner::Runner::State::Done && !presentation_main?" (Root tail not run)":"");
             const std::string drive_warning=!drive_session.error().empty()?"DRV:"+drive_session.error():
@@ -2743,7 +2837,12 @@ int main(int argc, char **argv) {
                 }
             } else if (redraw || snapshot.generation != rendered_generation ||
                        (monitor_visible && now - last_rendered >= std::chrono::seconds(1))) {
-                terminal.render(snapshot, monitor_visible, sensor_snapshot);
+                // Read the current Controller snapshot for QM resource access,
+                // independent of interactive Controller authentication.
+                controller::Snapshot monitor_ctrl; bool monitor_ctrl_fresh;
+                {std::lock_guard<std::mutex> lock(controller_mutex);
+                    monitor_ctrl=controller_state;monitor_ctrl_fresh=controller_online && controller_seen && now-controller_received_at<=std::chrono::seconds(4);}
+                terminal.render(snapshot, monitor_visible, sensor_snapshot,monitor_ctrl,monitor_ctrl_fresh);
                 rendered_generation = snapshot.generation;
                 last_rendered = now;
                 redraw = false;
@@ -2751,6 +2850,23 @@ int main(int argc, char **argv) {
             if(actual_view!=rendered_view && !redraw) {
                 rendered_view=actual_view;
                 if(demo_loaded && (runner.active()||runner.state()==demo_runner::Runner::State::Paused)) trace(now,"VIEW_RENDER",rendered_view);
+            }
+            if(unattended && runner.active() && !render_chapter.empty()) {
+                // The chapter is a machine event, not an operator gate. Fail
+                // closed rather than narrating an absent/obscured display.
+                bool expected=!redraw && actual_view!="SMALL_TERMINAL" && actual_view!="AUTH" && actual_view!="SLIDE_PENDING";
+                if(render_chapter=="CONTROLLER_PIN") expected=expected && actual_view=="CPU";
+                if(render_chapter=="TUNING_PIN" || render_chapter=="PROFILES") expected=expected && actual_view=="RESOURCE";
+                if(render_chapter=="TUNING_PIN") expected=expected && controller_gate.can_tune(tuning_available);
+                if(render_chapter=="ROOT_HANDOFF") expected=expected && drive_ready && actual_mode==drive::Mode::Parking && before_input.motion.stopped;
+                if(render_chapter=="CPU") expected=expected && actual_view=="SLIDE:cpu";
+                if(render_chapter=="DEPLOYMENT") expected=expected && actual_view=="SLIDE:deployment";
+                if(expected) {
+                    const auto confirmed=demo_runner::Clock::now();
+                    runner.chapter(confirmed,render_chapter_anchor);
+                    trace(confirmed,"CHAPTER_READY",render_chapter);render_chapter.clear();
+                } else if(runner.elapsed(now)-render_chapter_anchor>std::chrono::seconds(20))
+                    script_abort("chapter display unavailable: "+render_chapter);
             }
         }
 
@@ -2799,5 +2915,6 @@ int main(int argc, char **argv) {
     } // Restore the terminal before the original DLT shutdown workaround.
     if(!exit_reason.empty()) std::cerr<<exit_reason<<'\n';
     std::fflush(nullptr);
+    if(chapter_fd>=0) close(chapter_fd);
     _exit(exit_status);
 }

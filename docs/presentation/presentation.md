@@ -8,18 +8,17 @@ waits and the obsolete pre-verification fault paragraph. See audio-chapters.md,
 narration-timing.md and audio-chapters/recording-cuts.json.
 On an isolated AutoSD target from Root, use matching Root/QM files:
   radio --presentation presentation.md --check
-  radio --presentation presentation.md --allow-qm-stop --guided
-Show the intro slides; start CLIENT_START together with D at DEMO:READY.
-Disable automatic playback of the next clip. At a named client gate wait for
-the displayed state (automatic demo PIN verification if needed), start the named clip and press D.
-At ROOT_HANDOFF press D without audio. At Root gates start the indicated clip
-and press Enter. Do not press any key during driving/fault injection. The
-EVIDENCE clip is permitted only after PRESENTATION:PASS; otherwise use the
-NOT_VERIFIED alternative. The final two clips are manually advanced.
-Unexpected LATE is not a chapter boundary: stop the current clip, align to the
-shown nominal time and resume, or abort. Never pause a measurement to catch up.
+  radio --presentation presentation.md --allow-qm-stop
+With narration, launch from the workstation:
+  python3 tools/auto-apps-presentation presentation.md --remote root@TARGET --audio-dir ./prepared-audio --allow-qm-stop
+The script starts, authenticates, selects audio chapters, displays Root and QM
+containers, runs the fault experiment and shows the verified result and summary.
+No D, Enter or manual PIN is required; any key in the automatic client cancels.
+Only explicit --guided mode retains the manual gates for debugging.
+The EVIDENCE and SUMMARY clips are allowed only after verified fallback.
+An unexpected failure aborts; do not play success audio after a failed run.
 The live vehicle and watchdog do not stop with the presentation clock.
-All time offsets are relative to D and exclude operator gates. Prepared clips
+All time offsets are nominal relative to CLIENT_START and exclude chapter transition latency. Prepared clips
 have calibrated slot lengths; paragraph markers are approximate, not SSML or
 extra pauses. Do not speak them. The Root phase leaves QM stopped; restore it
 from Root after the presentation. No safety certification is claimed.
@@ -66,7 +65,7 @@ at 64 DRIVE:SLOW
 at 66 WAIT:SLOW
 ```
 
-<!-- SYNC (not spoken): CLIENT_START: At DEMO:READY, start CLIENT_START and press D together. -->
+<!-- AUTO SYNC (not spoken): CLIENT_START: Automatic start when PARK and services are ready; play CLIENT_START at CHAPTER_READY. -->
 
 <!-- Approx. speech anchor D+0.46s; CLIENT_START +0.46s. -->
 
@@ -225,7 +224,7 @@ Opening the Controller requires local authentication.
 
 <!-- PAUSE ~1.9s (already included in prepared audio; not spoken). -->
 
-<!-- SYNC (not spoken): CONTROLLER_PIN: At SYNC CONTROLLER_PIN, wait for automatic demo PIN verification; when the CPU view is visible, start CONTROLLER_PIN and press D. -->
+<!-- AUTO SYNC (not spoken): CONTROLLER_PIN: Verify demo PIN automatically if needed; start CONTROLLER_PIN when CPU view is rendered. -->
 
 <!-- Approx. speech anchor D+278.44s; CONTROLLER_PIN +0.44s. -->
 
@@ -278,7 +277,7 @@ The Resource Guard is initially read-only. We already authenticated to inspect i
 
 <!-- PAUSE ~2.9s (already included in prepared audio; not spoken). -->
 
-<!-- SYNC (not spoken): TUNING_PIN: At SYNC TUNING_PIN, wait for automatic demo PIN verification; when tuning is unlocked, start TUNING_PIN and press D. -->
+<!-- AUTO SYNC (not spoken): TUNING_PIN: Verify demo PIN automatically if needed; start TUNING_PIN when unlocked Resource view is rendered. -->
 
 <!-- Approx. speech anchor D+375.41s; TUNING_PIN +0.41s. -->
 
@@ -299,12 +298,13 @@ I raise Multimedia’s peak CPU budget to fifty milliseconds. With radio-only pl
 <!-- Nominal scene 07:01–07:29 from D. -->
 
 ```auto-apps-demo
-at 421 SYNC:CPU
+at 417 PREFETCH:SLIDE:cpu
 at 421 SLIDE:cpu
+at 421 SYNC:CPU
 at 423 HOLD:6
 ```
 
-<!-- SYNC (not spoken): CPU: At SYNC CPU, start CPU and press D. No operator input during measurements. -->
+<!-- AUTO SYNC (not spoken): CPU: Start CPU when its overview slide is rendered; no operator input. -->
 
 <!-- Approx. speech anchor D+421.26s; CPU +0.26s. -->
 
@@ -430,7 +430,7 @@ at 654 BG:SET:MULTIMEDIA:CPU_MS:100
 at 655 HOLD:6
 ```
 
-<!-- SYNC (not spoken): MUTEX: At SYNC MUTEX, start MUTEX and press D. -->
+<!-- AUTO SYNC (not spoken): MUTEX: Start MUTEX at the automatic chapter anchor. -->
 
 <!-- Approx. speech anchor D+635.48s; MUTEX +0.48s. -->
 
@@ -485,8 +485,8 @@ I remove both lock dependencies and restore Multimedia’s earlier budget. CPU p
 <!-- Nominal scene 12:44–13:50 from D. -->
 
 ```auto-apps-demo
-at 764 SYNC:PROFILES
 at 764 VIEW:RESOURCE
+at 764 SYNC:PROFILES
 at 767 SAVE:presentation-isolated
 at 768 HOLD:6
 at 781 LOAD:presentation-baseline
@@ -495,7 +495,7 @@ at 803 LOAD:presentation-isolated
 at 804 HOLD:6
 ```
 
-<!-- SYNC (not spoken): PROFILES: At SYNC PROFILES, start PROFILES and press D. -->
+<!-- AUTO SYNC (not spoken): PROFILES: Start PROFILES when the Resource view is rendered. -->
 
 <!-- Approx. speech anchor D+764.33s; PROFILES +0.33s. -->
 
@@ -516,8 +516,9 @@ Finally I reload the isolated profile. On Root these profiles are text files und
 <!-- Nominal scene 13:50–14:55 from D. -->
 
 ```auto-apps-demo
-at 830 SYNC:DEPLOYMENT
+at 826 PREFETCH:SLIDE:deployment
 at 830 SLIDE:deployment
+at 830 SYNC:DEPLOYMENT
 at 832 HOLD:6
 at 860 PREFETCH:SLIDE:fallback
 at 865 SLIDE:fallback
@@ -525,7 +526,7 @@ at 867 HOLD:6
 at 894 WAIT:PARK
 ```
 
-<!-- SYNC (not spoken): DEPLOYMENT: At SYNC DEPLOYMENT, start DEPLOYMENT and press D. -->
+<!-- AUTO SYNC (not spoken): DEPLOYMENT: Start DEPLOYMENT when the deployment slide is rendered. -->
 
 <!-- Approx. speech anchor D+830.40s; DEPLOYMENT +0.40s. -->
 
@@ -547,7 +548,7 @@ at 895 HOST:ROOT
 at 909 HOST:QM
 ```
 
-<!-- SYNC (not spoken): ROOT: At SYNC ROOT_HANDOFF, finish DEPLOYMENT and press D without audio. At [SYNC ROOT] with the Root list visible, start ROOT and press Enter. -->
+<!-- AUTO SYNC (not spoken): ROOT: After confirmed PARK and designated handoff exit, show Root list and start ROOT. -->
 
 <!-- Approx. speech anchor D+895.44s; ROOT +0.44s. -->
 
@@ -555,7 +556,7 @@ Here are the containers running in Root. Notice that Engine, Sensors and Control
 
 <!-- PAUSE ~3.4s (already included in prepared audio; not spoken). -->
 
-<!-- SYNC (not spoken): QM: At [SYNC QM] with QM list visible, start QM and press Enter. -->
+<!-- AUTO SYNC (not spoken): QM: Show QM list and start QM. -->
 
 <!-- Approx. speech anchor D+909.42s; QM +0.42s. -->
 
@@ -573,7 +574,7 @@ at 956 HOST:STOP_QM
 at 957 HOST:JOURNAL
 ```
 
-<!-- SYNC (not spoken): DRIVE: At [SYNC DRIVE], start DRIVE and press Enter. After that, no terminal input. Wait silently after the clip; QM stop follows automatically. -->
+<!-- AUTO SYNC (not spoken): DRIVE: Start DRIVE at the guarded driving-client launch; stop QM only after its slot and confirmed motion. -->
 
 <!-- Approx. speech anchor D+934.51s; DRIVE +0.51s. -->
 
@@ -581,7 +582,7 @@ We launch a fresh driving-only client from confirmed PARK. The supervisor must o
 
 <!-- PAUSE ~3.8s (already included in prepared audio; not spoken). -->
 
-<!-- SYNC (not spoken): EVIDENCE: Only when PRESENTATION:PASS and [SYNC EVIDENCE] appear, start EVIDENCE; no key. On failure or no result, use NOT_VERIFIED. -->
+<!-- AUTO SYNC (not spoken): EVIDENCE: Start EVIDENCE only after PRESENTATION:PASS; otherwise skip success narration. -->
 
 <!-- Event-triggered EVIDENCE +0.41s. -->
 
@@ -591,7 +592,7 @@ The Root journal now supplies the evidence. Look for the lease-expiry message, s
 
 ![Summary](../images/presentation-summary.svg)
 
-<!-- SYNC (not spoken): SUMMARY: After EVIDENCE, show summary illustration and start SUMMARY. -->
+<!-- AUTO SYNC (not spoken): SUMMARY: Show the Root-side summary and play SUMMARY after EVIDENCE. -->
 
 <!-- Event-triggered SUMMARY +0.52s. -->
 

@@ -86,18 +86,39 @@ inline bool parse(std::istream &in,bool markdown,std::vector<Step> &out,std::str
 class Runner {
 public:
     enum class State { Ready, Running, Paused, Done, Aborted };
-    explicit Runner(std::vector<Step> steps):steps_(std::move(steps)) {}
+    explicit Runner(std::vector<Step> steps, bool unattended=false):steps_(std::move(steps)), unattended_(unattended) {}
     State state() const { return state_; }
     std::size_t next() const { return index_; }
     std::size_t size() const { return steps_.size(); }
     bool active() const { return state_==State::Running; }
     const Step* peek() const { return index_<steps_.size()?&steps_[index_]:nullptr; }
     bool time_due(Time now) const { return active() && peek() && now-origin_>=peek()->at; }
-    // A late cue must be acknowledged by the presenter, not replayed.
-    // A bounded wait already in progress is handled by defer/release.
+    // Guided mode can be re-synchronized manually; unattended mode never
+    // enters a human gate. A small overrun can consume a bounded amount of
+    // chapter slack; a larger delay is an explicit failure.
+    bool late(Time now) const {
+        return time_due(now) && !waiting_ && !sync_action(peek()->key) &&
+               now-origin_-peek()->at>std::chrono::seconds(2);
+    }
     bool pause_if_late(Time now) {
-        if (!time_due(now) || waiting_ || sync_action(peek()->key) || now-origin_-peek()->at<=std::chrono::seconds(2)) return false;
-        origin_=now-peek()->at; pause(now); return true;
+        if (!late(now)) return false;
+        if (!unattended_) {origin_=now-peek()->at; pause(now);}
+        return true;
+    }
+    // A bounded late recovery shifts the next cue, never replays a burst.
+    // Cap the sum within each chapter to avoid accumulating unbounded drift.
+    bool recover_late(Time now) {
+        if(!unattended_ || !late(now)) return false;
+        auto delay=std::chrono::duration_cast<Ms>(now-origin_-peek()->at);
+        if(chapter_slip_+delay>std::chrono::seconds(5)) return false;
+        chapter_slip_+=delay;origin_=now-peek()->at;return true;
+    }
+    // A chapter boundary is an automatic re-anchor, not a PAUSE. Only
+    // guided mode needs D. No late backlog is replayed across chapters.
+    void chapter(Time now,Ms anchor) {
+        if (!active()) return;
+        if (unattended_) {origin_=now-anchor;chapter_slip_=Ms(0);}
+        else pause_at(now,anchor);
     }
     bool waiting() const { return waiting_; }
     bool defer(Time now) {
@@ -121,9 +142,9 @@ public:
     void toggle(Time now) {
         if (state_==State::Running) pause(now);
         else if (state_==State::Paused) { origin_+=now-paused_; if(waiting_) wait_started_+=now-paused_; state_=State::Running; }
-        else if (!steps_.empty()) { index_=0; waiting_=false; origin_=now; state_=State::Running; }
+        else if (!steps_.empty()) { index_=0; waiting_=false; chapter_slip_=Ms(0);origin_=now; state_=State::Running; }
     }
-    void pause(Time now) { if (active()) {paused_=now;state_=State::Paused;} }
+    void pause(Time now) { if (active()) {if(unattended_) {abort();return;} paused_=now;state_=State::Paused;} }
     // Explicit, already dispatched synchronization anchor: absorb any
     // earlier bounded delay, freeze exactly at the authored audio offset.
     void pause_at(Time now,Ms anchor) {
@@ -137,7 +158,8 @@ public:
         // A scheduling stall must not replay several stale cues in a burst.
         // Re-anchor to the next cue and require a presenter resume.
         if (!waited && !sync_action(steps_[index_].key) && now-origin_-steps_[index_].at>std::chrono::seconds(2)) {
-            origin_=now-steps_[index_].at; pause(now); return false;
+            if(!unattended_) {origin_=now-steps_[index_].at; pause(now);}
+            return false;
         }
         key=steps_[index_++].key;
         // Caller acknowledges last key by calling finish() after dispatch.
@@ -145,13 +167,15 @@ public:
     }
     // A named authentication chapter immediately follows its VIEW/TUNE at
     // the same offset. Consume it before displaying the PIN dialog (if any),
-    // so a previously granted session still pauses once, never twice.
+    // so guided mode pauses once, never twice. Unattended mode re-anchors
+    // after the actual authentication result.
     bool consume_auth_sync(Time now,Ms anchor,const std::string &name) {
         if(!active() || !peek() || !peek()->fixed_timeline || peek()->at!=anchor ||
            peek()->key!="SYNC:"+name || !time_due(now)) return false;
         std::string key;
         if(!due(now,key)) return false;
-        pause_at(now,anchor);return true;
+        if(!unattended_) pause_at(now,anchor);
+        return true;
     }
     bool finish() { if (active()&&index_==steps_.size()) {state_=State::Done;return true;} return false; }
 private:
@@ -160,5 +184,7 @@ private:
     std::size_t index_=0;
     Time origin_{},paused_{},wait_started_{};
     bool waiting_=false;
+    bool unattended_=false;
+    Ms chapter_slip_{0};
 };
 } // namespace demo_runner
