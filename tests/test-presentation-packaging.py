@@ -44,7 +44,20 @@ class PackagingTests(unittest.TestCase):
         mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
         manifest = json.loads((ROOT/'docs/presentation/audio-chapters/recording-cuts.json').read_text())
         sheet = json.loads((ROOT/'docs/presentation/audio-chapters/cue-sheet.json').read_text())
-        mod.check_manifest(manifest)
+        archived = json.loads((ROOT/'docs/presentation/audio-chapters/2026-12-14-cuts.json').read_text())
+        mod.check_manifest(archived)
+        self.assertEqual(manifest['mode'], 'estimated')
+        narration = (ROOT / 'docs/presentation/presentation-narration.txt').read_text()
+        spoken = [line for line in narration.splitlines() if line and not line.startswith('[')]
+        self.assertEqual(spoken, [p['text'] for c in sheet['chapters'][:-1] for p in c['paragraphs']])
+        self.assertEqual([int(t) for t in re.findall(r'\[PAUSE (\d+)s\]', narration)],
+                         [p['pause_after_seconds'] for c in sheet['chapters'][:-1] for p in c['paragraphs']])
+        for c in sheet['chapters'][:-1]:
+            cursor = 0
+            for para in c['paragraphs']:
+                self.assertEqual(para['offset_seconds_in_chapter'], cursor)
+                cursor += para['estimated_speech_seconds'] + para['pause_after_seconds']
+            self.assertEqual(cursor, c['prepared_audio_duration_seconds'])
         self.assertIn("install(FILES docs/presentation/audio-chapters/recording-cuts.json", (ROOT / "CMakeLists.txt").read_text())
         self.assertIn("%{_datadir}/auto-apps/presentation/recording-cuts.json", (ROOT / "auto-apps.spec.in").read_text())
         self.assertEqual(len(manifest['clips']), 13)
@@ -64,10 +77,22 @@ class PackagingTests(unittest.TestCase):
                 self.assertEqual(f.getnframes(),mod.frames(0.25))
                 data=f.readframes(f.getnframes())
                 self.assertEqual(data,b'\x01'*mod.FRAME_BYTES*mod.frames(0.2)+b'\x00'*mod.FRAME_BYTES*mod.frames(0.05))
-        bad = json.loads(json.dumps(manifest));bad['clips'][0]['target_duration_seconds'] = 1
+        bad = json.loads(json.dumps(archived));bad['clips'][0]['target_duration_seconds'] = 1
         with self.assertRaises(ValueError):mod.check_manifest(bad)
-        bad = json.loads(json.dumps(manifest));bad['clips'][1]['source_intervals_seconds'][0][0]=0
+        bad = json.loads(json.dumps(archived));bad['clips'][1]['source_intervals_seconds'][0][0]=0
         with self.assertRaises(ValueError):mod.check_manifest(bad)
+
+    def test_external_presentation_and_return_to_monitor(self):
+        directory = ROOT / 'docs/presentation'
+        deck = (directory / 'external-slides.html').read_text()
+        self.assertEqual(len(re.findall(r'<section[ >]', deck)), 6)
+        for src in re.findall(r'<img src="([^"]+)"', deck):
+            self.assertTrue((directory / src).is_file())
+        cues = [line.split()[2] for line in (directory / 'presentation.demo').read_text().splitlines()
+                if line.startswith('at ')]
+        self.assertEqual(cues[cues.index('SYNC:MUTEX')-1], 'VIEW:MONITOR')
+        cpu = json.loads((directory / 'slides/cpu.json').read_text())
+        self.assertIn('80 + 25 ms per 100 ms', cpu['elements'][0]['lines'])
 
     def test_cmake_measurement_slide_targets(self):
         # Check the literal source lists used by this project's CMake file

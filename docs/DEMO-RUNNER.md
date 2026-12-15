@@ -103,12 +103,9 @@ The repository sources are [presentation/presentation.md](presentation/presentat
 (the English speaker manuscript with executable fences) and
 [presentation/presentation.demo](presentation/presentation.demo) (cue-only).
 Both are installed in `/etc/auto-apps/`, as before. They contain identical
-128 cues (123 client cues plus five Root actions). The narration-only source
+138 cues (133 client cues plus five Root actions). The narration-only source
 is [presentation-narration.txt](presentation/presentation-narration.txt).
-The [scene timing](presentation/scene-timing.md) is calibrated against the corrected narrated recording:
-17 scenes with named chapter gates, an earliest nominal evidence cue at 15:57,
-and a variable completion time. See [audio chapters](presentation/audio-chapters.md).
-Use the prepared clips from the corrected recording, not the previous continuous MP3.
+The [scene timing](presentation/scene-timing.md) uses estimated narration slots. See [audio chapters](presentation/audio-chapters.md) for the external slides and audio preparation.
 
 ```sh
 radio --list-demos
@@ -124,7 +121,7 @@ terminal; **it deliberately stops qm.service**. Use matching Root and QM RPMs
 and presentation files, factory settings, a healthy system, CPUs 0 and 1,
 available animations and a terminal at least 100 x 32. The script checks the
 initial workload and CPU placement assumptions; it does not silently overwrite
-the boot configuration to establish a baseline. To play the existing calibrated
+the boot configuration to establish a baseline. To play the newly prepared
 narration on a workstation, use:
 
 ```sh

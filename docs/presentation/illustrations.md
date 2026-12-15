@@ -4,10 +4,7 @@ All ten 16:9 SVGs are editable vector illustrations under `docs/images/`.
 They describe the architecture or experiment design; none invents measured
 CPU shares, timing results or certification evidence. The Multimedia service renders the terminal views from JSON in `slides/`
 (not an external SVG viewer or compiled slide header).
-In automatic narrated playback, the Root supervisor displays terminal summaries
-from `architecture.json` and `summary.json` before and after the QM client,
-so no separate SVG viewer or manual slide switch is required. The SVGs remain
-available for external use. Regenerate the external SVGs with
+Use the [external deck](external-slides.html) for the agenda, project architecture, summary, agent example, pipeline and invitation. The Root supervisor retains its terminal architecture and summary views. Regenerate the conceptual SVGs with
 `python3 tools/create-presentation-slides.py`.
 
 | Illustration | Moment | What it explains |

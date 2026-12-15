@@ -1,7 +1,13 @@
 Here is the detailed Controller CPU view. We can inspect job windows, CPU share, off-CPU time, runqueue data where supported, work misses and cycle misses. Missing data are not zero. Sensors report worker CPU but do not implement synthetic periodic jobs.
 
+Let’s look at a slide that brings us back to the Parking Assistant. Which of these components do we particularly need to protect?
+
 The parking example illustrates a more general architectural idea. As applications become more autonomous, their decisions can introduce new risks. We want an independent control authority to observe their behavior and constrain their actions. Root can monitor and restrict QM, but the control authority must itself be protected from interference. A partition boundary alone does not establish that protection. Engine also has a local lease watchdog that does not depend on continued communication.
+
+Next slide, please. Let’s see which settings we can use to investigate that problem.
 
 That brings us to the Resource Guard. There are two kinds of configuration: synthetic application demand, such as a work budget, and actual platform rules, such as CPU weight, CPU affinity and memory limits. The Controller exposes both. A requested workload is not an allocation.
 
-The Resource Guard is initially read-only. We already authenticated to inspect it. Changing settings requires a separate tuning grant.
+Let’s return to the demo and take a look at those settings.
+
+The Resource Guard is initially read-only. Changing settings requires a separate tuning grant. The demo handles this second authentication automatically.

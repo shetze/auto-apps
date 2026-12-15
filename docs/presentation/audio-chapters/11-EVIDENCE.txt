@@ -1,1 +1,5 @@
 The Root journal now supplies the evidence. Look for the lease-expiry message, subsequent stationary PARK telemetry and a still active Engine service. This demonstrates the observed local response to this specific communication loss, not a worst-case reaction time.
+
+That concludes the third part. The vehicle was moving when communication stopped. If the last driving command had remained valid indefinitely, the client would have had no way to change it through the failed route. Putting an expiry time on the command lets the Engine act locally.
+
+Let’s bring the three parts of the demo together on one slide.

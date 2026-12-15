@@ -35,7 +35,7 @@ For the full sequence including deliberate QM shutdown on an isolated test insta
 use `radio --presentation presentation.md --allow-qm-stop` after
 `radio --presentation presentation.md --check`. The full presentation starts and
 continues automatically (including both PIN challenges and Root actions).
-On a workstation with the prepared clips, run
+Use the [external slides](docs/presentation/external-slides.html) and [new audio targets](docs/presentation/audio-chapters.md). After preparing the clips, run
 `python3 tools/auto-apps-presentation presentation.md --remote root@TARGET --audio-dir ./prepared-audio --allow-qm-stop`.
 `D` starts a client-only `--demo`; `--demo-guided` or full `--guided` explicitly
 enables manual gates. Any key during an automatic run cancels and requests Park;

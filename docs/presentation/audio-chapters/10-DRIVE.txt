@@ -1,1 +1,3 @@
-We launch a fresh driving-only client from confirmed PARK. The supervisor must observe a recent positive speed in the Root journal before permitting the fault. It must not stop QM just because a timer has elapsed. Watch the actual speed and the confirmed driving state.
+We start a fresh driving client from confirmed PARK. The supervisor must observe a recent positive speed in the Root journal before it can stop QM.
+
+Watch the speed. When the client disappears, we’ll check the Engine’s own account of what happened.

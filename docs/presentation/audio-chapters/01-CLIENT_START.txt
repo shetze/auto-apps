@@ -1,26 +1,46 @@
-Here is the multimedia client on AutoSD 10. The radio is deliberately simple. The status bar shows driving mode, actual speed, the last input, and service health. The DemoRunner issues the same requests we could enter manually.
+The Root supervisor now launches the multimedia client in QM. The demo starts automatically.
 
-We start moving forward. Engine is a physical model with acceleration, resistance and braking, not a real actuator. Its reported speed comes from the model, not the keyboard command.
+For most of this session, I’ll be navigating within the user interface of this multimedia client. We deliberately chose not to include a polished graphical user interface. This demo is about technology, not aesthetics.
 
-Now we accelerate. In FAST mode the synthetic Engine worker needs twice as much CPU time as at low speed. Engine and Multimedia share one CPU core. The title may become garbled when the simulated radio decoder exceeds its timing threshold.
+Some of you will recognize the look and feel of this simple radio simulation. It comes from Alexander Larsson’s demo for vSomeIP communication between Root and QM. The Auto Apps demo is a further development of that original idea.
 
-The Interference Monitor distinguishes this effect from failed services or broken communication. Look at availability, CPU health and work overruns. A service can remain available while missing a timing requirement. When we slow down, Engine requests less CPU time.
+Below the station, title and volume is the status bar. On the far left we see the driving mode and actual speed. I can request slow or fast forward motion, halt, park, or reverse. The Engine calculates the speed using a physical model. Next comes the command. Normally I enter it on the keyboard. Today the commands come from a script. You can follow its progress on the right. In between, we see the status of the Engine, Sensors and radio.
 
-The client can also play ASCII video. Here is the animation catalog supplied by the Multimedia service. I select a clip.
+I start with the vehicle parked and drive off in SLOW mode. Watch the speed increase as the vehicle accelerates.
 
-Multimedia decodes the animation and publishes frames via SOME/IP. The client renders the received frames using ncurses. Video production shares the Multimedia CPU worker with synthetic work. Later, we will examine interference in a controlled experiment, rather than infer a timing guarantee from playback alone.
+Now I switch to FAST mode. The Engine worker requires twice as much processor time. It shares a core with the Multimedia worker. If the simulated radio decoder takes too long, the letters in the song title start to get jumbled.
+
+Using the Interference Monitor, we can check what happened. This monitor is the first major extension of the simple radio application. For now, let’s focus on the first column, Engine, and the last column, Multimedia.
+
+Look at CPU share in the fifth data row and Overrun events in the seventh. Near the bottom you’ll find CPUWeight, Allowed CPUs and Memory max.
+
+In FAST mode, the Engine requests eighty milliseconds of CPU time every hundred milliseconds. Compare that with the measured CPU share.
+
+If decoding takes too long, the radio may show garbled characters and a CPU warning. Let’s slow down. The Engine now requests forty milliseconds per period. Watch whether the radio recovers.
+
+I’ve also implemented video playback in the Auto Apps multimedia system. Here’s the catalog. I’ll select a clip.
+
+What at first glance appears to be a superfluous gimmick proves to be a valuable architectural decision as our demo progresses. The video frames are generated individually in the multimedia server and transmitted to the client via vSomeIP. The client handles input and displays the frames. The server does the decoding.
+
+With the radio, we saw how the load on one component can affect another. Now I’d like to show you two examples where we deliberately want one component to influence the behavior of another. In each case, pay attention to who supplies the information and who makes the decision.
 
 Watch what happens when I accelerate. In FAST mode the client replaces the video with a warning. This application rule follows the actual Engine state.
 
 When the vehicle returns to SLOW, playback resumes. Infotainment reacts to telemetry rather than controlling the vehicle. Next, let us see a more interesting form of cooperation.
 
-I stop and park, establishing a new virtual parking scene. The model now has a fixed obstacle behind the vehicle, rather than a prerecorded animation.
+I stop and park, establishing a new virtual parking scene. The model now has a fixed obstacle behind the vehicle.
+
+Let’s look at a slide showing who controls the next move.
 
 The diagram shows three roles. The QM client requests a driving mode and displays the camera. Root Sensors provide four rear clearance measurements. The Root Controller limits reverse speed; Engine enforces that limit. When we reverse, watch speed and distance fall. This is the distinction between an application request and authority over motion.
 
+The video frames came from Multimedia. The rear camera images come from Sensors. We can display both in the same client. But would you want the car’s ability to stop to depend on that client displaying the next frame?
+
+Let’s return to the demo.
+
 I request reverse. Watch the speed and the clearance.
 
-The Controller limits reverse speed; Engine integrates motion. Look at the protective stop and remaining clearance.
+The Controller limits reverse speed. The Engine calculates the motion. Look at the remaining clearance.
 
 PA STOP is latched. The vehicle is stationary. Another reverse request must not restart motion.
 
@@ -30,8 +50,16 @@ I acknowledge standstill, then request forward motion.
 
 As we move away, the inhibit releases with sufficient forward clearance. The camera stays visible until the clearance increases, then returns to the monitor. This is a simplified simulation, not a verified stopping-distance guarantee.
 
+That concludes the first part. In the video example, the Engine tells the client what the vehicle is doing, and the client decides what to display. In the parking example, the client tells the Controller what I’d like the vehicle to do. The Controller can refuse that request. And the speed we see on the display tells us what the Engine actually did.
+
+The parking example leaves us with a question. Even if the Controller makes the right decision, what if it makes that decision too late? In the second part, I’d like to examine what our platform can tell us about timing and what we can do about it.
+
 Back to the systems engineer’s perspective. The monitor separates CPU and memory health, communication, and service availability. These are different dimensions. Healthy communication does not prove that a periodic job met its deadline.
+
+Let’s look at a slide that explains why we need several different timing measurements.
 
 Consider a periodic job requiring forty milliseconds of actual CPU time. Elapsed time can be longer because the worker was not scheduled, was blocked, or waited for a resource. Even job release can be late. Work threshold overruns, cycle deadline misses and skipped jobs are distinct worker-level measurements, not end-to-end parking response times.
 
-Opening the Controller requires local authentication.
+Let’s return to the demo and see which of these measurements are available.
+
+The demo now authenticates automatically to open the Controller.

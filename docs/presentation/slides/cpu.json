@@ -9,7 +9,7 @@
       "lines": [
         "Engine + MM on CPU 1",
         "QM CPUWeight idle",
-        "80 + 50 ms per 100 ms"
+        "80 + 25 ms per 100 ms"
       ]
     },
     {

@@ -1,1 +1,5 @@
 And here are the containers inside QM, including the multimedia service and routing manager. The two native resource agents mediate allowed systemd operations and enforce target and value restrictions. This is a configurable deployment. The next experiment tests a particular failure, rather than claiming that every possible failure is covered.
+
+So the Engine and the router run in different partitions. We can lose the route to the Engine while the Engine itself is still running. That gives us a way to test the local watchdog.
+
+So what happens if I completely shut down the QM partition while driving?

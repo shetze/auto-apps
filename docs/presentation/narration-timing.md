@@ -1,42 +1,137 @@
-# Review of the corrected narrated recording
+# Paragraph timing · estimated
 
-Basis: snapshot `20261214-192925`, earlier synchronization/QM-lifecycle delta, and the corrected `2026-12-14 20-04-06.mp4` (1133.312 s, SHA256 `00f274fc7322c3768957fda9214ad10d3d88d40088f10b092fdb5c5038c3b647`). This is **not** the prior silent recording. The AAC track has continuous English narration. Offline speech recognition (local PocketSphinx), ordered alignment to the manuscript, silence detection, and sampled frames (2–10 s) were used. Word timestamps are approximate; clip boundaries and durations are sample-defined. No new narration was synthesized. This recording predates the new named chapter gates and strict PASS check.
+At 130 words per minute, each speech estimate is rounded up to whole seconds. Offsets restart at each chapter. The listed pauses are already budgeted in the runner.
 
-> Historical recording review: the D/Enter recommendations below describe the previous guided design. The current [automatic run card](audio-chapters.md) supersedes them.
-
-## Observed synchronization
-
-All times below are MP4 wall-clock times, not runner offsets. Values are approximate; sampled display times may be a few seconds after the actual transition.
-
-| MP4 time | Spoken anchor | Visible state / discrepancy | Change |
-|---|---|---|---|
-| 01:20.7 | Here is the multimedia client | READY; D is between 01:24 and 01:26 | Start clip 01 and D together. |
-| 02:31.9 | Client can play ASCII video | Catalog near 02:30–02:40 | Small timing adjustment; keep six-second catalog hold. |
-| 04:16.9 | I request reverse | Protective stop reached around 04:20 | Explain architecture before motion; retry and departure remain spaced. |
-| 05:53.2 | Opening the Controller requires local authentication | PIN/CPU view transition; audio pauses mid CPU paragraph for 13.08 s (05:59.94–06:13.02) | Explicit named gate at 04:38 from D; remove the recorded operator gap. |
-| 07:58.4 | Tuning is now unlocked | Another operator gap (07:43.53–07:58.36; 14.83 s) | Cut between chapters; always pause at TUNING_PIN, even if granted. |
-| 08:42.3 | Here is the experiment | CPU overview | Use chapter-local anchor. |
-| 09:45.9 | Here is the captured baseline | A comparison at approximately 09:46 | Schedule A compare just before speech; keep six-second hold. |
-| 09:55 | Change weight to 31 | B setting shown shortly after | Keep ACK/hold; preserve 30 s windows. |
-| 10:47–10:56 | Compare A/B | B comparison around 10:50 | Earlier comparison, during the spoken explanation. |
-| 11:58–12:09 | Compare all three | C comparison already visible by 11:50 and remains through 12:10 | Align C comparison to start of the paragraph, retain eight-second minimum hold. |
-| 13:37 | Switch Engine to TIMED | Mutex diagnostics visible; configuration changes around this point | Align command and persistent confirmed mode. |
-| 14:19.7 | Save isolated profile | Resource view already visible | Explicit profile chapter, readbacks and adequate holds. |
-| 15:23.6 | Under the hood | Deployment slide visible | Align deployment and fallback slides to the two paragraphs. |
-| 15:58–16:26 | Local fallback explanation | Radio/Root list replaces fallback slide around 15:58–16:02, while the explanation continues | Keep fallback slide until the ROOT_HANDOFF gate at end of clip. |
-| 16:26.6 | Here are Root containers | Root list already appeared roughly 25 s earlier | Root gate holds the list; do not start its clip until visible. |
-| 16:40.4 | And here are QM containers | QM list already visible; by 16:38–16:40 the driving client starts | Give QM its own 25 s audio slot and Enter gate. |
-| 17:03.4 | We launch a fresh driving-only client | Driving already underway, QM shutdown underway or complete | Wait for DRIVE gate; schedule stop after 22 s clip plus state guards. |
-| 17:24.8 | I deliberately stop QM | QM has disappeared, stale radio and runtime error remain; old stop confirmation visible around 17:06 | Do not play this obsolete fault paragraph. Explain intent before injection; clear stale screen only after clean QM stop. |
-| 17:43.5 | Root journal supplies evidence | Root evidence appears around 17:24–17:30 | Play evidence only after strict PASS; show actual motion and lease expiry. |
-| 18:04.4 | Summary | Root evidence remains visible | Show summary illustration and advance manually. |
-
-The original recording demonstrates the expected local behavior: `Slow 20 km/h`, `drive lease expired; emergency braking`, `Halt 17 km/h ... emergency`, then repeated `Parking 0 km/h ... emergency`; the old supervisor reported Engine remained active. It does **not** independently establish a clean systemd stop result, unchanged invocation ID or worst-case response time. The stricter PASS gates from the preceding delta remain essential. The runtime error about a vanished container is consistent with the deliberate loss of QM; it is not itself evidence of a successful shutdown. The updated wrapper preserves the child exit status in the Root trace and presents a clean evidence screen only after checking systemd and the journal.
-
-## New time base
-
-See [operator cue sheet](audio-chapters.md) for all clip and gate names. The seven client chapter slots are 278 / 97 / 46 / 214 / 129 / 66 / 65 s; the Root/QM/DRIVE slots are 14 / 25 / 22 s. Intro and success clips are event-driven. The earliest nominal evidence cue is 957 s from D, but it is never a deadline. The source audio between 1041.4 and 1063.05 s is excluded to avoid describing an unverified fault as a completed fact. DRIVE finishes before injection and EVIDENCE only plays after verification.
-
-`audio-chapters/recording-cuts.json` binds source intervals, hash and output durations. `audio-chapters/cue-sheet.json` records approximate speech anchors after removal of the operator gap and sample-defined padding. `tools/prepare-presentation-audio.py` reconstructs the audio clips locally. No original MP4 or generated audio is embedded in the code delta. The existing CI lifecycle changes from the preceding delta are preserved, not re-diagnosed from this recording.
-
-A live rehearsal with the new RPM and prepared clips remains necessary: acknowledgements, telemetry, SSH/audio startup and qmc teardown latency vary. The current orchestrator controls chapter playback automatically. Do not hide failures or turn a missing verification into a success. The fallback shown in this video is an observation, not a safety certification.
+| Chapter | Offset | Speech (s) | Pause (s) | Opening words |
+|---|---|---:|---:|---|
+| INTRO | 00:00 | 16 | 1 | Embedded systems are now powerful enough to… |
+| INTRO | 00:17 | 27 | 1 | This changes the technical challenges. We aim… |
+| INTRO | 00:45 | 6 | 1 | “Auto Apps” is a small-scale model for… |
+| INTRO | 00:52 | 6 | 1 | We have divided the presentation of Auto… |
+| INTRO | 00:59 | 11 | 1 | First, I will demonstrate the user interface… |
+| INTRO | 01:11 | 16 | 1 | In the second part, I’ll introduce the… |
+| INTRO | 01:28 | 9 | 1 | In the third part, I’ll highlight a… |
+| INTRO | 01:38 | 9 | 1 | Finally, I’ll place the Auto Apps demo… |
+| INTRO | 01:48 | 2 | 3 | Next slide, please.… |
+| INTRO | 01:53 | 8 | 1 | Before we begin the program, I’d like… |
+| INTRO | 02:02 | 31 | 1 | The platform on which the Auto Apps… |
+| INTRO | 02:34 | 6 | 1 | To separate safety-critical and non-critical applications, the… |
+| INTRO | 02:41 | 28 | 1 | “Root,” shown in red on the left,… |
+| INTRO | 03:10 | 4 | 3 | I’ll now switch to the live demo.… |
+| CLIENT_START | 00:00 | 7 | 1 | The Root supervisor now launches the multimedia… |
+| CLIENT_START | 00:08 | 16 | 1 | For most of this session, I’ll be… |
+| CLIENT_START | 00:25 | 18 | 1 | Some of you will recognize the look… |
+| CLIENT_START | 00:44 | 38 | 1 | Below the station, title and volume is… |
+| CLIENT_START | 01:23 | 10 | 4 | I start with the vehicle parked and… |
+| CLIENT_START | 01:37 | 19 | 3 | Now I switch to FAST mode. The… |
+| CLIENT_START | 01:59 | 17 | 1 | Using the Interference Monitor, we can check… |
+| CLIENT_START | 02:17 | 12 | 3 | Look at CPU share in the fifth… |
+| CLIENT_START | 02:32 | 10 | 1 | In FAST mode, the Engine requests eighty… |
+| CLIENT_START | 02:43 | 15 | 4 | If decoding takes too long, the radio… |
+| CLIENT_START | 03:02 | 9 | 4 | I’ve also implemented video playback in the… |
+| CLIENT_START | 03:15 | 24 | 1 | What at first glance appears to be… |
+| CLIENT_START | 03:40 | 23 | 1 | With the radio, we saw how the… |
+| CLIENT_START | 04:04 | 12 | 4 | Watch what happens when I accelerate. In… |
+| CLIENT_START | 04:20 | 13 | 3 | When the vehicle returns to SLOW, playback… |
+| CLIENT_START | 04:36 | 10 | 2 | I stop and park, establishing a new… |
+| CLIENT_START | 04:48 | 6 | 1 | Let’s look at a slide showing who… |
+| CLIENT_START | 04:55 | 25 | 1 | The diagram shows three roles. The QM… |
+| CLIENT_START | 05:21 | 18 | 1 | The video frames came from Multimedia. The… |
+| CLIENT_START | 05:40 | 3 | 2 | Let’s return to the demo.… |
+| CLIENT_START | 05:45 | 5 | 2 | I request reverse. Watch the speed and… |
+| CLIENT_START | 05:52 | 7 | 1 | The Controller limits reverse speed. The Engine… |
+| CLIENT_START | 06:00 | 7 | 5 | PA STOP is latched. The vehicle is… |
+| CLIENT_START | 06:12 | 13 | 3 | I am trying to reverse again. The… |
+| CLIENT_START | 06:28 | 4 | 4 | I acknowledge standstill, then request forward motion.… |
+| CLIENT_START | 06:36 | 16 | 3 | As we move away, the inhibit releases… |
+| CLIENT_START | 06:55 | 30 | 1 | That concludes the first part. In the… |
+| CLIENT_START | 07:26 | 22 | 1 | The parking example leaves us with a… |
+| CLIENT_START | 07:49 | 16 | 1 | Back to the systems engineer’s perspective. The… |
+| CLIENT_START | 08:06 | 7 | 1 | Let’s look at a slide that explains… |
+| CLIENT_START | 08:14 | 25 | 2 | Consider a periodic job requiring forty milliseconds… |
+| CLIENT_START | 08:41 | 6 | 1 | Let’s return to the demo and see… |
+| CLIENT_START | 08:48 | 5 | 1 | The demo now authenticates automatically to open… |
+| CONTROLLER_PIN | 00:00 | 19 | 3 | Here is the detailed Controller CPU view.… |
+| CONTROLLER_PIN | 00:22 | 11 | 1 | Let’s look at a slide that brings… |
+| CONTROLLER_PIN | 00:34 | 34 | 1 | The parking example illustrates a more general… |
+| CONTROLLER_PIN | 01:09 | 7 | 1 | Next slide, please. Let’s see which settings… |
+| CONTROLLER_PIN | 01:17 | 21 | 1 | That brings us to the Resource Guard.… |
+| CONTROLLER_PIN | 01:39 | 6 | 1 | Let’s return to the demo and take… |
+| CONTROLLER_PIN | 01:46 | 10 | 4 | The Resource Guard is initially read-only. Changing… |
+| TUNING_PIN | 00:00 | 13 | 1 | Tuning is now unlocked. The local PIN… |
+| TUNING_PIN | 00:14 | 9 | 1 | So we can vary the workload and… |
+| TUNING_PIN | 00:24 | 10 | 3 | This is our presentation baseline. The profile… |
+| TUNING_PIN | 00:37 | 18 | 3 | I raise Multimedia’s peak CPU budget to… |
+| TUNING_PIN | 00:58 | 11 | 1 | We’re five milliseconds short in every period.… |
+| TUNING_PIN | 01:10 | 4 | 1 | Let’s put the three configurations on a… |
+| CPU | 00:00 | 26 | 1 | Here is the experiment. A uses QM… |
+| CPU | 00:27 | 5 | 2 | Let’s return to the demo for the… |
+| CPU | 00:34 | 10 | 1 | The live monitor is back. We reset… |
+| CPU | 00:45 | 21 | 5 | Idle is a scheduling mode. It gives… |
+| CPU | 01:11 | 4 | 1 | Let’s see the figures on a slide.… |
+| CPU | 01:16 | 6 | 5 | Here’s our baseline. Look at the work… |
+| CPU | 01:27 | 2 | 1 | Back to the demo.… |
+| CPU | 01:30 | 9 | 3 | In the monitor, I change QM CPU… |
+| CPU | 01:42 | 9 | 1 | Thirty-one is a relative scheduling weight. Actual… |
+| CPU | 01:52 | 18 | 5 | The second window holds workload and driving… |
+| CPU | 02:15 | 5 | 2 | Let’s compare the two runs on the… |
+| CPU | 02:22 | 8 | 5 | Compare CPU share, work misses and cycle… |
+| CPU | 02:35 | 5 | 1 | Let’s return to the demo and change… |
+| CPU | 02:41 | 14 | 4 | For the third experiment I change Multimedia’s… |
+| CPU | 02:59 | 9 | 1 | The workload stays the same. Direct competition… |
+| CPU | 03:09 | 23 | 5 | Containers alone do not provide temporal isolation.… |
+| CPU | 03:37 | 6 | 1 | Let’s look at the results of all… |
+| CPU | 03:44 | 10 | 5 | Compare all three windows: work misses, cycle… |
+| CPU | 03:59 | 19 | 1 | The comparison between A and B tells… |
+| CPU | 04:19 | 3 | 1 | Let’s return to the demo.… |
+| MUTEX | 00:00 | 11 | 2 | We slow down and park with the… |
+| MUTEX | 00:13 | 7 | 1 | Let’s look at a slide showing why… |
+| MUTEX | 00:21 | 25 | 1 | Imagine two people with separate computers who… |
+| MUTEX | 00:47 | 6 | 1 | Let’s return to the demo and look… |
+| MUTEX | 00:54 | 8 | 3 | Here’s the Shared Mutex view. Both modes… |
+| MUTEX | 01:05 | 27 | 5 | I enable blocking mode for both workers… |
+| MUTEX | 01:37 | 25 | 5 | I switch Engine to timed mode with… |
+| MUTEX | 02:07 | 13 | 3 | I remove both lock dependencies and restore… |
+| MUTEX | 02:23 | 20 | 1 | Think back to the off-CPU time in… |
+| MUTEX | 02:44 | 12 | 1 | If a colleague wanted to reproduce what… |
+| PROFILES | 00:00 | 18 | 3 | The resource settings are confirmed. I save… |
+| PROFILES | 00:21 | 21 | 4 | I reload the original baseline. The Controller… |
+| PROFILES | 00:46 | 18 | 3 | Finally I reload the isolated profile. On… |
+| PROFILES | 01:07 | 26 | 1 | That concludes the second part. We started… |
+| PROFILES | 01:34 | 14 | 1 | For the third part I’d like to… |
+| PROFILES | 01:49 | 6 | 1 | Let’s look at a slide showing where… |
+| DEPLOYMENT | 00:00 | 33 | 1 | Under the hood, Engine, Sensors and Controller… |
+| DEPLOYMENT | 00:34 | 6 | 1 | Next slide, please. What happens to the… |
+| DEPLOYMENT | 00:41 | 27 | 1 | One dependency deserves particular attention: the common… |
+| DEPLOYMENT | 01:09 | 8 | 1 | Let’s return to the demo. This time… |
+| ROOT | 00:00 | 12 | 4 | Here are the containers running in Root.… |
+| QM | 00:00 | 24 | 3 | And here are the containers inside QM,… |
+| QM | 00:27 | 17 | 1 | So the Engine and the router run… |
+| QM | 00:45 | 6 | 1 | So what happens if I completely shut… |
+| DRIVE | 00:00 | 12 | 1 | We start a fresh driving client from… |
+| DRIVE | 00:13 | 8 | 3 | Watch the speed. When the client disappears,… |
+| EVIDENCE | 00:00 | 18 | 4 | The Root journal now supplies the evidence.… |
+| EVIDENCE | 00:22 | 22 | 1 | That concludes the third part. The vehicle… |
+| EVIDENCE | 00:45 | 6 | 3 | Let’s bring the three parts of the… |
+| SUMMARY | 00:00 | 19 | 1 | We have seen three related aspects of… |
+| SUMMARY | 00:20 | 26 | 1 | The practical aim of Auto Apps is… |
+| SUMMARY | 00:47 | 10 | 3 | Next slide, please. Which of these ideas… |
+| SUMMARY | 01:00 | 17 | 1 | Consider, for example, AI-supported assistance systems or… |
+| SUMMARY | 01:18 | 24 | 1 | Imagine an AI agent organizing the transport… |
+| SUMMARY | 01:43 | 9 | 1 | Does that sound familiar? That’s exactly what… |
+| SUMMARY | 01:53 | 22 | 1 | For the robot, I’d want a controller… |
+| SUMMARY | 02:16 | 25 | 1 | You can ask similar questions about a… |
+| SUMMARY | 02:42 | 23 | 1 | That’s where I see an opportunity for… |
+| SUMMARY | 03:06 | 10 | 3 | Next slide, please. I’d like to show… |
+| SUMMARY | 03:19 | 22 | 1 | Imagine that tomorrow we change the video… |
+| SUMMARY | 03:42 | 19 | 1 | The project includes application source code, unit… |
+| SUMMARY | 04:02 | 28 | 1 | Earlier, I derived a configuration from the… |
+| SUMMARY | 04:31 | 13 | 1 | In our second demo, we’ll open the… |
+| SUMMARY | 04:45 | 15 | 1 | The useful outcome of today’s experiment is… |
+| SUMMARY | 05:01 | 5 | 3 | Next slide, please. Let me finish with… |
+| SUMMARY | 05:09 | 21 | 1 | With these examples, I’ve shown you only… |
+| SUMMARY | 05:31 | 13 | 1 | Because practical experience and collaborative development are… |
+| SUMMARY | 05:45 | 25 | 1 | For example, you can also have the… |
+| SUMMARY | 06:11 | 26 | 1 | Here’s where I’d start. Leave the Engine… |
+| SUMMARY | 06:38 | 21 | 1 | Try Auto Apps for yourself. Pick a… |
+| SUMMARY | 07:00 | 1 | 4 | Thank you.… |

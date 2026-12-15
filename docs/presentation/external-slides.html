@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Auto Apps • Presenter slides</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;display:grid;place-items:center;height:100vh;background:#050d15;color:#edf4fa;font:2.1cqw/1.3 Arial,sans-serif}
+main{width:min(100vw,177.7778vh);aspect-ratio:16/9;container-type:inline-size}
+section{position:relative;background:#102234;width:100%;height:100%;padding:5cqw 6cqw;font-size:2cqw;overflow:hidden}
+section[hidden]{display:none}
+small,footer{font:bold 1.36cqw monospace;letter-spacing:.13em;color:#66ded5;text-transform:uppercase}
+h1{font-size:4.7cqw;letter-spacing:-.04em;line-height:1.04;margin:2.4cqw 0 4cqw}
+p{font-size:2.32cqw;max-width:76cqw;color:#bfd0de}
+footer{position:absolute;bottom:3.3cqw;left:6cqw;right:6cqw;display:flex;justify-content:space-between;color:#91acbf}
+ol{list-style:none;padding:0;counter-reset:idx}
+li{display:flex;align-items:baseline;border-top:1px solid #496375;padding:1.15cqw 0;font-size:2.25cqw}
+li:before{counter-increment:idx;content:"0" counter(idx);color:#66ded5;font:1.8cqw monospace;width:6cqw}
+li b{width:37cqw}
+li span{color:#bcd1de;font-size:1.85cqw}
+.full{padding:0;background:white}
+img{width:100%;height:100%;object-fit:contain}
+a{color:#69e0d4;text-decoration:none}
+.flow{display:flex;align-items:stretch;gap:3.4cqw;margin:5cqw 0 3cqw}
+.flow div{flex:1;position:relative;border-top:.4cqw solid #69e0d4;padding-top:1.8cqw;font-size:2.35cqw;font-weight:bold}
+.flow div+div:before{content:'→';position:absolute;left:-3cqw;font-weight:400;color:#69e0d4}
+.flow p{font-size:1.84cqw;font-weight:400;line-height:1.45}
+.flow .stop{border-color:#ff8c76}
+strong{color:#ff9985}
+.end h1{font-size:6.4cqw;margin:8cqw 0 2cqw}
+.end a{font:3.4cqw monospace}
+.end p{margin-top:7cqw}
+@media print{body,main{display:block;width:100%;height:auto}section,section[hidden]{display:block;break-after:page;aspect-ratio:16/9;height:auto;print-color-adjust:exact} @page{size:16in 9in;margin:0}}
+</style>
+<main>
+<section>
+<small>Auto Apps &nbsp; / &nbsp; AutoSD 10</small>
+<h1>Sharing a vehicle computer</h1>
+<ol>
+<li><b>Inside the client</b><span>Who can request and control motion?</span></li>
+<li><b>Controller experiments</b><span>What makes a worker run late?</span></li>
+<li><b>Under the hood</b><span>What happens when QM stops?</span></li>
+<li><b>Beyond the vehicle</b><span>How can we test the same idea elsewhere?</span></li>
+</ol>
+</section>
+<section class="full" hidden><img src="../images/mixed-criticality-demo.png" alt="Root vehicle functions and QM infotainment share the hardware"></section>
+<section hidden>
+<small>Auto Apps &nbsp; / &nbsp; Results</small>
+<h1>What did the experiments tell us?</h1>
+<ol>
+<li><b>Parking</b><span>A repeated request cannot release the stop.</span></li>
+<li><b>Scheduling</b><span>Compare CPU time with missed deadlines.</span></li>
+<li><b>Shared mutex</b><span>Even a worker on its own core may wait.</span></li>
+<li><b>Loss of QM</b><span>Check lease expiry, standstill and Engine status.</span></li>
+</ol>
+</section>
+<section hidden>
+<small>Design example &nbsp; / &nbsp; Warehouse automation</small>
+<h1>The robot stops. The agent retries.</h1>
+<div class="flow">
+<div>AI planner<p>“Pick up the pallet.”<br>The task is overdue.<br>The agent retries.</p></div>
+<div class="stop">Local controller<p>Aisle sensors still report a person in the path.<br><strong>Keep the stop active.</strong></p></div>
+<div>Warehouse robot<p>Hold position and report actual speed to the controller.</p></div>
+</div>
+<p>Can the controller still respond in time while the agent recalculates routes for the entire fleet?</p>
+</section>
+<section hidden>
+<small>Second demo &nbsp; / &nbsp; Development and integration</small>
+<h1>From a code change to a target test</h1>
+<div class="flow">
+<div>Source<p>Commit a change and select a test profile.</p></div>
+<div>Tekton<p>Run build and test tasks on OpenShift.</p></div>
+<div>Image build<p>Assemble the OS with Automotive Image Builder.</p></div>
+<div>Jumpstarter<p>Access a target to deploy and validate the image.</p></div>
+</div>
+<p>Next step for the pipeline &nbsp;·&nbsp; Repeat the same load on two builds and compare Engine deadline misses.</p>
+</section>
+<section class="end" hidden>
+<small>Open source &nbsp; / &nbsp; Red Hat In-Vehicle Operating System architecture</small>
+<h1>Try Auto Apps</h1>
+<a href="https://github.com/shetze/auto-apps">github.com/shetze/auto-apps</a>
+<p>Keep the workers on separate cores. Increase the client load. If video playback suffers, how would you locate the delay?</p>
+</section>
+</main>
+<script>
+const slides = Array.from(document.querySelectorAll('section'));
+let page = 0;
+slides.forEach((s,i)=>{
+  if (!s.classList.contains('full')) {
+    const f=document.createElement('footer');
+    f.append('Auto Apps',Object.assign(document.createElement('span'),{textContent:'0'+(i+1)+' / 06'}));
+    s.append(f);
+  }
+});
+function show(i){
+  page=Math.max(0,Math.min(slides.length-1,i));
+  slides.forEach((s,n)=>s.hidden=n!==page);
+  document.title='Auto Apps · '+(page+1)+' / 6';
+}
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey)return;
+  if(['ArrowRight','PageDown',' '].includes(e.key))show(page+1);
+  else if(['ArrowLeft','PageUp'].includes(e.key))show(page-1);
+  else if(/^[1-6]$/.test(e.key))show(Number(e.key)-1);
+  else return;
+  e.preventDefault();
+});
+document.addEventListener('click',e=>{if(!e.target.closest('a'))show(page+1)});
+show(0);
+</script>
+</html>

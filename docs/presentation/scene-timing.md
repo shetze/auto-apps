@@ -1,23 +1,144 @@
-# Scene timing — recording-calibrated
+# DemoRunner cues · first rehearsal
 
-Nominal offsets from CLIENT_START (formerly D) exclude automatic chapter transition latency, actual host latency and final evidence/summary audio. The Root evidence cue is an earliest anchor, not a deadline. See [audio chapters](audio-chapters.md).
+Times start at CLIENT_START after the introduction. Host checks can delay the final actions. See [audio chapters](audio-chapters.md).
 
-| Scene | Start from D | Slot |
-|---|---:|---:|
-| 1. Radio and CPU contention | 00:00 | 71 s |
-| 2. Video, mode-dependent behavior | 01:11 | 67 s |
-| 3. Parking Assistant: roles before motion | 02:18 | 38 s |
-| 4. Parking Assistant: approach, latch, departure | 02:56 | 56 s |
-| 5. Timing: what the monitor actually measures | 03:52 | 69 s |
-| 6. Why asymmetric control matters | 05:01 | 59 s |
-| 7. Authorized configuration and experimental setup | 06:00 | 61 s |
-| 8. CPU experiment: controlled comparison | 07:01 | 28 s |
-| 9. A: baseline window | 07:29 | 45 s |
-| 10. B: change scheduling weight without leaving the monitor | 08:14 | 65 s |
-| 11. C: separate the CPU cores | 09:19 | 76 s |
-| 12. Shared dependency despite CPU isolation | 10:35 | 46 s |
-| 13. Mutex modes: off, blocking, timed | 11:21 | 83 s |
-| 14. Save, restore and reload profiles | 12:44 | 66 s |
-| 15. Deployment and local fallback | 13:50 | 65 s |
-| 16. Root handoff: inspect the deployment | 14:55 | 39 s |
-| 17. Isolated fault injection and observed fallback | 15:34 | 23 s to earliest evidence |
+| Clock | Runner action |
+|---|---|
+| 00:00 | `WAIT:READY` |
+| 00:03 | `DRIVE:PARK` |
+| 00:05 | `WAIT:PARK` |
+| 00:06 | `CHECK:FACTORY` |
+| 00:08 | `RADIO:ON` |
+| 01:23 | `DRIVE:SLOW` |
+| 01:25 | `WAIT:SLOW` |
+| 01:37 | `DRIVE:FAST` |
+| 01:39 | `WAIT:FAST` |
+| 01:59 | `VIEW:MONITOR` |
+| 02:50 | `DRIVE:SLOW` |
+| 02:52 | `WAIT:SLOW` |
+| 03:02 | `VIEW:VIDEO` |
+| 03:04 | `WAIT:VIDEO_CATALOG` |
+| 03:05 | `HOLD:6` |
+| 03:13 | `ENTER` |
+| 03:15 | `WAIT:VIDEO_FRAME` |
+| 04:06 | `DRIVE:FAST` |
+| 04:08 | `WAIT:FAST` |
+| 04:09 | `HOLD:6` |
+| 04:17 | `DRIVE:SLOW` |
+| 04:21 | `WAIT:VIDEO_FRAME` |
+| 04:36 | `VIEW:RADIO` |
+| 04:38 | `DRIVE:HALT` |
+| 04:43 | `WAIT:HALT` |
+| 04:45 | `DRIVE:PARK` |
+| 04:47 | `WAIT:PARK` |
+| 04:54 | `PREFETCH:SLIDE:parking` |
+| 04:55 | `SLIDE:parking` |
+| 04:57 | `HOLD:6` |
+| 05:43 | `VIEW:MONITOR` |
+| 05:45 | `DRIVE:REVERSE` |
+| 05:47 | `WAIT:CAMERA` |
+| 06:00 | `WAIT:PA_STOP` |
+| 06:01 | `HOLD:6` |
+| 06:12 | `LEFT` |
+| 06:14 | `WAIT:PA_STOP` |
+| 06:15 | `HOLD:6` |
+| 06:28 | `DRIVE:HALT` |
+| 06:31 | `WAIT:HALT` |
+| 06:33 | `DRIVE:SLOW` |
+| 06:35 | `WAIT:SLOW` |
+| 06:40 | `WAIT:CAMERA_CLEAR` |
+| 07:26 | `DRIVE:FAST` |
+| 07:28 | `WAIT:FAST` |
+| 08:09 | `PREFETCH:SLIDE:timing` |
+| 08:14 | `SLIDE:timing` |
+| 08:16 | `HOLD:6` |
+| 08:54 | `VIEW:CPU` |
+| 08:54 | `SYNC:CONTROLLER_PIN` |
+| 08:56 | `HOLD:6` |
+| 09:23 | `PREFETCH:SLIDE:guardian` |
+| 09:28 | `SLIDE:guardian` |
+| 09:30 | `HOLD:6` |
+| 10:06 | `PREFETCH:SLIDE:resources` |
+| 10:11 | `SLIDE:resources` |
+| 10:13 | `HOLD:6` |
+| 10:40 | `VIEW:RESOURCE` |
+| 10:42 | `HOLD:6` |
+| 10:54 | `TUNE` |
+| 10:54 | `SYNC:TUNING_PIN` |
+| 10:56 | `HOLD:6` |
+| 11:18 | `SAVE:presentation-baseline` |
+| 11:19 | `HOLD:6` |
+| 11:31 | `SET:MULTIMEDIA:CPU_MS:50` |
+| 11:32 | `HOLD:6` |
+| 12:05 | `PREFETCH:SLIDE:cpu` |
+| 12:09 | `SLIDE:cpu` |
+| 12:09 | `SYNC:CPU` |
+| 12:11 | `HOLD:6` |
+| 12:43 | `VIEW:MONITOR` |
+| 12:44 | `RESET` |
+| 12:45 | `MEASURE:0:30:A_Idle` |
+| 13:17 | `WAIT:MEASURE:0` |
+| 13:24 | `PREFETCH:SLIDE:cpu-comparison:0` |
+| 13:25 | `SLIDE:cpu-comparison:0` |
+| 13:26 | `HOLD:6` |
+| 13:39 | `VIEW:MONITOR` |
+| 13:40 | `BG:SET:QM:CPU_WEIGHT:31` |
+| 13:41 | `HOLD:6` |
+| 13:49 | `MEASURE:1:30:B_Weight31` |
+| 14:21 | `WAIT:MEASURE:1` |
+| 14:24 | `PREFETCH:SLIDE:cpu-comparison:0,1` |
+| 14:31 | `SLIDE:cpu-comparison:0,1` |
+| 14:32 | `HOLD:6` |
+| 14:50 | `VIEW:MONITOR` |
+| 14:51 | `BG:SET:MULTIMEDIA:AFFINITY:1` |
+| 14:52 | `HOLD:6` |
+| 15:03 | `MEASURE:2:30:C_Isolated` |
+| 15:35 | `WAIT:MEASURE:2` |
+| 15:45 | `PREFETCH:SLIDE:cpu-comparison:0,1,2` |
+| 15:53 | `SLIDE:cpu-comparison:0,1,2` |
+| 15:54 | `HOLD:8` |
+| 16:31 | `VIEW:MONITOR` |
+| 16:32 | `SYNC:MUTEX` |
+| 16:32 | `DRIVE:SLOW` |
+| 16:35 | `WAIT:SLOW` |
+| 16:37 | `DRIVE:HALT` |
+| 16:43 | `WAIT:HALT` |
+| 16:45 | `DRIVE:PARK` |
+| 16:47 | `WAIT:PARK` |
+| 16:52 | `PREFETCH:SLIDE:mutex` |
+| 16:53 | `SLIDE:mutex` |
+| 16:55 | `BG:SET:MULTIMEDIA:CPU_MS:100` |
+| 16:56 | `HOLD:6` |
+| 17:26 | `VIEW:MUTEX` |
+| 17:27 | `HOLD:6` |
+| 17:37 | `BG:SET:ENGINE:SHARED_MUTEX:1` |
+| 17:40 | `BG:SET:MULTIMEDIA:SHARED_MUTEX:1` |
+| 17:41 | `HOLD:6` |
+| 18:09 | `BG:SET:ENGINE:SHARED_MUTEX:2` |
+| 18:10 | `HOLD:6` |
+| 18:39 | `BG:SET:ENGINE:SHARED_MUTEX:0` |
+| 18:42 | `BG:SET:MULTIMEDIA:SHARED_MUTEX:0` |
+| 18:45 | `BG:SET:MULTIMEDIA:CPU_MS:50` |
+| 18:46 | `HOLD:6` |
+| 19:29 | `VIEW:RESOURCE` |
+| 19:29 | `SYNC:PROFILES` |
+| 19:32 | `SAVE:presentation-isolated` |
+| 19:33 | `HOLD:6` |
+| 19:50 | `LOAD:presentation-baseline` |
+| 19:51 | `HOLD:6` |
+| 20:15 | `LOAD:presentation-isolated` |
+| 20:16 | `HOLD:6` |
+| 21:21 | `PREFETCH:SLIDE:deployment` |
+| 21:25 | `SLIDE:deployment` |
+| 21:25 | `SYNC:DEPLOYMENT` |
+| 21:27 | `HOLD:6` |
+| 22:01 | `PREFETCH:SLIDE:fallback` |
+| 22:06 | `SLIDE:fallback` |
+| 22:08 | `HOLD:6` |
+| 22:35 | `WAIT:PARK` |
+| 22:43 | `SYNC:ROOT_HANDOFF` |
+| 22:43 | `HOST:ROOT` |
+| 22:59 | `HOST:QM` |
+| 23:51 | `HOST:DRIVE` |
+| 24:15 | `HOST:STOP_QM` |
+| 24:16 | `HOST:JOURNAL` |

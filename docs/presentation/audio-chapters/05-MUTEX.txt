@@ -1,11 +1,19 @@
-I slow down and park while keeping the isolated CPU placement. Notice the actual speed as the model returns to standstill. Have we achieved freedom from interference just by assigning separate cores? Not necessarily.
+We slow down and park with the workers still on separate cores. Have we achieved freedom from interference just by assigning separate cores?
+
+Let’s look at a slide showing why one worker might still have to wait.
 
 Imagine two people with separate computers who need the same tool. If one holds it, the other waits. Here we model that with a cross-partition mutex. Multimedia’s peak budget increases to one hundred milliseconds. In PARK, Engine requests forty milliseconds and radio-only Multimedia fifty. We introduce a lock dependency without changing CPU placement.
 
-The Shared Mutex view shows configured modes and worker states. Both modes are off; the mapping can exist without being used.
+Let’s return to the demo and look at the waiting times.
+
+Here’s the Shared Mutex view. Both modes are off. The lock is available to both workers.
 
 I enable blocking mode for both workers while the CPU cores remain separate. Look at the configured modes, current and maximum wait times, ownership and contention counters. A shared application resource can cause interference without CPU competition. Whether contention occurs depends on when the workers acquire the lock. The counters are source lifetime totals, not local monitor counters.
 
 I switch Engine to timed mode with a fifty-millisecond wait budget. Multimedia stays blocking. If acquisition times out, Engine abandons the attempt and skips the synthetic job. Timeouts need not occur in every run. A bounded wait does not prove safe timing. The Guardian and motion control do not use this experimental lock directly.
 
 I remove both lock dependencies and restore Multimedia’s earlier budget. CPU placement did not change. Freedom from interference requires looking at platform resources as well as application dependencies.
+
+Think back to the off-CPU time in the Controller. If the Engine was waiting for this lock, giving it a higher scheduling priority wouldn’t release the lock. We need to know what it was waiting for before we decide which setting to change.
+
+If a colleague wanted to reproduce what we’ve just seen, what would I need to send them? Let’s go back to the Resource Guard.

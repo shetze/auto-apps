@@ -1,7 +1,27 @@
-Embedded systems are becoming powerful enough to run intelligent assistance and increasingly autonomous applications. At the same time, functions that once had dedicated control units are moving onto shared high-performance computing platforms.
+Embedded systems are now powerful enough to run intelligent assistance and increasingly autonomous applications. At the same time, functions that used to require dedicated control units are being shifted to shared, high-performance computing platforms.
 
-This changes the engineering problem. We want close cooperation between functions, but we cannot allow one function to interfere with another in a way that compromises its requirements. In a software-defined vehicle, infotainment and driving functions need access to the same computing platform, yet their timing and failure requirements can be very different.
+This changes the technical challenges. We aim for close collaboration between functions, but must not allow one function to interfere with another to the point that its requirements are no longer met. In a software-defined vehicle, infotainment and driving functions require access to the same computing platform, yet their requirements regarding timing and reliability can vary greatly.
 
-Auto Apps is a small, deliberately observable model of that problem. Root contains the Engine, Sensors and Controller; QM contains infotainment and the common SOME/IP router. Both domains share a Linux kernel and hardware. The platform is AutoSD from the CentOS Automotive SIG. We will explore cooperation, resource interference, and local fallback behavior. This is an engineering experiment, not a certified vehicle control system.
+“Auto Apps” is a small-scale model for the practical investigation of this problem.
 
-Let us start with the user's perspective.
+We have divided the presentation of Auto Apps into four parts:
+
+First, I will demonstrate the user interface and the Interference Monitor. We’ll also learn about the communication and command flows between the components.
+
+In the second part, I’ll introduce the controller, which can be used to examine and modify the details of the system configuration. I’ll conduct three experiments that illustrate how these configuration settings interact.
+
+In the third part, I’ll highlight a few details at the system level and conduct one final radical experiment.
+
+Finally, I’ll place the Auto Apps demo in a broader context and provide an outlook on possible next steps.
+
+Next slide, please.
+
+Before we begin the program, I’d like to briefly introduce the architecture of our Auto Apps demo.
+
+The platform on which the Auto Apps demo runs is AutoSD from the CentOS Automotive SIG. AutoSD is the upstream project for the Red Hat In-Vehicle Operating System. Built on Red Hat Enterprise Linux, the In-Vehicle Operating System is certified as a Safety Element out of Context under ISO 26262 to support ASIL B applications on specified hardware. That certification does not extend to our AutoSD demo.
+
+To separate safety-critical and non-critical applications, the system is divided into two partitions.
+
+“Root,” shown in red on the left, contains the engine, sensors, and control systems. “QM,” shown in blue on the right, encompasses the infotainment system and the shared SOME/IP router. Both domains share a Linux kernel and the hardware. We will examine cooperation, resource conflicts, and local fallback behavior. This is a technical experiment, not a certified vehicle control system.
+
+I’ll now switch to the live demo.

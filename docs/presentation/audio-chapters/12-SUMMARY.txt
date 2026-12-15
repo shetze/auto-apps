@@ -1,3 +1,43 @@
 We have seen three related aspects of functional safety engineering: a control authority can constrain the requests of another function; platform configuration and application dependencies can affect timely execution; and an appropriate local fallback must remain available when communication fails.
 
-The practical aim of Auto Apps is to make these dependencies observable, to capture comparable evidence, and to turn experimental configurations into repeatable integration profiles. We can use these mechanisms to investigate the capabilities and limits of a software-defined platform. They do not replace a safety concept, verified requirements, or qualification of the complete system. Thank you.
+The practical aim of Auto Apps is to make these dependencies observable, to capture comparable evidence, and to turn experimental configurations into repeatable integration profiles. We can use these mechanisms to investigate the capabilities and limits of a software-defined platform. They do not replace a safety concept, verified requirements, or qualification of the complete system.
+
+Next slide, please. Which of these ideas would still be useful if we took the car out of the picture?
+
+Consider, for example, AI-supported assistance systems or autonomously operating agents. Here, the risk can stem not only from a controlled mechanical machine but also from the agent’s decisions and the actions it derives from them.
+
+Imagine an AI agent organizing the transport of goods in a warehouse. It assigns a robot to pick up a pallet. On the way, the robot stops because someone has stepped into the aisle. From the agent’s point of view, a task is overdue. It may well issue the same instruction again.
+
+Does that sound familiar? That’s exactly what I did when I asked the car to reverse a second time.
+
+For the robot, I’d want a controller with access to the actual sensor readings to decide when the aisle is clear. I’d also want to see whether it can still make that decision in time while the AI agent is recalculating routes for the entire fleet.
+
+You can ask similar questions about a building management system controlling ventilation, an energy management system switching loads, or an industrial robot working alongside people. In each case we have to decide which actions an agent may request, how we can independently check their consequences, and what should happen when information is missing.
+
+That’s where I see an opportunity for supervising AI agents. We can start with one concrete action, identify who has the authority to carry it out, and test whether the limits we’ve set still hold when the agent repeats a request, consumes too many resources, or stops responding.
+
+Next slide, please. I’d like to show you where the two profiles we saved earlier fit into our development process.
+
+Imagine that tomorrow we change the video decoder. How would we find out whether that change affected the timing of the Engine? We could check out both versions, run the same video with the same driving sequence and the same resource profile, and compare the measurements.
+
+The project includes application source code, unit tests and a Tekton pipeline with integration tests. On OpenShift, we can build the applications, assemble the system image with Automotive Image Builder, then deploy and validate it on a test target through Jumpstarter.
+
+Earlier, I derived a configuration from the interactive experiments and saved it as a profile. The next step is to version such configurations and develop appropriate tests based on them. Full automation of all the Freedom-from-Interference experiments shown today is not yet part of the pipeline. However, it illustrates very well the direction in which the project can evolve.
+
+In our second demo, we’ll open the development environment and follow a change through that process, from the source code to the test results on the target.
+
+The useful outcome of today’s experiment is a question we can ask again with every new version of the software, together with a configuration that tells us how to run the test.
+
+Next slide, please. Let me finish with an invitation.
+
+With these examples, I’ve shown you only a small fraction of the possibilities offered by Auto Apps. The purpose of this demo is to explore the architecture of the Red Hat In-Vehicle Operating System and to provide a hands-on experience of its capabilities and limitations.
+
+Because practical experience and collaborative development are important to us, we have released Auto Apps as open source. You can find it on GitHub at shetze slash auto-apps.
+
+For example, you can also have the multimedia client—as a runaway process—consume CPU and RAM resources. You can investigate further combinations of resource parameters, compare different load profiles, and provoke the failure of individual services. From an observed disruption, you can thus derive a specific question for the development and integration of an application.
+
+Here’s where I’d start. Leave the Engine and Multimedia on separate cores. Now increase the load in the client itself. If the picture starts to break up, can you tell from the monitor whether the server was late producing the frames or the client was late displaying them? What else would you need to measure?
+
+Try Auto Apps for yourself. Pick a question from your own application, change one setting, and see what happens. I think that’s the best way to get a feel for the possibilities and the limits of the architecture of our Red Hat In-Vehicle Operating System.
+
+Thank you.

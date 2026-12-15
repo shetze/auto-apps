@@ -3,3 +3,9 @@ The resource settings are confirmed. I save the isolated configuration under a n
 I reload the original baseline. The Controller applies the configuration through resource agents and confirms the individual changes. Observe how the requested settings and the effective values return to the original configuration. A profile reproduces a test setup, not its measurements. The vehicle remains parked.
 
 Finally I reload the isolated profile. On Root these profiles are text files under /etc/auto-apps. They can be maintained with the application source, packaged into an image and reused in integration tests. The boot defaults are not overwritten.
+
+That concludes the second part. We started with a garbled song title. We now have a way to investigate the timing of the workers, distinguish competition for a processor from waiting for a shared resource, and give a colleague the configuration needed to repeat a measurement. We’ll come back to those profiles in the final part.
+
+For the third part I’d like to look at the system the client is running on. How would we know what the Engine was doing if the client disappeared?
+
+Let’s look at a slide showing where the individual services run.
