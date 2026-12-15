@@ -1,6 +1,6 @@
-# Four-part presentation · first rehearsal
+# Four-part presentation · December 15 recording
 
-Allow about 35:31 of programmed speech and pauses, plus automatic authentication, handoffs and live verification. All timings are estimates. The December 14 recording and its old chapter files no longer match.
+The MP3 has 132 speech groups including the opening welcome. The spoken production instruction before the journal paragraph has been removed. The 13 clips run for 34:18 in total. Runner commands and three 30-second measurement requests retain their original timing.
 
 ## Before the session
 
@@ -13,19 +13,42 @@ Open [the external slides](external-slides.html) from the source checkout on the
 3. Only on verified success, play EVIDENCE and switch to slide 3 on the spoken summary cue. Advance to slides 4, 5 and 6 on the three “Next slide” cues. The terminal also has a built-in summary.
 4. If the run aborts, stop playback. For an unverified final test after the CPU and parking demonstrations, use the separate [alternative ending](audio-chapters/13-NOT_VERIFIED.txt).
 
-## Narration
+## Rebuild the audio
 
-The [annotated text](presentation-narration.txt) contains silent chapter, wait and pause instructions. The numbered TXT files under `audio-chapters/` contain speech alone. For an initial live reading use [the manuscript](presentation.md) and [paragraph timings](narration-timing.md). For synthesis, choose either format for each chapter.
+Use the original MP3 and FFmpeg on the workstation. The script checks the SHA-256 digest, decodes once and places complete speech intervals at the offsets in `recording-cuts.json`. Use a new destination directory. The supplied archive contains these same 13 M4A files.
 
-- Export a timed WAV such as `voice/00-INTRO.wav` with its internal pauses already included. Shorter files receive silence at the end. Check internal cue alignment yourself.
-- For automatic paragraph alignment, export one WAV per paragraph in chapter order, for example `voice/00-INTRO/001.wav`, `voice/00-INTRO/002.wav`. Numbering starts at 001 in each chapter. Use the first 13 chapter files only.
-Do not synthesize markers or add trailing silence.
+```sh
+python3 tools/prepare-presentation-audio.py ElevenLabs_Auto_Apps_Demo_v2-01.mp3 prepared-audio
+```
 
-From the repository root, run `python3 tools/prepare-presentation-audio.py voice prepared-audio` with FFmpeg installed. This places each paragraph at its planned offset, pads unused time and rejects overruns without clipping. Rehearse the resulting clips, especially the first acceleration, reverse stop and comparison tables. The JSON durations are targets until actual audio has been checked. Use the [automatic playback command](../DEMO-RUNNER.md) with those clips. Do not add pauses a second time.
+[Annotated narration](presentation-narration.txt) shows edited pauses in seconds. Chapter, wait and pause markers are silent. All pauses and leading margins are already included in the prepared audio. Use [the paragraph table](narration-timing.md) for precise placement and the [runner setup](../DEMO-RUNNER.md) for playback. The clean chapter texts remain suitable for re-recording. New voice tracks need fresh calibration.
+
+## Video alignment
+
+Times below are relative to the original OBS file, before any opening slides. The video was sampled at half-second intervals. The client starts near 00:04.5. Controller and tuning become visible after automatic authentication. Offsets in the last column are chapter starts in the OBS timeline, not new runner commands.
+
+| Chapter | Runner clock | OBS clock |
+|---|---:|---:|
+| CLIENT_START | 00:00 | 00:04.5 |
+| CONTROLLER_PIN | 08:54 | 09:01.0 |
+| TUNING_PIN | 10:54 | 11:03.5 |
+| CPU | 12:09 | 12:19.0 |
+| MUTEX | 16:32 | 16:42.0 |
+| PROFILES | 19:29 | 19:39.0 |
+| DEPLOYMENT | 21:25 | 21:35.0 |
+| ROOT | 22:43 | 22:53.5 |
+| QM | 22:59 | 23:10.0 |
+| DRIVE | 23:51 | 24:02.5 |
+
+The three result tables appear at 13:35, 14:41 and 16:03 in OBS. The narrated comparison starts about half a second after each table appears. The long pause at the end of the A measurement leaves the monitor visible until the result is available.
+
+The recording ends with `PRESENTATION:NOT VERIFIED`. The client was moving and QM stopped cleanly, but the journal check did not establish the required event sequence. The edited video leaves the status visible and uses a separate results card. It omits both success paragraphs. The neutral transition and overview are editorial additions after the live run. The automatic supervisor still stops on failure and never emits a success clip then.
+
+## Live playback
 
 | Clip | Start from client | Slot |
 |---|---|---|
-| 00-INTRO.txt | event | 03:17 |
+| 00-INTRO.txt | event | 03:13 |
 | 01-CLIENT_START.txt | 00:00 | 08:54 |
 | 02-CONTROLLER_PIN.txt | 08:54 | 02:00 |
 | 03-TUNING_PIN.txt | 10:54 | 01:15 |
@@ -36,5 +59,5 @@ From the repository root, run `python3 tools/prepare-presentation-audio.py voice
 | 08-ROOT.txt | 22:43 | 00:16 |
 | 09-QM.txt | 22:59 | 00:52 |
 | 10-DRIVE.txt | 23:51 | 00:24 |
-| 11-EVIDENCE.txt | event | 00:54 |
-| 12-SUMMARY.txt | event | 07:05 |
+| 11-EVIDENCE.txt | event | 00:49 |
+| 12-SUMMARY.txt | event | 06:01 |

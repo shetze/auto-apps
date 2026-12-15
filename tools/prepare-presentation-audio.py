@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build presentation chapters from numbered paragraph WAVs using FFmpeg.
+"""Build synchronized chapters from the verified ElevenLabs MP3 with FFmpeg.
 
 For an archived recording, pass the matching original cuts via --manifest.
 """
@@ -33,7 +33,15 @@ def check_manifest(manifest):
             raise ValueError(f'Invalid/duplicate output name: {name}')
         names.add(name)
         duration = 0
-        for a,b in clip['source_intervals_seconds']:
+        offsets = clip.get('target_offsets_seconds')
+        if offsets is not None and len(offsets) != len(clip['source_intervals_seconds']):
+            raise ValueError('Missing paragraph offsets')
+        for index, (a, b) in enumerate(clip['source_intervals_seconds']):
+            if offsets is not None:
+                offset = frames(offsets[index])
+                if offset < duration:
+                    raise ValueError('Overlapping paragraph offsets')
+                duration = offset
             if not last <= a < b <= manifest['source_duration_seconds']:
                 raise ValueError(f'Invalid or overlapping source interval in {name}')
             last = b
@@ -50,7 +58,14 @@ def write_clip(raw, target, clip):
         out.setnchannels(CHANNELS)
         out.setsampwidth(WIDTH)
         out.setframerate(RATE)
-        for a,b in clip['source_intervals_seconds']:
+        offsets = clip.get('target_offsets_seconds')
+        for index, (a, b) in enumerate(clip['source_intervals_seconds']):
+            if offsets is not None:
+                offset = frames(offsets[index])
+                if not count <= offset <= total:
+                    raise ValueError('Invalid paragraph offset')
+                out.writeframesraw(bytes((offset - count) * FRAME_BYTES))
+                count = offset
             size = frames(b)-frames(a)
             if size < 0 or count + size > total:
                 raise ValueError('Source exceeds declared duration')

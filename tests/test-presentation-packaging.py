@@ -46,24 +46,35 @@ class PackagingTests(unittest.TestCase):
         sheet = json.loads((ROOT/'docs/presentation/audio-chapters/cue-sheet.json').read_text())
         archived = json.loads((ROOT/'docs/presentation/audio-chapters/2026-12-14-cuts.json').read_text())
         mod.check_manifest(archived)
-        self.assertEqual(manifest['mode'], 'estimated')
+        self.assertEqual(manifest['mode'], 'calibrated')
+        mod.check_manifest(manifest)
+        bad = json.loads(json.dumps(manifest))
+        bad['clips'][0]['target_offsets_seconds'][1] = 0
+        with self.assertRaises(ValueError):
+            mod.check_manifest(bad)
+        self.assertGreaterEqual(manifest['clips'][11]['source_intervals_seconds'][0][0], 1562.0)
         narration = (ROOT / 'docs/presentation/presentation-narration.txt').read_text()
         spoken = [line for line in narration.splitlines() if line and not line.startswith('[')]
         self.assertEqual(spoken, [p['text'] for c in sheet['chapters'][:-1] for p in c['paragraphs']])
-        self.assertEqual([int(t) for t in re.findall(r'\[PAUSE (\d+)s\]', narration)],
+        self.assertEqual([float(t) for t in re.findall(r'\[PAUSE (\d+(?:\.\d+)?)s\]', narration)],
                          [p['pause_after_seconds'] for c in sheet['chapters'][:-1] for p in c['paragraphs']])
         for c in sheet['chapters'][:-1]:
-            cursor = 0
+            cursor = c['leading_silence_seconds']
             for para in c['paragraphs']:
-                self.assertEqual(para['offset_seconds_in_chapter'], cursor)
-                cursor += para['estimated_speech_seconds'] + para['pause_after_seconds']
-            self.assertEqual(cursor, c['prepared_audio_duration_seconds'])
+                self.assertAlmostEqual(para['offset_seconds_in_chapter'], cursor)
+                cursor += para['measured_speech_seconds'] + para['pause_after_seconds']
+            self.assertAlmostEqual(cursor, c['prepared_audio_duration_seconds'])
         self.assertIn("install(FILES docs/presentation/audio-chapters/recording-cuts.json", (ROOT / "CMakeLists.txt").read_text())
         self.assertIn("%{_datadir}/auto-apps/presentation/recording-cuts.json", (ROOT / "auto-apps.spec.in").read_text())
         self.assertEqual(len(manifest['clips']), 13)
         for clip, chapter in zip(manifest['clips'], sheet['chapters']):
             self.assertEqual(clip['file'], chapter['audio_file'])
             self.assertEqual(clip['target_duration_seconds'], chapter['prepared_audio_duration_seconds'])
+            self.assertEqual(len(clip['target_offsets_seconds']), len(chapter['paragraphs']))
+            for (a, b), offset, p in zip(clip['source_intervals_seconds'],
+                                         clip['target_offsets_seconds'], chapter['paragraphs']):
+                self.assertAlmostEqual(offset + p['source_start_seconds'] - a, p['offset_seconds_in_chapter'])
+                self.assertGreaterEqual(b + 1e-6, p['source_start_seconds'] + p['measured_speech_seconds'])
             speech = (ROOT/'docs/presentation/audio-chapters'/chapter['file']).read_text().strip()
             self.assertEqual(speech, '\n\n'.join(p['text'] for p in chapter['paragraphs']))
             self.assertNotIn('[SYNC', speech)

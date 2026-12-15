@@ -105,7 +105,7 @@ The repository sources are [presentation/presentation.md](presentation/presentat
 Both are installed in `/etc/auto-apps/`, as before. They contain identical
 138 cues (133 client cues plus five Root actions). The narration-only source
 is [presentation-narration.txt](presentation/presentation-narration.txt).
-The [scene timing](presentation/scene-timing.md) uses estimated narration slots. See [audio chapters](presentation/audio-chapters.md) for the external slides and audio preparation.
+The [scene timing](presentation/scene-timing.md) uses measured speech and edited pauses. See [audio chapters](presentation/audio-chapters.md) for the external slides and audio preparation.
 
 ```sh
 radio --list-demos
@@ -241,9 +241,7 @@ flag. QM remains stopped after the demonstration; restore it with
 transitions, SET confirmation, captures and aborts in the multimedia client log
 `/tmp/multimedia-client-vsomeip.log` inside its container. The Root continuation
 writes its own trace to `/run/auto-apps-presentation.trace`. No PIN or password
-keystrokes are included. Trace collection and a target rehearsal are necessary
-before the recording can be precisely synchronized; this is not an integrated
-audio player. See [audio timing](PRESENTATION-AUDIO-TIMING.md).
+keystrokes are included. For a new target, compare these traces with the chapter schedule before rehearsal. See [audio timing](PRESENTATION-AUDIO-TIMING.md).
 
 ## Script syntax
 

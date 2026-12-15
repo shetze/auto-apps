@@ -1,551 +1,555 @@
 [CHAPTER INTRO]
 
+Welcome to the Auto Apps demo session!
+
+[PAUSE 4.83s]
+
 Embedded systems are now powerful enough to run intelligent assistance and increasingly autonomous applications. At the same time, functions that used to require dedicated control units are being shifted to shared, high-performance computing platforms.
 
-[PAUSE 1s]
+[PAUSE 1.52s]
 
 This changes the technical challenges. We aim for close collaboration between functions, but must not allow one function to interfere with another to the point that its requirements are no longer met. In a software-defined vehicle, infotainment and driving functions require access to the same computing platform, yet their requirements regarding timing and reliability can vary greatly.
 
-[PAUSE 1s]
+[PAUSE 1.73s]
 
 “Auto Apps” is a small-scale model for the practical investigation of this problem.
 
-[PAUSE 1s]
+[PAUSE 1.91s]
 
 We have divided the presentation of Auto Apps into four parts:
 
-[PAUSE 1s]
+[PAUSE 1.55s]
 
 First, I will demonstrate the user interface and the Interference Monitor. We’ll also learn about the communication and command flows between the components.
 
-[PAUSE 1s]
+[PAUSE 1.62s]
 
 In the second part, I’ll introduce the controller, which can be used to examine and modify the details of the system configuration. I’ll conduct three experiments that illustrate how these configuration settings interact.
 
-[PAUSE 1s]
+[PAUSE 1.62s]
 
 In the third part, I’ll highlight a few details at the system level and conduct one final radical experiment.
 
-[PAUSE 1s]
+[PAUSE 1.95s]
 
 Finally, I’ll place the Auto Apps demo in a broader context and provide an outlook on possible next steps.
 
-[PAUSE 1s]
+[PAUSE 1.68s]
 
 Next slide, please.
 
-[PAUSE 3s]
+[PAUSE 4.15s]
 
 Before we begin the program, I’d like to briefly introduce the architecture of our Auto Apps demo.
 
-[PAUSE 1s]
+[PAUSE 1.96s]
 
 The platform on which the Auto Apps demo runs is AutoSD from the CentOS Automotive SIG. AutoSD is the upstream project for the Red Hat In-Vehicle Operating System. Built on Red Hat Enterprise Linux, the In-Vehicle Operating System is certified as a Safety Element out of Context under ISO 26262 to support ASIL B applications on specified hardware. That certification does not extend to our AutoSD demo.
 
-[PAUSE 1s]
+[PAUSE 1.71s]
 
 To separate safety-critical and non-critical applications, the system is divided into two partitions.
 
-[PAUSE 1s]
+[PAUSE 1.82s]
 
 “Root,” shown in red on the left, contains the engine, sensors, and control systems. “QM,” shown in blue on the right, encompasses the infotainment system and the shared SOME/IP router. Both domains share a Linux kernel and the hardware. We will examine cooperation, resource conflicts, and local fallback behavior. This is a technical experiment, not a certified vehicle control system.
 
-[PAUSE 1s]
+[PAUSE 1.68s]
 
 I’ll now switch to the live demo.
 
-[PAUSE 3s]
+[PAUSE 3.28s]
 
 [CHAPTER CLIENT_START]
 
 The Root supervisor now launches the multimedia client in QM. The demo starts automatically.
 
-[PAUSE 1s]
+[PAUSE 3.70s]
 
 For most of this session, I’ll be navigating within the user interface of this multimedia client. We deliberately chose not to include a polished graphical user interface. This demo is about technology, not aesthetics.
 
-[PAUSE 1s]
+[PAUSE 4.03s]
 
 Some of you will recognize the look and feel of this simple radio simulation. It comes from Alexander Larsson’s demo for vSomeIP communication between Root and QM. The Auto Apps demo is a further development of that original idea.
 
-[PAUSE 1s]
+[PAUSE 3.19s]
 
 Below the station, title and volume is the status bar. On the far left we see the driving mode and actual speed. I can request slow or fast forward motion, halt, park, or reverse. The Engine calculates the speed using a physical model. Next comes the command. Normally I enter it on the keyboard. Today the commands come from a script. You can follow its progress on the right. In between, we see the status of the Engine, Sensors and radio.
 
-[PAUSE 1s]
+[PAUSE 3.05s]
 
 I start with the vehicle parked and drive off in SLOW mode. Watch the speed increase as the vehicle accelerates.
 
-[PAUSE 4s]
+[PAUSE 6.48s]
 
 Now I switch to FAST mode. The Engine worker requires twice as much processor time. It shares a core with the Multimedia worker. If the simulated radio decoder takes too long, the letters in the song title start to get jumbled.
 
-[PAUSE 3s]
+[PAUSE 7.82s]
 
 Using the Interference Monitor, we can check what happened. This monitor is the first major extension of the simple radio application. For now, let’s focus on the first column, Engine, and the last column, Multimedia.
 
-[PAUSE 1s]
+[PAUSE 2.24s]
 
 Look at CPU share in the fifth data row and Overrun events in the seventh. Near the bottom you’ll find CPUWeight, Allowed CPUs and Memory max.
 
-[PAUSE 3s]
+[PAUSE 4.13s]
 
 In FAST mode, the Engine requests eighty milliseconds of CPU time every hundred milliseconds. Compare that with the measured CPU share.
 
-[PAUSE 1s]
+[PAUSE 2.15s]
 
 If decoding takes too long, the radio may show garbled characters and a CPU warning. Let’s slow down. The Engine now requests forty milliseconds per period. Watch whether the radio recovers.
 
-[PAUSE 4s]
+[PAUSE 6.54s]
 
 I’ve also implemented video playback in the Auto Apps multimedia system. Here’s the catalog. I’ll select a clip.
 
-[PAUSE 4s]
+[PAUSE 5.16s]
 
 What at first glance appears to be a superfluous gimmick proves to be a valuable architectural decision as our demo progresses. The video frames are generated individually in the multimedia server and transmitted to the client via vSomeIP. The client handles input and displays the frames. The server does the decoding.
 
-[PAUSE 1s]
+[PAUSE 8.20s]
 
 With the radio, we saw how the load on one component can affect another. Now I’d like to show you two examples where we deliberately want one component to influence the behavior of another. In each case, pay attention to who supplies the information and who makes the decision.
 
-[PAUSE 1s]
+[PAUSE 2.44s]
 
 Watch what happens when I accelerate. In FAST mode the client replaces the video with a warning. This application rule follows the actual Engine state.
 
-[PAUSE 4s]
+[PAUSE 7.56s]
 
 When the vehicle returns to SLOW, playback resumes. Infotainment reacts to telemetry rather than controlling the vehicle. Next, let us see a more interesting form of cooperation.
 
-[PAUSE 3s]
+[PAUSE 3.10s]
 
 I stop and park, establishing a new virtual parking scene. The model now has a fixed obstacle behind the vehicle.
 
-[PAUSE 2s]
+[PAUSE 4.98s]
 
 Let’s look at a slide showing who controls the next move.
 
-[PAUSE 1s]
+[PAUSE 2.57s]
 
 The diagram shows three roles. The QM client requests a driving mode and displays the camera. Root Sensors provide four rear clearance measurements. The Root Controller limits reverse speed; Engine enforces that limit. When we reverse, watch speed and distance fall. This is the distinction between an application request and authority over motion.
 
-[PAUSE 1s]
+[PAUSE 2.60s]
 
 The video frames came from Multimedia. The rear camera images come from Sensors. We can display both in the same client. But would you want the car’s ability to stop to depend on that client displaying the next frame?
 
-[PAUSE 1s]
+[PAUSE 2.66s]
 
 Let’s return to the demo.
 
-[PAUSE 2s]
+[PAUSE 5.35s]
 
 I request reverse. Watch the speed and the clearance.
 
-[PAUSE 2s]
+[PAUSE 2.22s]
 
 The Controller limits reverse speed. The Engine calculates the motion. Look at the remaining clearance.
 
-[PAUSE 1s]
+[PAUSE 1.43s]
 
 PA STOP is latched. The vehicle is stationary. Another reverse request must not restart motion.
 
-[PAUSE 5s]
+[PAUSE 5.48s]
 
 I am trying to reverse again. The camera and PA STOP indication remain visible. Neither the repeated input nor a new reverse lease may clear this protection.
 
-[PAUSE 3s]
+[PAUSE 4.95s]
 
 I acknowledge standstill, then request forward motion.
 
-[PAUSE 4s]
+[PAUSE 5.49s]
 
 As we move away, the inhibit releases with sufficient forward clearance. The camera stays visible until the clearance increases, then returns to the monitor. This is a simplified simulation, not a verified stopping-distance guarantee.
 
-[PAUSE 3s]
+[PAUSE 8.99s]
 
 That concludes the first part. In the video example, the Engine tells the client what the vehicle is doing, and the client decides what to display. In the parking example, the client tells the Controller what I’d like the vehicle to do. The Controller can refuse that request. And the speed we see on the display tells us what the Engine actually did.
 
-[PAUSE 1s]
+[PAUSE 2.22s]
 
 The parking example leaves us with a question. Even if the Controller makes the right decision, what if it makes that decision too late? In the second part, I’d like to examine what our platform can tell us about timing and what we can do about it.
 
-[PAUSE 1s]
+[PAUSE 3.99s]
 
 Back to the systems engineer’s perspective. The monitor separates CPU and memory health, communication, and service availability. These are different dimensions. Healthy communication does not prove that a periodic job met its deadline.
 
-[PAUSE 1s]
+[PAUSE 3.43s]
 
 Let’s look at a slide that explains why we need several different timing measurements.
 
-[PAUSE 1s]
+[PAUSE 3.88s]
 
 Consider a periodic job requiring forty milliseconds of actual CPU time. Elapsed time can be longer because the worker was not scheduled, was blocked, or waited for a resource. Even job release can be late. Work threshold overruns, cycle deadline misses and skipped jobs are distinct worker-level measurements, not end-to-end parking response times.
 
-[PAUSE 2s]
+[PAUSE 2.95s]
 
 Let’s return to the demo and see which of these measurements are available.
 
-[PAUSE 1s]
+[PAUSE 2.21s]
 
 The demo now authenticates automatically to open the Controller.
 
-[PAUSE 1s]
+[PAUSE 2.21s]
 
 [CHAPTER CONTROLLER_PIN]
 
 Here is the detailed Controller CPU view. We can inspect job windows, CPU share, off-CPU time, runqueue data where supported, work misses and cycle misses. Missing data are not zero. Sensors report worker CPU but do not implement synthetic periodic jobs.
 
-[PAUSE 3s]
+[PAUSE 4.58s]
 
 Let’s look at a slide that brings us back to the Parking Assistant. Which of these components do we particularly need to protect?
 
-[PAUSE 1s]
+[PAUSE 1.75s]
 
 The parking example illustrates a more general architectural idea. As applications become more autonomous, their decisions can introduce new risks. We want an independent control authority to observe their behavior and constrain their actions. Root can monitor and restrict QM, but the control authority must itself be protected from interference. A partition boundary alone does not establish that protection. Engine also has a local lease watchdog that does not depend on continued communication.
 
-[PAUSE 1s]
+[PAUSE 2.36s]
 
 Next slide, please. Let’s see which settings we can use to investigate that problem.
 
-[PAUSE 1s]
+[PAUSE 1.97s]
 
 That brings us to the Resource Guard. There are two kinds of configuration: synthetic application demand, such as a work budget, and actual platform rules, such as CPU weight, CPU affinity and memory limits. The Controller exposes both. A requested workload is not an allocation.
 
-[PAUSE 1s]
+[PAUSE 2.71s]
 
 Let’s return to the demo and take a look at those settings.
 
-[PAUSE 1s]
+[PAUSE 2.54s]
 
 The Resource Guard is initially read-only. Changing settings requires a separate tuning grant. The demo handles this second authentication automatically.
 
-[PAUSE 4s]
+[PAUSE 3.61s]
 
 [CHAPTER TUNING_PIN]
 
 Tuning is now unlocked. The local PIN protects interactive operation; it is not server-side authentication for SOME/IP. The indicator also distinguishes a granted session from unsaved changes.
 
-[PAUSE 1s]
+[PAUSE 1.42s]
 
 So we can vary the workload and the platform settings independently. I’ll start by saving our original configuration.
 
-[PAUSE 1s]
+[PAUSE 1.29s]
 
 This is our presentation baseline. The profile stores settings, not measured counters or vehicle state. We will restore it later.
 
-[PAUSE 3s]
+[PAUSE 4.92s]
 
 I raise Multimedia’s peak CPU budget to fifty milliseconds. With radio-only playback its nominal work is twenty-five milliseconds per period. Engine in FAST mode requests eighty. Together that is one hundred and five milliseconds per hundred-millisecond period, before overhead.
 
-[PAUSE 3s]
+[PAUSE 4.84s]
 
 We’re five milliseconds short in every period. What can we achieve by changing the scheduling policy, and when do we need another core?
 
-[PAUSE 1s]
+[PAUSE 1.27s]
 
 Let’s put the three configurations on a slide.
 
-[PAUSE 1s]
+[PAUSE 1.84s]
 
 [CHAPTER CPU]
 
 Here is the experiment. A uses QM idle scheduling on a shared core. B changes only QM CPU weight to thirty-one. C keeps that weight but moves Multimedia to CPU zero; Engine stays on CPU one. Driving mode and work budgets remain the same. We capture three thirty-second windows. The results are observations, not predetermined targets.
 
-[PAUSE 1s]
+[PAUSE 1.60s]
 
 Let’s return to the demo for the first measurement.
 
-[PAUSE 2s]
+[PAUSE 2.19s]
 
 The live monitor is back. We reset the local counters and begin the first measurement with QM in idle scheduling mode.
 
-[PAUSE 1s]
+[PAUSE 1.57s]
 
 Idle is a scheduling mode. It gives the radio no fixed percentage of the CPU. The two workers compete for the same core. Watch the overrun counters while we collect thirty seconds of samples. Both services may still be delivering events as the counters rise.
 
-[PAUSE 5s]
+[PAUSE 12.44s]
 
 Let’s see the figures on a slide.
 
-[PAUSE 1s]
+[PAUSE 2.08s]
 
 Here’s our baseline. Look at the work misses for Engine and Multimedia.
 
-[PAUSE 5s]
+[PAUSE 6.88s]
 
 Back to the demo.
 
-[PAUSE 1s]
+[PAUSE 1.63s]
 
 In the monitor, I change QM CPU weight to thirty-one. Look at the request and its confirmed readback.
 
-[PAUSE 3s]
+[PAUSE 3.18s]
 
 Thirty-one is a relative scheduling weight. Actual CPU time depends on other runnable tasks and the cgroup hierarchy.
 
-[PAUSE 1s]
+[PAUSE 1.04s]
 
 The second window holds workload and driving state fixed. Watch whether the distribution of misses changes. Giving QM more opportunities may improve Multimedia’s timing, but can reduce the time available to Engine. A scheduling weight alone cannot remove contention.
 
-[PAUSE 5s]
+[PAUSE 8.51s]
 
 Let’s compare the two runs on the next slide.
 
-[PAUSE 2s]
+[PAUSE 2.04s]
 
 Compare CPU share, work misses and cycle misses. More CPU time alone does not guarantee timely execution.
 
-[PAUSE 5s]
+[PAUSE 4.80s]
 
 Let’s return to the demo and change the processor assignment.
 
-[PAUSE 1s]
+[PAUSE 1.30s]
 
 For the third experiment I change Multimedia’s CPU affinity. A bitmask of one selects CPU zero. Engine remains on CPU one, represented by mask two. Look for the confirmed value.
 
-[PAUSE 4s]
+[PAUSE 2.81s]
 
 The workload stays the same. Direct competition for a single logical CPU is reduced. Let’s watch the third measurement.
 
-[PAUSE 1s]
+[PAUSE 1.40s]
 
 Containers alone do not provide temporal isolation. CPU placement can reduce direct scheduling contention, but shared caches, memory, kernel paths and explicit application dependencies remain. CPU weight and affinity are real platform mechanisms. In a safety concept, the permissible configurations and their effects must be assessed, not merely assumed.
 
-[PAUSE 5s]
+[PAUSE 5.20s]
 
 Let’s look at the results of all three experiments on one slide.
 
-[PAUSE 1s]
+[PAUSE 1.39s]
 
 Compare all three windows: work misses, cycle misses and skipped jobs. These observations are evidence from this execution, not worst-case guarantees.
 
-[PAUSE 5s]
+[PAUSE 7.40s]
 
 The comparison between A and B tells us how the two workers shared a scarce resource. From B to C, we changed the amount of processing capacity they could use simultaneously. That’s why it matters which two columns we compare.
 
-[PAUSE 1s]
+[PAUSE 1.41s]
 
 Let’s return to the demo.
 
-[PAUSE 1s]
+[PAUSE 1.77s]
 
 [CHAPTER MUTEX]
 
 We slow down and park with the workers still on separate cores. Have we achieved freedom from interference just by assigning separate cores?
 
-[PAUSE 2s]
+[PAUSE 4.83s]
 
 Let’s look at a slide showing why one worker might still have to wait.
 
-[PAUSE 1s]
+[PAUSE 2.55s]
 
 Imagine two people with separate computers who need the same tool. If one holds it, the other waits. Here we model that with a cross-partition mutex. Multimedia’s peak budget increases to one hundred milliseconds. In PARK, Engine requests forty milliseconds and radio-only Multimedia fifty. We introduce a lock dependency without changing CPU placement.
 
-[PAUSE 1s]
+[PAUSE 2.39s]
 
 Let’s return to the demo and look at the waiting times.
 
-[PAUSE 1s]
+[PAUSE 2.68s]
 
 Here’s the Shared Mutex view. Both modes are off. The lock is available to both workers.
 
-[PAUSE 3s]
+[PAUSE 4.40s]
 
 I enable blocking mode for both workers while the CPU cores remain separate. Look at the configured modes, current and maximum wait times, ownership and contention counters. A shared application resource can cause interference without CPU competition. Whether contention occurs depends on when the workers acquire the lock. The counters are source lifetime totals, not local monitor counters.
 
-[PAUSE 5s]
+[PAUSE 6.04s]
 
 I switch Engine to timed mode with a fifty-millisecond wait budget. Multimedia stays blocking. If acquisition times out, Engine abandons the attempt and skips the synthetic job. Timeouts need not occur in every run. A bounded wait does not prove safe timing. The Guardian and motion control do not use this experimental lock directly.
 
-[PAUSE 5s]
+[PAUSE 5.96s]
 
 I remove both lock dependencies and restore Multimedia’s earlier budget. CPU placement did not change. Freedom from interference requires looking at platform resources as well as application dependencies.
 
-[PAUSE 3s]
+[PAUSE 9.81s]
 
 Think back to the off-CPU time in the Controller. If the Engine was waiting for this lock, giving it a higher scheduling priority wouldn’t release the lock. We need to know what it was waiting for before we decide which setting to change.
 
-[PAUSE 1s]
+[PAUSE 2.59s]
 
 If a colleague wanted to reproduce what we’ve just seen, what would I need to send them? Let’s go back to the Resource Guard.
 
-[PAUSE 1s]
+[PAUSE 2.63s]
 
 [CHAPTER PROFILES]
 
 The resource settings are confirmed. I save the isolated configuration under a new profile name, presentation isolated. Look for the confirmation. The original baseline is retained separately, so we can reproduce both setups without manually entering each setting again.
 
-[PAUSE 3s]
+[PAUSE 4.43s]
 
 I reload the original baseline. The Controller applies the configuration through resource agents and confirms the individual changes. Observe how the requested settings and the effective values return to the original configuration. A profile reproduces a test setup, not its measurements. The vehicle remains parked.
 
-[PAUSE 4s]
+[PAUSE 4.01s]
 
 Finally I reload the isolated profile. On Root these profiles are text files under /etc/auto-apps. They can be maintained with the application source, packaged into an image and reused in integration tests. The boot defaults are not overwritten.
 
-[PAUSE 3s]
+[PAUSE 9.87s]
 
 That concludes the second part. We started with a garbled song title. We now have a way to investigate the timing of the workers, distinguish competition for a processor from waiting for a shared resource, and give a colleague the configuration needed to repeat a measurement. We’ll come back to those profiles in the final part.
 
-[PAUSE 1s]
+[PAUSE 3.00s]
 
 For the third part I’d like to look at the system the client is running on. How would we know what the Engine was doing if the client disappeared?
 
-[PAUSE 1s]
+[PAUSE 2.07s]
 
 Let’s look at a slide showing where the individual services run.
 
-[PAUSE 1s]
+[PAUSE 3.27s]
 
 [CHAPTER DEPLOYMENT]
 
 Under the hood, Engine, Sensors and Controller run in Root containers. QM has its own systemd instance under qmc and crun; the multimedia application and vSomeIP router run there. Services use local Unix-domain sockets across the partition boundary. Resource tuning is delegated to restricted native agents in Root and QM, rather than exposing the host systemd bus. File permissions and SELinux contribute to protection; the effective authorization boundary must be verified.
 
-[PAUSE 1s]
+[PAUSE 0.99s]
 
 Next slide, please. What happens to the command path if one partition disappears?
 
-[PAUSE 1s]
+[PAUSE 1.10s]
 
 One dependency deserves particular attention: the common routing manager is in QM. Root processes can continue locally when QM is lost, but their SOME/IP route through that router disappears. Engine expects regularly renewed drive leases. Its local watchdog is designed to brake to standstill and PARK when valid renewal stops. We will test this on the isolated target.
 
-[PAUSE 1s]
+[PAUSE 1.70s]
 
 Let’s return to the demo. This time we’ll look at the system from the Root shell.
 
-[PAUSE 1s]
+[PAUSE 2.61s]
 
 [CHAPTER ROOT]
 
 Here are the containers running in Root. Notice that Engine, Sensors and Controller are separate processes. The list shows what is deployed on this target.
 
-[PAUSE 4s]
+[PAUSE 4.93s]
 
 [CHAPTER QM]
 
 And here are the containers inside QM, including the multimedia service and routing manager. The two native resource agents mediate allowed systemd operations and enforce target and value restrictions. This is a configurable deployment. The next experiment tests a particular failure, rather than claiming that every possible failure is covered.
 
-[PAUSE 3s]
+[PAUSE 6.87s]
 
 So the Engine and the router run in different partitions. We can lose the route to the Engine while the Engine itself is still running. That gives us a way to test the local watchdog.
 
-[PAUSE 1s]
+[PAUSE 2.61s]
 
 So what happens if I completely shut down the QM partition while driving?
 
-[PAUSE 1s]
+[PAUSE 3.88s]
 
 [CHAPTER DRIVE]
 
 We start a fresh driving client from confirmed PARK. The supervisor must observe a recent positive speed in the Root journal before it can stop QM.
 
-[PAUSE 1s]
+[PAUSE 1.19s]
 
 Watch the speed. When the client disappears, we’ll check the Engine’s own account of what happened.
 
-[PAUSE 3s]
+[PAUSE 7.22s]
 
-[WAIT FOR PRESENTATION:PASS — otherwise stop and use 13-NOT_VERIFIED.txt]
+[WAIT FOR PRESENTATION:PASS — otherwise stop. Never play EVIDENCE on an unverified run.]
 
 [CHAPTER EVIDENCE]
 
 The Root journal now supplies the evidence. Look for the lease-expiry message, subsequent stationary PARK telemetry and a still active Engine service. This demonstrates the observed local response to this specific communication loss, not a worst-case reaction time.
 
-[PAUSE 4s]
+[PAUSE 5.09s]
 
 That concludes the third part. The vehicle was moving when communication stopped. If the last driving command had remained valid indefinitely, the client would have had no way to change it through the failed route. Putting an expiry time on the command lets the Engine act locally.
 
-[PAUSE 1s]
+[PAUSE 1.24s]
 
 Let’s bring the three parts of the demo together on one slide.
 
-[PAUSE 3s]
+[PAUSE 3.57s]
 
 [CHAPTER SUMMARY]
 
 We have seen three related aspects of functional safety engineering: a control authority can constrain the requests of another function; platform configuration and application dependencies can affect timely execution; and an appropriate local fallback must remain available when communication fails.
 
-[PAUSE 1s]
+[PAUSE 1.48s]
 
 The practical aim of Auto Apps is to make these dependencies observable, to capture comparable evidence, and to turn experimental configurations into repeatable integration profiles. We can use these mechanisms to investigate the capabilities and limits of a software-defined platform. They do not replace a safety concept, verified requirements, or qualification of the complete system.
 
-[PAUSE 1s]
+[PAUSE 1.47s]
 
 Next slide, please. Which of these ideas would still be useful if we took the car out of the picture?
 
-[PAUSE 3s]
+[PAUSE 3.68s]
 
 Consider, for example, AI-supported assistance systems or autonomously operating agents. Here, the risk can stem not only from a controlled mechanical machine but also from the agent’s decisions and the actions it derives from them.
 
-[PAUSE 1s]
+[PAUSE 1.28s]
 
 Imagine an AI agent organizing the transport of goods in a warehouse. It assigns a robot to pick up a pallet. On the way, the robot stops because someone has stepped into the aisle. From the agent’s point of view, a task is overdue. It may well issue the same instruction again.
 
-[PAUSE 1s]
+[PAUSE 1.46s]
 
 Does that sound familiar? That’s exactly what I did when I asked the car to reverse a second time.
 
-[PAUSE 1s]
+[PAUSE 1.39s]
 
 For the robot, I’d want a controller with access to the actual sensor readings to decide when the aisle is clear. I’d also want to see whether it can still make that decision in time while the AI agent is recalculating routes for the entire fleet.
 
-[PAUSE 1s]
+[PAUSE 1.18s]
 
 You can ask similar questions about a building management system controlling ventilation, an energy management system switching loads, or an industrial robot working alongside people. In each case we have to decide which actions an agent may request, how we can independently check their consequences, and what should happen when information is missing.
 
-[PAUSE 1s]
+[PAUSE 1.57s]
 
 That’s where I see an opportunity for supervising AI agents. We can start with one concrete action, identify who has the authority to carry it out, and test whether the limits we’ve set still hold when the agent repeats a request, consumes too many resources, or stops responding.
 
-[PAUSE 1s]
+[PAUSE 1.50s]
 
 Next slide, please. I’d like to show you where the two profiles we saved earlier fit into our development process.
 
-[PAUSE 3s]
+[PAUSE 3.55s]
 
 Imagine that tomorrow we change the video decoder. How would we find out whether that change affected the timing of the Engine? We could check out both versions, run the same video with the same driving sequence and the same resource profile, and compare the measurements.
 
-[PAUSE 1s]
+[PAUSE 1.21s]
 
 The project includes application source code, unit tests and a Tekton pipeline with integration tests. On OpenShift, we can build the applications, assemble the system image with Automotive Image Builder, then deploy and validate it on a test target through Jumpstarter.
 
-[PAUSE 1s]
+[PAUSE 1.54s]
 
 Earlier, I derived a configuration from the interactive experiments and saved it as a profile. The next step is to version such configurations and develop appropriate tests based on them. Full automation of all the Freedom-from-Interference experiments shown today is not yet part of the pipeline. However, it illustrates very well the direction in which the project can evolve.
 
-[PAUSE 1s]
+[PAUSE 1.31s]
 
 In our second demo, we’ll open the development environment and follow a change through that process, from the source code to the test results on the target.
 
-[PAUSE 1s]
+[PAUSE 1.59s]
 
 The useful outcome of today’s experiment is a question we can ask again with every new version of the software, together with a configuration that tells us how to run the test.
 
-[PAUSE 1s]
+[PAUSE 1.55s]
 
 Next slide, please. Let me finish with an invitation.
 
-[PAUSE 3s]
+[PAUSE 3.62s]
 
 With these examples, I’ve shown you only a small fraction of the possibilities offered by Auto Apps. The purpose of this demo is to explore the architecture of the Red Hat In-Vehicle Operating System and to provide a hands-on experience of its capabilities and limitations.
 
-[PAUSE 1s]
+[PAUSE 1.62s]
 
 Because practical experience and collaborative development are important to us, we have released Auto Apps as open source. You can find it on GitHub at shetze slash auto-apps.
 
-[PAUSE 1s]
+[PAUSE 1.54s]
 
 For example, you can also have the multimedia client—as a runaway process—consume CPU and RAM resources. You can investigate further combinations of resource parameters, compare different load profiles, and provoke the failure of individual services. From an observed disruption, you can thus derive a specific question for the development and integration of an application.
 
-[PAUSE 1s]
+[PAUSE 1.51s]
 
 Here’s where I’d start. Leave the Engine and Multimedia on separate cores. Now increase the load in the client itself. If the picture starts to break up, can you tell from the monitor whether the server was late producing the frames or the client was late displaying them? What else would you need to measure?
 
-[PAUSE 1s]
+[PAUSE 1.64s]
 
 Try Auto Apps for yourself. Pick a question from your own application, change one setting, and see what happens. I think that’s the best way to get a feel for the possibilities and the limits of the architecture of our Red Hat In-Vehicle Operating System.
 
-[PAUSE 1s]
+[PAUSE 1.19s]
 
 Thank you.
 
-[PAUSE 4s]
+[PAUSE 1.24s]
