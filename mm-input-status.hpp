@@ -11,7 +11,7 @@ class Status {
 public:
     void observe(const std::string &input, bool private_text=false) {
         if (private_text || input.empty() || input.rfind("WAIT:",0)==0 ||
-            input.rfind("CHECK:",0)==0 || input.rfind("HOST:",0)==0 ||
+            input.rfind("PREFETCH:",0)==0 || input.rfind("CHECK:",0)==0 || input.rfind("HOST:",0)==0 ||
             input=="HANDOFF" || (input=="SYNC" || input.rfind("SYNC:",0)==0) || input.rfind("HOLD:",0)==0) return;
         last_=input;
     }

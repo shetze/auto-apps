@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "timing",
+  "title": "CPU time is not elapsed time",
+  "layout": "flow",
+  "elements": [
+    {
+      "title": "RELEASE",
+      "lines": [
+        "Periodic job released",
+        "Release may be late",
+        "Deadline is absolute"
+      ]
+    },
+    {
+      "title": "EXECUTION",
+      "lines": [
+        "On-CPU work budget",
+        "Off-CPU: wait / blocking",
+        "Runqueue if available"
+      ]
+    },
+    {
+      "title": "OBSERVATION",
+      "lines": [
+        "Work threshold misses",
+        "Cycle deadline misses",
+        "Skipped jobs"
+      ]
+    }
+  ],
+  "takeaway": "An available service can miss timing requirements. Worker timing is not end-to-end latency."
+}

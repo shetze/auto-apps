@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "deployment",
+  "title": "AutoSD 10: communication and resource control",
+  "layout": "columns",
+  "elements": [
+    {
+      "title": "ROOT",
+      "lines": [
+        "Podman: Engine / Sensors",
+        "Podman: Controller",
+        "Native Root resource agent"
+      ]
+    },
+    {
+      "title": "QM (qmc / crun)",
+      "lines": [
+        "Podman: Multimedia",
+        "vSomeIP router in QM",
+        "Native QM resource agent"
+      ]
+    },
+    {
+      "title": "BOUNDARIES",
+      "lines": [
+        "Shared Unix-domain IPC",
+        "Restricted agent sockets",
+        "systemd + SELinux"
+      ]
+    }
+  ],
+  "takeaway": "Root processes can survive QM loss; the shared SOME/IP route cannot."
+}

@@ -7,6 +7,7 @@
 #include "services.hpp"
 #include "vsomeip-identity.hpp"
 #include "demo-health.hpp"
+#include "controller-measurements.hpp"
 #include "drive-protocol.hpp"
 #include "drive-state-machine.hpp"
 #include "controller-auto-policy.hpp"
@@ -61,6 +62,7 @@ public:
             std::cerr << "CONTROLLER: SOME/IP "
                       << (online ? "registered" : "deregistered") << '\n';
             if (!online) {
+                measurements_.invalidate(measurement::Reason::Source,Clock::now());
                 // No deferred tuning writes across a lost routing session.
                 queued_.clear();
                 guardian_.disconnect(); drive_pending_=false; drive_sent_=false;
@@ -90,6 +92,8 @@ public:
             }
             cv_.notify_all();
         });
+        app_->register_message_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
+                CONTROLLER_MEASUREMENT_METHOD_ID, [this](const std::shared_ptr<vsomeip::message> &msg) {handle_measurement(msg);});
         app_->register_message_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
                 CONTROLLER_SET_METHOD_ID,
                 [this](const std::shared_ptr<vsomeip::message> &request) {
@@ -133,6 +137,7 @@ public:
                     [this,i](vsomeip::service_t, vsomeip::instance_t, bool available) {
                         std::lock_guard<std::mutex> lock(mutex_);
                         state_.nodes[i].available = available ? 1u : 0u;
+                        if(!available && measurements_.observing(i)) measurements_.invalidate(measurement::Reason::Source,Clock::now());
                         if (i==1 && !available) { guardian_.disconnect(); drive_pending_=false; drive_sent_=false; }
                         if (i==3 && !available) guardian_.sensor_lost();
                         if (!available) {
@@ -233,7 +238,10 @@ private:
         const auto payload=msg->get_payload(); drive::Motion motion;
         if (!payload || !drive::decode_motion(payload->get_data(),payload->get_length(),motion)) return;
         std::lock_guard<std::mutex> lock(mutex_);
-        if (registered_ && state_.nodes[1].available) guardian_.observe(motion,Clock::now());
+        if (registered_ && state_.nodes[1].available && guardian_.observe(motion,Clock::now())) {
+            if(measurements_.active() && (motion.mode!=measurement_mode_ || motion.emergency))
+                measurements_.invalidate(measurement::Reason::Source,Clock::now());
+        }
     }
     void receive_drive(const std::shared_ptr<vsomeip::message> &msg) {
         const auto payload=msg->get_payload(); drive::Command cmd;
@@ -335,6 +343,9 @@ private:
         std::lock_guard<std::mutex> lock(mutex_);
         if (!registered_) return;
         auto &node = state_.nodes[index];
+        if(measurements_.observing(index) && measurement::Store::regressed(measurement_health_[index],data))
+            measurements_.invalidate(measurement::Reason::Counter,Clock::now());
+        measurement_health_[index]=data;
         node.health = std::max(std::uint32_t(data.cpu), std::uint32_t(data.ram));
         last_health_[index] = Clock::now();
         node.age_ms = 0;
@@ -369,6 +380,23 @@ private:
                 cv_.notify_all();
             }
         }
+    }
+    void handle_measurement(const std::shared_ptr<vsomeip::message> &request) {
+        const auto p=request->get_payload(); measurement::Request cmd;
+        if(!p||!measurement::decode(p->get_data(),p->get_length(),cmd))return;
+        const bool client=request->get_client()==MULTIMEDIA_CLIENT_ID;
+        const bool reader=client||request->get_client()==RADIO_SERVICE_ID;
+        measurement::Reply out;out.token=cmd.token;out.error=measurement::Error::Denied;
+        if(reader){
+            std::lock_guard<std::mutex> lock(mutex_);
+            out=measurements_.request(cmd,Clock::now(),state_,measurement_health_,last_health_,
+                registered_ && !pending_auto_serial_ && !manual_cpu_serial_ && guardian_.fresh(Clock::now()) && !guardian_.motion().emergency,client&&enabled_);
+            if(cmd.op==measurement::Operation::Start && out.error==measurement::Error::None) measurement_mode_=guardian_.motion().mode;
+        }
+        // Encoding and transport never hold the Guardian's state lock.
+        auto reply=vsomeip::runtime::get()->create_response(request);
+        auto data=vsomeip::runtime::get()->create_payload();data->set_data(measurement::encode(out));
+        reply->set_payload(data);app_->send(reply);
     }
     void handle_profile(const std::shared_ptr<vsomeip::message> &request) {
         using namespace demo_profiles;
@@ -429,6 +457,7 @@ private:
                     cmd.status = controller::Status::Failed;
                 } else {
                     if (state_.auto_enabled != cmd.value) {
+                        measurements_.invalidate(measurement::Reason::Configuration,Clock::now());
                         state_.auto_enabled = cmd.value;
                         auto_policy_.no_fresh_health();
                         std::cerr << "CONTROLLER AUTO: manual " << (cmd.value ? "ON" : "OFF") << '\n';
@@ -449,6 +478,7 @@ private:
                     manual_cpu_serial_ = cmd.serial;
                 }
                 pending_serial_[static_cast<unsigned>(cmd.target)][controller::index(cmd.knob)] = 0;
+                measurements_.invalidate(measurement::Reason::Configuration,Clock::now());
                 state_.last = cmd; pending_at_ = Clock::now();
                 queued_.push_back(cmd); cv_.notify_all();
             }
@@ -800,6 +830,7 @@ private:
             state_.auto_last_reason = static_cast<std::uint32_t>(auto_policy_.last_reason());
             state_.auto_last_from = auto_policy_.last_from();
             state_.auto_last_to = auto_policy_.last_to();
+            measurements_.tick(now,state_,measurement_health_,last_health_,registered_&&guardian_.fresh(now)&&!guardian_.motion().emergency);
             state_.sequence++;
             if (registered_) {
                 auto data = controller::encode(state_);
@@ -821,6 +852,9 @@ private:
     std::condition_variable cv_;
     bool registered_ = false, running_ = true, agent_online_ = false;
     controller::Snapshot state_;
+    measurement::Store measurements_;
+    drive::Mode measurement_mode_=drive::Mode::Parking;
+    measurement::Health measurement_health_{};
     std::array<Clock::time_point,4> last_health_{};
     std::array<std::deque<WindowCount>,4> windows_{};
     std::array<bool,4> window_seen_{};

@@ -30,7 +30,8 @@ at 138 DRIVE:HALT
 at 143 WAIT:HALT
 at 145 DRIVE:PARK
 at 147 WAIT:PARK
-at 149 SLIDE:PARKING
+at 148 PREFETCH:SLIDE:parking
+at 149 SLIDE:parking
 at 151 HOLD:6
 at 174 VIEW:MONITOR
 # 4. Parking Assistant: approach, latch, departure (02:56)
@@ -49,15 +50,18 @@ at 222 WAIT:CAMERA_CLEAR
 # 5. Timing: what the monitor actually measures (03:52)
 at 232 DRIVE:FAST
 at 234 WAIT:FAST
-at 247 SLIDE:TIMING
+at 242 PREFETCH:SLIDE:timing
+at 247 SLIDE:timing
 at 249 HOLD:6
 at 278 VIEW:CPU
 at 278 SYNC:CONTROLLER_PIN
 at 280 HOLD:6
 # 6. Why asymmetric control matters (05:01)
-at 301 SLIDE:GUARDIAN
+at 296 PREFETCH:SLIDE:guardian
+at 301 SLIDE:guardian
 at 303 HOLD:6
-at 336 SLIDE:RESOURCES
+at 331 PREFETCH:SLIDE:resources
+at 336 SLIDE:resources
 at 338 HOLD:6
 # 7. Authorized configuration and experimental setup (06:00)
 at 360 VIEW:RESOURCE
@@ -71,32 +75,33 @@ at 401 SET:MULTIMEDIA:CPU_MS:50
 at 402 HOLD:6
 # 8. CPU experiment: controlled comparison (07:01)
 at 421 SYNC:CPU
-at 421 SLIDE:CPU
+at 421 SLIDE:cpu
 at 423 HOLD:6
 # 9. A: baseline window (07:29)
 at 449 VIEW:MONITOR
-at 451 RESET
-at 453 MEASURE:A
-at 484 WAIT:MEASURE_A
-at 485 VIEW:COMPARE
+at 450 RESET
+at 451 MEASURE:0:30:A_Idle
+at 483 WAIT:MEASURE:0
+at 484 PREFETCH:SLIDE:cpu-comparison:0
+at 485 SLIDE:cpu-comparison:0
 at 486 HOLD:6
 # 10. B: change scheduling weight without leaving the monitor (08:14)
 at 494 VIEW:MONITOR
 at 495 BG:SET:QM:CPU_WEIGHT:31
 at 496 HOLD:6
-at 505 RESET
-at 507 MEASURE:B
-at 538 WAIT:MEASURE_B
-at 546 VIEW:COMPARE
+at 504 MEASURE:1:30:B_Weight31
+at 536 WAIT:MEASURE:1
+at 539 PREFETCH:SLIDE:cpu-comparison:0,1
+at 546 SLIDE:cpu-comparison:0,1
 at 547 HOLD:6
 # 11. C: separate the CPU cores (09:19)
 at 559 VIEW:MONITOR
 at 560 BG:SET:MULTIMEDIA:AFFINITY:1
 at 561 HOLD:6
-at 572 RESET
-at 575 MEASURE:C
-at 606 WAIT:MEASURE_C
-at 616 VIEW:COMPARE
+at 572 MEASURE:2:30:C_Isolated
+at 604 WAIT:MEASURE:2
+at 608 PREFETCH:SLIDE:cpu-comparison:0,1,2
+at 616 SLIDE:cpu-comparison:0,1,2
 at 617 HOLD:8
 # 12. Shared dependency despite CPU isolation (10:35)
 at 635 SYNC:MUTEX
@@ -106,7 +111,8 @@ at 640 DRIVE:HALT
 at 646 WAIT:HALT
 at 648 DRIVE:PARK
 at 650 WAIT:PARK
-at 652 SLIDE:MUTEX
+at 651 PREFETCH:SLIDE:mutex
+at 652 SLIDE:mutex
 at 654 BG:SET:MULTIMEDIA:CPU_MS:100
 at 655 HOLD:6
 # 13. Mutex modes: off, blocking, timed (11:21)
@@ -132,9 +138,10 @@ at 803 LOAD:presentation-isolated
 at 804 HOLD:6
 # 15. Deployment and local fallback (13:50)
 at 830 SYNC:DEPLOYMENT
-at 830 SLIDE:DEPLOYMENT
+at 830 SLIDE:deployment
 at 832 HOLD:6
-at 865 SLIDE:FALLBACK
+at 860 PREFETCH:SLIDE:fallback
+at 865 SLIDE:fallback
 at 867 HOLD:6
 at 894 WAIT:PARK
 # 16. Root handoff: inspect the deployment (14:55)

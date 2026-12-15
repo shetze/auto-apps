@@ -45,8 +45,8 @@
 #include "drive-protocol.hpp"
 #include "parking-protocol.hpp"
 #include "demo-runner.hpp"
-#include "presentation-evidence.hpp"
-#include "presentation-slides.hpp"
+#include "measurement-client.hpp"
+#include "mm-slide-client.hpp"
 #include "mm-input-status.hpp"
 #include "fast-warning.hpp"
 
@@ -71,6 +71,8 @@ std::shared_ptr<vsomeip::application> app;
 std::mutex state_mutex;
 ClientState state;
 mm_stream::Inbox video_inbox;
+mm_slide::Inbox slide_inbox;
+measurement::Inbox measurement_inbox;
 std::mutex sensors_mutex;
 sensors::ClientView sensor_view;
 std::mutex controller_mutex;
@@ -282,7 +284,28 @@ void on_parking_report(const std::shared_ptr<vsomeip::message> &msg) {
         parking_report=r; parking_received_at=drive::Lease::Clock::now();
     }
 }
+void send_measurement(const measurement::Request &q) {
+    auto request=vsomeip::runtime::get()->create_request();request->set_service(CONTROLLER_SERVICE_ID);
+    request->set_instance(CONTROLLER_INSTANCE_ID);request->set_method(CONTROLLER_MEASUREMENT_METHOD_ID);
+    auto data=vsomeip::runtime::get()->create_payload();data->set_data(measurement::encode(q));request->set_payload(data);app->send(request);
+}
+void on_measurement_reply(const std::shared_ptr<vsomeip::message> &message){
+    const auto p=message->get_payload();measurement::Reply r;
+    if(p&&measurement::decode(p->get_data(),p->get_length(),r))measurement_inbox.receive(std::move(r));
+}
+void send_slide(const mm_slide::Request &q){
+    auto request=vsomeip::runtime::get()->create_request();request->set_service(RADIO_SERVICE_ID);
+    request->set_instance(RADIO_INSTANCE_ID);request->set_method(RADIO_SLIDE_METHOD_ID);
+    auto data=vsomeip::runtime::get()->create_payload();data->set_data(mm_slide::encode(q));request->set_payload(data);app->send(request);
+}
+void on_slide_reply(const std::shared_ptr<vsomeip::message> &message){
+    const auto p=message->get_payload();if(!p)return;
+    mm_stream::Frame frame;mm_slide::Failure failure;
+    if(mm_stream::decode(p->get_data(),p->get_length(),frame))slide_inbox.receive(std::move(frame));
+    else if(mm_slide::decode(p->get_data(),p->get_length(),failure))slide_inbox.receive(failure);
+}
 void request_controller_events() {
+    app->register_message_handler(CONTROLLER_SERVICE_ID,CONTROLLER_INSTANCE_ID,CONTROLLER_MEASUREMENT_METHOD_ID,on_measurement_reply);
     app->register_availability_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
                                        on_controller_availability);
     app->register_message_handler(CONTROLLER_SERVICE_ID, CONTROLLER_INSTANCE_ID,
@@ -326,6 +349,7 @@ void on_video_frame(const std::shared_ptr<vsomeip::message> &message) {
 }
 
 void request_radio_events() {
+    app->register_message_handler(RADIO_SERVICE_ID,RADIO_INSTANCE_ID,RADIO_SLIDE_METHOD_ID,on_slide_reply);
     app->register_message_handler(RADIO_SERVICE_ID,RADIO_INSTANCE_ID,
                                   RADIO_VIDEO_CONTROL_METHOD_ID,on_video_reply);
     app->register_message_handler(RADIO_SERVICE_ID,RADIO_INSTANCE_ID,
@@ -535,67 +559,6 @@ public:
     bool set_presentation_notice(const std::string &value) {
         const bool changed=presentation_notice_!=value; presentation_notice_=value; return changed;
     }
-    void render_slide(const presentation::Slide &slide,const ClientState &s) const {
-        erase(); int rows, cols; getmaxyx(stdscr,rows,cols);
-        if(rows<24 || cols<90) {
-            draw_text(0,1,cols-2,"Presentation slide requires 90x24",PairWarning,true);refresh();return;
-        }
-        draw_text(0,2,cols-4,"AUTO APPS  /  PRESENTATION",PairMuted,true);
-        draw_text(2,2,cols-4,slide.title,PairHeading,true);
-        const int panel=(cols-8)/3;
-        for(unsigned j=0;j<3;++j) {
-            const int x=2+j*(panel+2);
-            draw_text(5,x,panel,std::string(panel,'-'),PairMuted);
-            draw_text(6,x,panel,slide.panels[j].heading,PairHeading,true);
-            for(unsigned k=0;k<3;++k) {
-                std::string text=slide.panels[j].lines[k];
-                const int y=8+2*k;
-                if(text.size()>static_cast<unsigned>(panel)) {
-                    auto cut=text.rfind(' ',panel);
-                    if(cut==std::string::npos) cut=panel;
-                    draw_text(y,x,panel,text.substr(0,cut));
-                    draw_text(y+1,x,panel,text.substr(cut+(text[cut]==' '?1:0)));
-                } else draw_text(y,x,panel,text);
-            }
-            draw_text(14,x,panel,std::string(panel,'-'),PairMuted);
-        }
-        draw_text(16,2,cols-4,"KEY POINT",PairHeading,true);
-        std::istringstream words(slide.takeaway); std::string word,line; int r=17;
-        while(words>>word) {
-            if(!line.empty() && line.size()+1+word.size()>static_cast<unsigned>(cols-4)) {draw_text(r++,2,cols-4,line);line.clear();}
-            if(!line.empty()) line+=' '; line+=word;
-        }
-        if(!line.empty()) draw_text(r,2,cols-4,line);
-        draw_text(rows-4,2,cols-4,presentation_notice_,PairHeading);
-        draw_text(rows-3,2,cols-4,"Conceptual illustration; live telemetry and motion protection remain active.",PairMuted);
-        draw_status(rows-2,cols,s);refresh();
-    }
-    void render_comparison(const presentation::Measurements &m,const ClientState &s) const {
-        erase();int rows,cols;getmaxyx(stdscr,rows,cols);
-        if(rows<24 || cols<90) {draw_text(0,1,cols-2,"Comparison requires 90x24",PairWarning,true);refresh();return;}
-        draw_text(0,2,cols-4,"CPU EXPERIMENT  /  CAPTURED RESULTS",PairHeading,true);
-        draw_text(1,2,cols-4,"30-second windows; source-counter deltas and mean Controller CPU samples",PairMuted);
-        const int xs[]={33,51,69}; const char *names[]={"A: IDLE","B: WEIGHT","C: ISOLATED"};
-        auto dec=[](double v) {std::ostringstream o;o<<std::fixed<<std::setprecision(1)<<v;return o.str();};
-        auto row=[&](int line,const char *label,const auto &format) {
-            draw_text(line,2,30,label,PairMuted);
-            for(unsigned j=0;j<3;++j) {const auto &v=m.results()[j];draw_text(line,xs[j],17,v.valid?format(v):"--");}
-        };
-        for(unsigned j=0;j<3;++j) draw_text(3,xs[j],17,names[j],PairHeading,true);
-        row(5,"Window (s)",[&](const auto &r){return dec(r.seconds);});
-        row(6,"QM CPUWeight",[](const auto &r){return r.qm_weight?std::to_string(r.qm_weight):std::string("idle");});
-        row(7,"Engine / MM CPU mask",[](const auto &r){return std::to_string(r.engine_mask)+" / "+std::to_string(r.multimedia_mask);});
-        row(9,"Engine CPU % (mean)",[&](const auto &r){return dec(r.cpu[0]);});
-        row(10,"Multimedia CPU % (mean)",[&](const auto &r){return dec(r.cpu[1]);});
-        row(12,"Engine work misses",[](const auto &r){return std::to_string(r.work[0]);});
-        row(13,"Multimedia work misses",[](const auto &r){return std::to_string(r.work[1]);});
-        row(15,"Engine cycle misses",[](const auto &r){return std::to_string(r.cycle[0]);});
-        row(16,"Multimedia cycle misses",[](const auto &r){return std::to_string(r.cycle[1]);});
-        row(18,"Engine / MM skipped",[](const auto &r){return std::to_string(r.skipped[0])+" / "+std::to_string(r.skipped[1]);});
-        draw_text(rows-4,2,cols-4,"Actual observations; -- = not captured. CPU masks: 1=CPU 0, 2=CPU 1.",PairMuted);
-        draw_text(rows-3,2,cols-4,presentation_notice_,PairMuted);
-        draw_status(rows-2,cols,s);refresh();
-    }
     bool set_parking_state(parking::State value) {
         const bool changed=parking_state_!=value; parking_state_=value; return changed;
     }
@@ -721,6 +684,18 @@ public:
         draw_status(0, cols, s, video_window_);
         wnoutrefresh(video_window_);
         doupdate();
+    }
+
+    bool render_static_frame(const mm_stream::Frame *frame,const std::string &name,const ClientState &s) {
+        int rows=0,cols=0;if(!begin_fullscreen(rows,cols))return false;
+        bool rendered=false;
+        if(!frame) {video_line(1,"SLIDE: "+name,PairHeading,true);video_line(3,"Requesting frame from Multimedia service...",PairWarning);}
+        else if(cols<frame->max_width || rows<frame->max_height+2){
+            video_line(1,"SLIDE: "+name,PairHeading,true);
+            video_line(3,"Resize terminal to at least "+std::to_string(frame->max_width)+"x"+std::to_string(frame->max_height+2),PairWarning);
+        }else{draw_character_frame(*frame,rows,cols,1,1);rendered=true;}
+        if(rows>1)video_line(rows-1,presentation_notice_,PairHeading);
+        draw_status(0,cols,s,video_window_);wnoutrefresh(video_window_);doupdate();return rendered;
     }
 
     // Static, symmetric and exclusively English safety notice.
@@ -918,8 +893,12 @@ private:
             video_line(5,"Resize the terminal, or press X to select another video.");
             return;
         }
+        draw_character_frame(*frame,rows,cols,1,0);
+    }
+    void draw_character_frame(const mm_stream::Frame &value,int rows,int cols,int top,int bottom) {
+        const auto *frame=&value;
         const int offset_x=(cols-frame->max_width)/2;
-        const int offset_y=1+(rows-1-frame->max_height)/2;
+        const int offset_y=top+(rows-top-bottom-frame->max_height)/2;
         int last_attr=-1;
         for (int y=0;y<frame->height;++y) for (int x=0;x<frame->width;++x) {
             const auto &cell=frame->cells[std::size_t(y)*frame->width+x];
@@ -1774,18 +1753,20 @@ int main(int argc, char **argv) {
         return EXIT_SUCCESS;
     }
     std::string demo_name;
-    bool check_only=false, dump_only=false, presentation_main=false, presentation_drive=false;
+    bool check_only=false, dump_only=false, presentation_main=false, presentation_drive=false, automatic=false;
     int exit_status=EXIT_SUCCESS;
     std::string exit_reason;
     if (argc==3 && (std::strcmp(argv[1],"--demo")==0||std::strcmp(argv[1],"--check-demo")==0||
-                   std::strcmp(argv[1],"--dump-demo")==0||std::strcmp(argv[1],"--presentation-main")==0)) {
+                   std::strcmp(argv[1],"--dump-demo")==0||std::strcmp(argv[1],"--presentation-main")==0||
+                   std::strcmp(argv[1],"--demo-automatic")==0||std::strcmp(argv[1],"--presentation-main-automatic")==0)) {
         demo_name=argv[2];check_only=std::strcmp(argv[1],"--check-demo")==0;
         dump_only=std::strcmp(argv[1],"--dump-demo")==0;
-        presentation_main=std::strcmp(argv[1],"--presentation-main")==0;
+        presentation_main=std::strcmp(argv[1],"--presentation-main")==0||std::strcmp(argv[1],"--presentation-main-automatic")==0;
+        automatic=std::strcmp(argv[1],"--demo-automatic")==0||std::strcmp(argv[1],"--presentation-main-automatic")==0;
     } else if (argc==2 && std::strcmp(argv[1],"--presentation-drive")==0) {
         presentation_drive=true;
     } else if (argc!=1) {
-        std::cerr<<"Usage: multimedia-client [--set-controller-password | --list-demos | --demo FILE | --check-demo FILE | --dump-demo FILE]\n";
+        std::cerr<<"Usage: multimedia-client [--set-controller-password | --list-demos | --demo FILE | --demo-automatic FILE | --check-demo FILE | --dump-demo FILE]\n";
         return EXIT_FAILURE;
     }
     std::vector<demo_runner::Step> demo_steps; std::string demo_error;
@@ -1856,9 +1837,10 @@ int main(int argc, char **argv) {
         std::uint64_t script_profile_generation=0;
         demo_runner::Time script_set_deadline{};
         std::string script_error, script_notice, script_set_label, sync_label;
-        const presentation::Slide *current_slide=nullptr;
-        bool compare_visible=false;
-        presentation::Measurements measurements;
+        mm_slide::Client slides(slide_inbox,send_slide);
+        measurement::Client measurements(measurement_inbox,send_measurement);
+        bool auto_auth_pending=false,auto_auth_started=false;
+        demo_runner::Time auto_auth_due{};
         demo_runner::Time hold_started{};
         bool hold_active=false;
         std::string rendered_view, held_view;
@@ -1867,11 +1849,11 @@ int main(int argc, char **argv) {
             std::clog<<"PRESENTATION TRACE monotonic_ms="<<std::chrono::duration_cast<demo_runner::Ms>(now.time_since_epoch()).count()
                 <<" timeline_ms="<<runner.elapsed(now).count()<<" "<<event<<" "<<detail<<std::endl;
         };
-        auto script_abort=[&](const std::string &why) {
+        auto script_abort=[&](std::string why) {
             trace(demo_runner::Clock::now(),"ABORT",why);
             script_error=why; runner.abort(); sync_label.clear();
-            script_set={}; script_profile=false; handoff=false; current_slide=nullptr;compare_visible=false;
-            hold_active=false;measurements.cancel();script_notice="Presentation aborted: "+why;
+            script_set={}; script_profile=false; handoff=false; slides.reset();
+            hold_active=false;auto_auth_pending=false;auto_auth_started=false;if(controller_gate.prompting())controller_gate.cancel();measurements.cancel(demo_runner::Clock::now());script_notice="Presentation aborted: "+why;
             if(profiles.open()) profiles.cancel();
             journey.manual(drive::Mode::Parking);
             drive_session.select(journey.mode(),true);
@@ -1938,7 +1920,7 @@ int main(int argc, char **argv) {
               sensor_camera_active=sensor_view.camera_state(input_now)==sensors::CameraState::Active; }
             const bool camera_before_input = sensors::show_reverse_camera(
                     before_input.reversing_now(input_now)||sensor_camera_active||assist_stop,
-                    monitor_visible || current_slide || compare_visible, video_visible);
+                    monitor_visible || slides.visible(), video_visible);
             const bool fast_before_input = before_input.fast_or_last_known_fast();
             terminal.set_input_timeout((controller_gate.visible() || controller_gate.prompting()) ? kRefreshMs :
                     camera_before_input ? kCameraRefreshMs :
@@ -2004,34 +1986,33 @@ int main(int argc, char **argv) {
                 if(profiles.persisted_generation()==script_profile_generation) script_abort("profile operation failed");
                 else {script_profile=false;script_notice=profiles.message();trace(key_now,"PROFILE_CONFIRMED",script_notice);redraw=true;}
             }
+            const auto recording_slot=measurements.slot();
             if(measurements.active()) {
-                const bool stable=runner.active() && drive_ready && settled && actual_mode==drive::Mode::Fast &&
-                    script_ctrl_fresh && !command_pending && !script_set.serial && !script_profile &&
-                    before_input.radio.availability==Availability::Available && before_input.engine.availability==Availability::Available &&
-                    before_input.radio_health_seen && before_input.engine_health_seen &&
-                    key_now-before_input.radio_health_at<=std::chrono::seconds(4) && key_now-before_input.engine_health_at<=std::chrono::seconds(4);
-                const auto outcome=measurements.tick(key_now,script_ctrl,stable,{{before_input.engine_health_sequence,before_input.radio_health_sequence}});
-                if(outcome==presentation::Measurements::Tick::Invalid) script_abort("invalid CPU measurement: stale or changed state");
-                else if(outcome==presentation::Measurements::Tick::Complete) {
-                    script_notice=std::string("CAPTURED 30 s WINDOW ")+char('A'+measurements.slot());
-                    const auto &m=measurements.results()[measurements.slot()];
-                    std::ostringstream data;data<<script_notice<<" seconds="<<m.seconds<<" engine_cpu="<<m.cpu[0]<<" multimedia_cpu="<<m.cpu[1]<<" work="<<m.work[0]<<","<<m.work[1]<<" cycle="<<m.cycle[0]<<","<<m.cycle[1]<<" skipped="<<m.skipped[0]<<","<<m.skipped[1];
-                    trace(key_now,"CAPTURE",data.str());redraw=true;
+                // The Controller owns the interval. The client only tracks its
+                // admission, generation and final state; it never aggregates.
+                auto outcome=measurements.poll(key_now,script_ctrl_fresh);
+                if(outcome==measurement::Client::Tick::Invalid)script_abort(measurements.error());
+                else if(outcome==measurement::Client::Tick::Complete){
+                    script_notice="CAPTURED CELL-"+std::to_string(recording_slot);
+                    trace(key_now,"CAPTURE",script_notice);redraw=true;
                 }
             }
-            if(presentation_drive && !drive_autostarted && drive_ready && actual_mode==drive::Mode::Parking &&
+            redraw|=slides.poll(key_now,before_input.radio.availability==Availability::Available);
+            if(!slides.error().empty() && (runner.active()||runner.state()==demo_runner::Runner::State::Paused))script_abort(slides.error());
+            if((presentation_drive||automatic) && !drive_autostarted && runner.state()==demo_runner::Runner::State::Ready && drive_ready && actual_mode==drive::Mode::Parking &&
                 before_input.motion.stopped && before_input.radio.availability==Availability::Available) {
                 drive_autostarted=true;runner.toggle(key_now);redraw=true;
             }
-            if((presentation_drive || presentation_main) && runner.state()==demo_runner::Runner::State::Aborted) {
+            if((presentation_drive || presentation_main || automatic) && runner.state()==demo_runner::Runner::State::Aborted) {
                 exit_status=EXIT_FAILURE;exit_reason=script_error.empty()?"Presentation aborted":script_error;running.store(false);
             }
             auto wait_condition=[&](const std::string &action) {
-                std::uint32_t seconds; unsigned slot;
+                std::uint32_t seconds; unsigned slot; demo_runner::MeasurementCue measure;
+                mm_slide::Request slide_request;bool prefetch=false;
                 if(demo_runner::hold_action(action,seconds)) {
                     // A completed render is required, not just a VIEW dispatch.
                     // Restart the hold if an overlay changes the visible view.
-                    if(rendered_view.empty() || rendered_view=="AUTH" || rendered_view=="PROFILES" || rendered_view=="SMALL_TERMINAL") {
+                    if(rendered_view.empty() || rendered_view=="AUTH" || rendered_view=="PROFILES" || rendered_view=="SMALL_TERMINAL" || rendered_view=="SLIDE_PENDING" || (slides.visible()&&rendered_view!="SLIDE:"+slides.name())) {
                         hold_active=false;return false;
                     }
                     if(!hold_active || held_view!=rendered_view) {
@@ -2040,7 +2021,8 @@ int main(int argc, char **argv) {
                     return key_now-hold_started>=std::chrono::seconds(seconds);
                 }
                 if(demo_runner::measurement_wait(action,slot)) return measurements.complete(slot);
-                if(demo_runner::measure_action(action,slot)) return settled && actual_mode==drive::Mode::Fast && script_ctrl_fresh && presentation::Measurements::usable(script_ctrl);
+                if(demo_runner::measure_action(action,measure)) return settled && script_ctrl_fresh && !measurements.active() && !slides.busy();
+                if(mm_slide::action(action,slide_request,prefetch))return !measurements.active() && !slides.busy();
                 if(action=="WAIT:READY") return drive_ready && script_ctrl_fresh && before_input.volume_received &&
                     before_input.radio_health_seen && before_input.engine_health_seen && before_input.sensors_health_seen &&
                     before_input.radio.availability==Availability::Available && before_input.sensors.availability==Availability::Available;
@@ -2086,8 +2068,8 @@ int main(int argc, char **argv) {
                 return true;
             };
             // D/A are physical-only runner controls, outside text/modal input.
-            // Authentication is never automated; resume explicitly with D.
-            if (controller_gate.prompting() && runner.active()) {
+            // Only scripted VIEW/TUNE may use the demo default credential.
+            if (controller_gate.prompting() && runner.active() && !auto_auth_pending) {
                 sync_label="OPERATOR_AUTH";
                 runner.pause(key_now);trace(key_now,"PAUSE_AUTH",sync_label);redraw=true;
             }
@@ -2104,7 +2086,7 @@ int main(int argc, char **argv) {
                 script_abort("operator cancelled fault test");result=ERR;redraw=true;
             } else if (!text_entry && result==OK && (key==L'a'||key==L'A')) {
                 if (demo_loaded) {
-                    runner.abort(); sync_label.clear(); script_set={}; script_profile=false; handoff=false; current_slide=nullptr;compare_visible=false;measurements.cancel();hold_active=false; journey.manual(drive::Mode::Parking);
+                    runner.abort(); sync_label.clear(); script_set={}; script_profile=false; handoff=false; slides.reset();measurements.cancel(demo_runner::Clock::now());hold_active=false; journey.manual(drive::Mode::Parking);
                     if (profiles.open()) profiles.cancel();
                     drive_session.select(journey.mode()); help_visible=false; redraw=true;
                 }
@@ -2121,7 +2103,7 @@ int main(int argc, char **argv) {
                         drive_session.clear_error();
                         if(runner.state()!=demo_runner::Runner::State::Paused) {
                             script_error.clear();script_notice.clear();script_set={}; script_profile=false; handoff=false;
-                            current_slide=nullptr;compare_visible=false;measurements.clear();hold_active=false;
+                            slides.reset();measurements.reset();hold_active=false;
                         }
                         runner.toggle(key_now);trace(key_now,"START_OR_RESUME",sync_label);sync_label.clear(); help_visible=false;
                     }
@@ -2138,7 +2120,7 @@ int main(int argc, char **argv) {
                     (actual_mode!=drive::Mode::Halt || before_input.motion.stopped);
                 // A background SET may keep the monitor or diagnostics on screen.
                 // No additional command may overlap the outstanding request.
-                const bool ready=!late && transport_settled && !command_pending && !script_set.serial && !script_profile &&
+                const bool ready=!late && transport_settled && !command_pending && !script_set.serial && !script_profile && !slides.loading() &&
                     (!profiles.open()||(!demo_runner::structured_valid(action) && !demo_runner::v4_action(action) &&
                      (profiles.mode()==controller_ui::Profiles::Mode::Name||profiles.mode()==controller_ui::Profiles::Mode::Select))) &&
                     wait_condition(action);
@@ -2156,20 +2138,27 @@ int main(int argc, char **argv) {
                         input_status.observe(next_key,text_entry);
                         using T=controller::Target; using K=controller::Knob;
                         controller::Command cmd; demo_profiles::Operation op; std::string profile_name;
-                        std::uint32_t hold_seconds; unsigned measurement_slot;
+                        std::uint32_t hold_seconds; demo_runner::MeasurementCue measure; mm_slide::Request slide_request; bool prefetch=false;
                         if(demo_runner::hold_action(next_key,hold_seconds)) {hold_active=false;}
                         else if(demo_runner::sync_action(next_key)) {
                             sync_label=next_key=="SYNC"?"MANUAL":next_key.substr(5);
                             runner.pause_at(key_now,demo_runner::Ms(planned));trace(key_now,"SYNC",sync_label);
+                            if(automatic){runner.toggle(key_now);sync_label.clear();}
                         }
-                        else if(demo_runner::slide_action(next_key)) {
-                            current_slide=presentation::slide(next_key);compare_visible=false;help_visible=false;
-                            controller_gate.close();monitor_visible=false;controller_diagnostics=0;
-                            if(video_visible) video.stop();video_visible=false;
+                        else if(mm_slide::action(next_key,slide_request,prefetch)) {
+                            // Pin generations started in this run. An untouched cell
+                            // requests the latest Root record (also after client restart).
+                            // Prefetch only immutable, pinned measurement generations.
+                            if(!measurements.bind(slide_request.cells)||(prefetch&&std::any_of(slide_request.cells.begin(),slide_request.cells.end(),[](measurement::Ref r){return !r.generation;}))||!slides.request(slide_request,prefetch,key_now))script_abort("slide request rejected: "+next_key);
+                            else if(!prefetch){
+                                help_visible=false;controller_gate.close();monitor_visible=false;controller_diagnostics=0;
+                                if(video_visible)video.stop();video_visible=false;
+                                rendered_view.clear();hold_active=false;
+                            }
                         }
-                        else if(demo_runner::measure_action(next_key,measurement_slot)) {
-                            if(!script_granted || !presentation::Measurements::experiment(measurement_slot,script_ctrl) || !measurements.start(measurement_slot,key_now,script_ctrl,{{before_input.engine_health_sequence,before_input.radio_health_sequence}})) script_abort("CPU measurement start rejected");
-                            else {script_notice=std::string("MEASURING 30 s WINDOW ")+char('A'+measurement_slot);trace(key_now,"MEASURE_START",next_key);}
+                        else if(demo_runner::measure_action(next_key,measure)) {
+                            if(!script_granted || !measurements.start(measure.cell,measure.duration_ms,measure.label,key_now))script_abort("measurement start rejected");
+                            else {script_notice="RECORDING CELL-"+std::to_string(measure.cell)+" / "+std::to_string(measure.duration_ms/1000)+"s";trace(key_now,"MEASURE_START",next_key);}
                         }
                         else if(next_key.rfind("WAIT:",0)==0) { /* telemetry predicate already verified */ }
                         else if(next_key=="HANDOFF") handoff=true;
@@ -2204,16 +2193,18 @@ int main(int argc, char **argv) {
                                 script_abort("invalid drive transition: "+next_key);
                             else {journey.manual(desired);drive_session.select(desired);}
                         } else if(next_key.rfind("VIEW:",0)==0) {
-                            current_slide=nullptr;compare_visible=next_key=="VIEW:COMPARE";
+                            slides.clear();
                             help_visible=false;controller_editing=false;controller_proposed=0;
                             if(next_key=="VIEW:RESOURCE"||next_key=="VIEW:CPU"||next_key=="VIEW:MUTEX") {
                                 controller_gate.begin_open();
+                                if(controller_gate.prompting()){auto_auth_pending=true;auto_auth_started=false;auto_auth_due=key_now+std::chrono::seconds(2);}
                                 controller_diagnostics=next_key=="VIEW:CPU"?1:next_key=="VIEW:MUTEX"?2:0;
                                 controller_selected=0;
                                 const bool chapter=runner.consume_auth_sync(key_now,demo_runner::Ms(planned),"CONTROLLER_PIN");
                                 if(chapter) {
                                     trace(key_now,"CUE","planned_ms="+std::to_string(planned)+" SYNC:CONTROLLER_PIN");
                                     sync_label="CONTROLLER_PIN";trace(key_now,"SYNC",sync_label);
+                                    if(automatic&&!controller_gate.prompting()){runner.toggle(key_now);sync_label.clear();}
                                 } else if(controller_gate.prompting()) {
                                     sync_label="OPERATOR_AUTH";runner.pause_at(key_now,demo_runner::Ms(planned));
                                     trace(key_now,"PAUSE_AUTH",sync_label);
@@ -2228,10 +2219,12 @@ int main(int argc, char **argv) {
                             if(!tuning_available) script_abort("tuning unavailable");
                             else {
                                 controller_gate.begin_tune(tuning_available);
+                                if(controller_gate.prompting()){auto_auth_pending=true;auto_auth_started=false;auto_auth_due=key_now+std::chrono::seconds(2);}
                                 const bool chapter=runner.consume_auth_sync(key_now,demo_runner::Ms(planned),"TUNING_PIN");
                                 if(chapter) {
                                     trace(key_now,"CUE","planned_ms="+std::to_string(planned)+" SYNC:TUNING_PIN");
                                     sync_label="TUNING_PIN";trace(key_now,"SYNC",sync_label);
+                                    if(automatic&&!controller_gate.prompting()){runner.toggle(key_now);sync_label.clear();}
                                 } else if(controller_gate.prompting()) {
                                     sync_label="OPERATOR_AUTH";runner.pause_at(key_now,demo_runner::Ms(planned));
                                     trace(key_now,"PAUSE_AUTH",sync_label);
@@ -2280,12 +2273,31 @@ int main(int argc, char **argv) {
             // Only D (pause/resume) keeps a conceptual slide visible. Other
             // physical controls return to the ordinary live views.
             if(!injected && !text_entry && result!=ERR && !(result==KEY_CODE_YES&&key==KEY_RESIZE)) {
-                current_slide=nullptr; compare_visible=false;
+                slides.clear();
             }
             if (result == KEY_CODE_YES && key == KEY_RESIZE) {
                 redraw = true;
             } else if (controller_gate.prompting()) {
-                if (controller_gate.challenge()==controller_auth::Challenge::Tune && !tuning_available) {
+                if(auto_auth_pending) {
+                    if(result!=ERR){script_abort("automatic authentication cancelled by operator");result=ERR;redraw=true;}
+                    else if(key_now>=auto_auth_due){
+                        // PBKDF2 runs off the UI/lease renewal thread. It uses
+                        // the normal verifier and applies the same Gate outcome.
+                        if(!auto_auth_started) {
+                            auto_auth_started=controller_gate.start_demo_default(key_now,tuning_available);
+                            if(!auto_auth_started)script_abort("automatic demo PIN unavailable");
+                        } else {
+                            controller_auth::Result decision;
+                            if(controller_gate.poll_demo_default(key_now,tuning_available,decision)) {
+                                auto_auth_pending=auto_auth_started=false;
+                                if(decision!=controller_auth::Result::Success)script_abort("automatic demo PIN rejected; use the documented demo credential or interactive mode");
+                                else {controller_editing=false;trace(key_now,"AUTH_CONFIRMED","local demo authentication");
+                                    if(automatic || sync_label=="OPERATOR_AUTH"){runner.toggle(demo_runner::Clock::now());sync_label.clear();}}
+                            } else if(key_now-auto_auth_due>std::chrono::seconds(15))script_abort("automatic demo PIN verification timed out");
+                        }
+                        redraw=true;
+                    }
+                } else if (controller_gate.challenge()==controller_auth::Challenge::Tune && !tuning_available) {
                     controller_gate.cancel(); if (runner.state()==demo_runner::Runner::State::Paused) runner.abort();
                     flushinp(); redraw=true; continue;
                 }
@@ -2314,7 +2326,7 @@ int main(int argc, char **argv) {
             } else if (emergency || (injected && !profiles.open() && result==OK && key==L'S')) {
                 // Request PARK directly, not the next Halt. A physical emergency
                 // also aborts the presentation. Scripted S is a planned reset cue.
-                if (!injected && demo_loaded && (runner.active()||runner.state()==demo_runner::Runner::State::Paused)) {runner.abort(); script_set={}; script_profile=false; handoff=false;measurements.cancel();hold_active=false;current_slide=nullptr;compare_visible=false;}
+                if (!injected && demo_loaded && (runner.active()||runner.state()==demo_runner::Runner::State::Paused)) {runner.abort(); script_set={}; script_profile=false; handoff=false;measurements.cancel(demo_runner::Clock::now());hold_active=false;slides.reset();}
                 if (profiles.open()) profiles.cancel();
                 journey.manual(drive::Mode::Parking);
                 drive_session.select(journey.mode(),true);
@@ -2551,7 +2563,7 @@ int main(int argc, char **argv) {
             // first allow the mode request / profile operation to finish.
             if (!injected && !script_set.serial && !script_profile && !drive_session.awaiting_telemetry(session_mode) &&
                        (actual_mode!=drive::Mode::Halt || before_input.motion.stopped) && !command_pending && !profiles.open() &&
-                !controller_gate.prompting()) redraw|=runner.finish();
+                !controller_gate.prompting()&&!slides.loading()&&!measurements.active()) redraw|=runner.finish();
             if(handoff && runner.state()==demo_runner::Runner::State::Done && presentation_main) {
                 if(drive_ready && actual_mode==drive::Mode::Parking && before_input.motion.stopped) {
                     exit_status=42;running.store(false);
@@ -2565,10 +2577,10 @@ int main(int argc, char **argv) {
             if(paused) {
                 const auto label=sync_label.empty()?std::string("OPERATOR"):sync_label;
                 if(label=="ROOT_HANDOFF") sync_notice="SYNC ROOT_HANDOFF | Audio OFF; D opens Root list";
-                else if(label.rfind("LATE ",0)==0) sync_notice="SYNC "+label+" | Align CURRENT clip; D resume or A abort";
+                else if(label.rfind("LATE ",0)==0) sync_notice="SYNC "+label+(automatic?" | D resume or A abort":" | Align CURRENT clip; D resume or A abort");
                 else if(label=="OPERATOR"||label=="OPERATOR_AUTH"||label=="MANUAL")
-                    sync_notice="SYNC "+label+(controller_gate.prompting()?" | Enter PIN; then D + CURRENT clip":" | D + CURRENT clip");
-                else sync_notice="SYNC "+label+(controller_gate.prompting()?" | Enter PIN; then D + audio ":" | D + audio ")+label;
+                    sync_notice="SYNC "+label+(controller_gate.prompting()?" | Authentication pending; D + CURRENT clip after confirmation":" | D + CURRENT clip");
+                else sync_notice="SYNC "+label+(controller_gate.prompting()?" | Automatic PIN; after confirmation D + audio ":" | D + audio ")+label;
             }
             const std::string demo_label=(presentation_drive && runner.state()==demo_runner::Runner::State::Done ?
                 "FAULT:DRIVING (QM stop pending)" : runner.status_label())+(paused&&!sync_label.empty()?" "+sync_label:"")+(script_error.empty()?"":" "+script_error)+
@@ -2604,13 +2616,13 @@ int main(int argc, char **argv) {
             const bool camera_visible = sensors::show_reverse_camera(
                     snapshot.reversing_now(now)||sensor_snapshot.camera_state(now)==sensors::CameraState::Active||
                     pa_state==parking::State::Blocked,
-                    monitor_visible || current_slide || compare_visible, video_visible);
+                    monitor_visible || slides.visible(), video_visible);
             const bool fast_warning = snapshot.fast_or_last_known_fast() && video_visible;
             const bool controller_overlay = controller_gate.visible() || controller_gate.prompting();
             const bool show_help=help_visible&&!controller_gate.prompting()&&!profiles.open()&&
                 (controller_gate.visible()||(!camera_visible&&!fast_warning));
             // Live camera / Fast warning / authentication always outrank a slide.
-            const bool slide_visible=(current_slide||compare_visible)&&!camera_visible&&!fast_warning&&!controller_overlay;
+            const bool slide_visible=slides.visible()&&!camera_visible&&!fast_warning&&!controller_overlay;
             const bool overlay_visible = camera_visible || fast_warning || controller_overlay || show_help || slide_visible;
             if (overlay_visible != overlay_was_visible) {
                 if (overlay_visible)
@@ -2637,10 +2649,11 @@ int main(int argc, char **argv) {
             redraw |= terminal.set_controller_indicator(controller_gate.indicator(dirty));
             const std::string visible=controller_gate.prompting()?"AUTH":show_help?"HELP":
                 controller_gate.visible()?(profiles.open()?"PROFILES":controller_diagnostics==2?"MUTEX":controller_diagnostics==1?"CPU":"RESOURCE"):
-                fast_warning?"FAST_WARNING":camera_visible?"CAMERA":slide_visible?(current_slide?current_slide->id:"COMPARE"):
+                fast_warning?"FAST_WARNING":camera_visible?"CAMERA":slide_visible?(slides.frame()?"SLIDE:"+slides.name():"SLIDE_PENDING"):
                 video_visible?(video.playing()?"VIDEO_FRAME":"VIDEO_CATALOG"):monitor_visible?"MONITOR":"RADIO";
             int terminal_rows, terminal_cols;getmaxyx(stdscr,terminal_rows,terminal_cols);
-            const std::string actual_view=(terminal_rows<24 || terminal_cols<90)?"SMALL_TERMINAL":visible;
+            const bool slide_fits=!slide_visible||!slides.frame()||(terminal_cols>=slides.frame()->max_width&&terminal_rows>=slides.frame()->max_height+2);
+            const std::string actual_view=(terminal_rows<24 || terminal_cols<90||!slide_fits)?"SMALL_TERMINAL":visible;
             redraw|=actual_view!=rendered_view;
             if (controller_gate.prompting()) {
                 if (redraw || now - last_rendered >= std::chrono::seconds(1)) {
@@ -2652,6 +2665,7 @@ int main(int argc, char **argv) {
                         std::to_string(controller_gate.retry_seconds(now)) + "s";
                     else if (controller_gate.input().invalid()) message = "Invalid/too long input; clear and try again";
                     else if (controller_gate.failed()) message = "Access denied. Try again";
+                    else if(auto_auth_pending)message="Demo: verifying default PIN automatically";
                     else message = controller_gate.challenge()==controller_auth::Challenge::Tune ?
                         "Confirm PIN / password to unlock tuning" : "Enter your controller PIN / password";
                     terminal.render_password(controller_gate.challenge()==controller_auth::Challenge::Tune ?
@@ -2718,9 +2732,8 @@ int main(int argc, char **argv) {
                 }
             } else if (slide_visible) {
                 if(redraw || now-last_rendered>=std::chrono::seconds(1)) {
-                    if(current_slide) terminal.render_slide(*current_slide,snapshot);
-                    else terminal.render_comparison(measurements,snapshot);
-                    last_rendered=now;redraw=false;
+                    const bool rendered=terminal.render_static_frame(slides.frame(),slides.name(),snapshot);
+                    last_rendered=now;redraw=slides.frame() && slide_fits && !rendered;
                 }
             } else if (video_visible) {
                 if (redraw || snapshot.generation != rendered_generation) {

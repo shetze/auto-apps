@@ -2,9 +2,9 @@
 
 All ten 16:9 SVGs are editable vector illustrations under `docs/images/`.
 They describe the architecture or experiment design; none invents measured
-CPU shares, timing results or certification evidence. The client terminal
-views use the same source definitions (not an external SVG viewer).
-Regenerate them and `presentation-slides.hpp` with
+CPU shares, timing results or certification evidence. The Multimedia service renders the terminal views from JSON in `slides/`
+(not an external SVG viewer or compiled slide header).
+Regenerate the external SVGs with
 `python3 tools/create-presentation-slides.py`.
 
 | Illustration | Moment | What it explains |

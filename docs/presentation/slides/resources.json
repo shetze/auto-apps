@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "resources",
+  "title": "Two kinds of configuration",
+  "layout": "columns",
+  "elements": [
+    {
+      "title": "WORKLOAD",
+      "lines": [
+        "Synthetic CPU budget",
+        "Allocated RAM",
+        "Shared mutex mode"
+      ]
+    },
+    {
+      "title": "PLATFORM",
+      "lines": [
+        "CPUWeight (relative)",
+        "AllowedCPUs (mask)",
+        "MemoryMax (limit)"
+      ]
+    },
+    {
+      "title": "CONTROL PATH",
+      "lines": [
+        "Local tuning grant",
+        "Root / QM agents",
+        "systemd + readback"
+      ]
+    }
+  ],
+  "takeaway": "Demand is not allocation. Confirm effective settings before interpreting measurements."
+}

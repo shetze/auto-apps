@@ -9,7 +9,7 @@ set(CURSES_NEED_NCURSES TRUE)
 set(CURSES_NEED_WIDE TRUE)
 find_package(Curses REQUIRED)
 find_package(OpenSSL REQUIRED)
-find_package( Boost 1.55 COMPONENTS system thread log REQUIRED )
+find_package( Boost 1.75 COMPONENTS system thread log REQUIRED )
 
 # libcaca decodes native multi-frame canvases and ASCII/ANSI artwork.  Keep
 # ncursesw as the only terminal renderer (never invoke libcaca's display API).
@@ -33,15 +33,17 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_executable(multimedia-service mm-service.cpp vsomeip-identity.hpp services.hpp demo-health.hpp mm-demo-health.hpp demo-modes.hpp radio-stations.cpp
-               mm-video.cpp mm-video.hpp mm-video-server.cpp mm-video-server.hpp mm-video-protocol.hpp)
+               mm-video.cpp mm-video.hpp mm-video-server.cpp mm-video-server.hpp mm-video-protocol.hpp
+               mm-slide-renderer.cpp mm-slide-renderer.hpp mm-slide-server.hpp mm-slide-protocol.hpp controller-measurement-protocol.hpp)
 target_include_directories(multimedia-service PRIVATE ${LIBCACA_INCLUDE_DIR})
 target_compile_definitions(multimedia-service PRIVATE
-    MM_DEFAULT_VIDEO_DIR=\"${CMAKE_INSTALL_FULL_DATADIR}/auto-apps/animations\")
+    MM_DEFAULT_VIDEO_DIR=\"${CMAKE_INSTALL_FULL_DATADIR}/auto-apps/animations\"
+    MM_DEFAULT_SLIDE_DIR=\"${CMAKE_INSTALL_FULL_DATADIR}/auto-apps/slides\")
 target_link_libraries(multimedia-service  vsomeip3 ${Boost_LIBRARIES} ${LIBCACA_LIBRARY} pthread)
 
 add_executable(multimedia-client mm-client.cpp controller-auth.cpp controller-auth.hpp mm-video-client.hpp mm-video-protocol.hpp vsomeip-identity.hpp
                mm-client-state.hpp mm-client-load.hpp mm-client-load-keys.hpp controller-dirty-state.hpp demo-health.hpp demo-modes.hpp services.hpp
-               drive-protocol.hpp demo-runner.hpp demo-presentation-actions.hpp presentation-evidence.hpp presentation-slides.hpp mm-input-status.hpp parking-protocol.hpp
+               drive-protocol.hpp demo-runner.hpp demo-presentation-actions.hpp controller-measurement-protocol.hpp measurement-client.hpp mm-slide-protocol.hpp mm-slide-client.hpp mm-input-status.hpp parking-protocol.hpp
                sensors-protocol.hpp sensors-client-state.hpp)
 target_include_directories(multimedia-client PRIVATE ${CURSES_INCLUDE_DIRS})
 target_link_libraries(multimedia-client  vsomeip3 ${Boost_LIBRARIES} ${CURSES_LIBRARIES} OpenSSL::Crypto pthread)
@@ -53,7 +55,7 @@ add_executable(engine-service engine-service.cpp vsomeip-identity.hpp services.h
 target_link_libraries(engine-service  vsomeip3 ${Boost_LIBRARIES} pthread)
 
 add_executable(controller-service controller-service.cpp controller-auto-policy.hpp controller-health-diagnostics.hpp vsomeip-identity.hpp controller-systemd.hpp
-               controller-protocol.hpp demo-tuning.hpp services.hpp demo-health.hpp drive-protocol.hpp drive-state-machine.hpp parking-assistant.hpp parking-protocol.hpp)
+               controller-protocol.hpp controller-measurement-protocol.hpp controller-measurements.hpp demo-tuning.hpp services.hpp demo-health.hpp drive-protocol.hpp drive-state-machine.hpp parking-assistant.hpp parking-protocol.hpp)
 target_link_libraries(controller-service vsomeip3 ${Boost_LIBRARIES})
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SYSTEMD REQUIRED IMPORTED_TARGET libsystemd)
@@ -98,6 +100,9 @@ install(DIRECTORY animations/
         FILES_MATCHING PATTERN "*.caca" PATTERN "*.ansi" PATTERN "*.ans"
         PATTERN "*.txt" PATTERN "*.asc" PATTERN "*.fps")
 
+install(DIRECTORY docs/presentation/slides/ DESTINATION "${CMAKE_INSTALL_DATADIR}/auto-apps/slides"
+        FILES_MATCHING PATTERN "*.json")
+
 include(CTest)
 if(BUILD_TESTING)
     add_executable(parking-assistant-test tests/parking-assistant-test.cpp sensors-simulation.cpp
@@ -117,9 +122,13 @@ if(BUILD_TESTING)
     target_link_libraries(mm-client-load-keys-test ${CURSES_LIBRARIES})
     add_test(NAME mm-client-load-keys-test COMMAND mm-client-load-keys-test)
     set_tests_properties(mm-client-load-keys-test PROPERTIES TIMEOUT 10)
-    add_executable(presentation-evidence-test tests/presentation-evidence-test.cpp presentation-evidence.hpp)
+    add_executable(presentation-evidence-test tests/presentation-evidence-test.cpp controller-measurements.hpp controller-measurement-protocol.hpp measurement-client.hpp)
     target_include_directories(presentation-evidence-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME presentation-evidence-test COMMAND presentation-evidence-test)
+    add_executable(mm-slide-test tests/mm-slide-test.cpp mm-slide-renderer.cpp)
+    target_include_directories(mm-slide-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(mm-slide-test pthread)
+    add_test(NAME mm-slide-test COMMAND mm-slide-test "${CMAKE_CURRENT_SOURCE_DIR}/docs/presentation/slides")
     add_executable(drive-runner-test tests/drive-runner-test.cpp drive-protocol.hpp demo-runner.hpp demo-presentation-actions.hpp mm-input-status.hpp)
     target_include_directories(drive-runner-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME drive-runner-test COMMAND drive-runner-test
@@ -132,7 +141,7 @@ if(BUILD_TESTING)
     set_tests_properties(demo-shared-mutex-test PROPERTIES TIMEOUT 20)
     add_executable(controller-auth-test tests/controller-auth-test.cpp controller-auth.cpp controller-auth.hpp)
     target_include_directories(controller-auth-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(controller-auth-test OpenSSL::Crypto)
+    target_link_libraries(controller-auth-test OpenSSL::Crypto pthread)
     add_test(NAME controller-auth-test COMMAND controller-auth-test
              "${CMAKE_CURRENT_SOURCE_DIR}/config/controller-password.hash")
     add_executable(demo-cpu-test tests/demo-cpu-test.cpp demo-cpu.hpp demo-health.hpp)

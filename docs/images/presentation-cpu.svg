@@ -12,7 +12,7 @@
 <circle cx="102" cy="441" r="5" fill="#52d7ca"/>
 <text x="120" y="449" font-size="26" fill="#f2f6fa">QM CPUWeight idle</text>
 <circle cx="102" cy="506" r="5" fill="#52d7ca"/>
-<text x="120" y="514" font-size="26" fill="#f2f6fa">80 + 25 ms per 100 ms</text>
+<text x="120" y="514" font-size="26" fill="#f2f6fa">80 + 50 ms per 100 ms</text>
 <rect x="564" y="250" width="472" height="350" rx="18" fill="#192b41" stroke="#83baff" stroke-width="2"/>
 <rect x="588" y="278" width="10" height="45" rx="5" fill="#83baff"/>
 <text x="615" y="311" fill="#83baff" font-size="28" font-weight="bold">B: WEIGHT</text>

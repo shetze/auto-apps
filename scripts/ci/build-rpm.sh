@@ -32,6 +32,12 @@ mkdir -p "$HOME"
 git clone --quiet --no-hardlinks --no-checkout "$repo" "$work/source"
 git -C "$work/source" checkout --quiet --detach "$revision"
 cd "$work/source"
+# Log the actual build inputs, not the caller's working-tree versions. The
+# presentation preflight catches an incompletely committed source migration
+# before CMake tries to generate targets for removed files.
+printf 'CI: RPM source revision %s\n' "$(git rev-parse HEAD)"
+sha256sum CMakeLists.txt auto-apps.spec.in
+python3 tests/test-presentation-packaging.py
 cmake -S . -B "$work/build" -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
 cmake --build "$work/build" --parallel "${CI_BUILD_JOBS:-2}"
 ctest --test-dir "$work/build" --output-on-failure --no-tests=error

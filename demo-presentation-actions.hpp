@@ -1,7 +1,7 @@
 #pragma once
 #include "demo-profiles.hpp"
 #include "drive-protocol.hpp"
-#include "presentation-slides.hpp"
+#include "mm-slide-protocol.hpp"
 #include <string>
 #include <vector>
 
@@ -63,18 +63,24 @@ inline bool background_tune(const std::string &key, controller::Command &cmd) {
     return key.rfind("BG:",0)==0 && tune_action(key.substr(3),cmd);
 }
 inline bool slide_action(const std::string &key) {
-    return presentation::slide(key)!=nullptr;
+    mm_slide::Request r;bool prefetch=false;return mm_slide::action(key,r,prefetch);
 }
 inline bool hold_action(const std::string &key, std::uint32_t &seconds) {
     return key.rfind("HOLD:",0)==0 && demo_profiles::number(key.substr(5),seconds) && seconds>=1 && seconds<=45;
 }
-inline bool measure_action(const std::string &key, unsigned &slot) {
-    if(key.size()!=9 || key.rfind("MEASURE:",0)!=0 || key.back()<'A' || key.back()>'C') return false;
-    slot=static_cast<unsigned>(key.back()-'A');return true;
+struct MeasurementCue {unsigned cell=0,duration_ms=0;std::string label;};
+inline bool measure_action(const std::string &key, MeasurementCue &out) {
+    if(key.rfind("MEASURE:",0)!=0)return false;
+    auto a=key.find(':',8), b=a==std::string::npos?a:key.find(':',a+1);
+    if(a!=9||b==std::string::npos||key[8]<'0'||key[8]>'9')return false;
+    std::uint32_t seconds; if(!demo_profiles::number(key.substr(a+1,b-a-1),seconds)||seconds<2||seconds>300)return false;
+    auto label=key.substr(b+1);for(char &c:label)if(c=='_')c=' ';
+    if(!measurement::label_ok(label)||label.find(':')!=std::string::npos)return false;
+    out={unsigned(key[8]-'0'),seconds*1000,label};return true;
 }
 inline bool measurement_wait(const std::string &key, unsigned &slot) {
-    if(key.size()!=14 || key.rfind("WAIT:MEASURE_",0)!=0 || key.back()<'A' || key.back()>'C') return false;
-    slot=static_cast<unsigned>(key.back()-'A');return true;
+    if(key.size()!=14 || key.rfind("WAIT:MEASURE:",0)!=0 || key.back()<'0' || key.back()>'9') return false;
+    slot=static_cast<unsigned>(key.back()-'0');return true;
 }
 // Named, non-executable synchronization anchors. A bounded identifier is
 // deliberately not a free-form instruction or a command to the host.
@@ -85,9 +91,9 @@ inline bool sync_action(const std::string &key) {
     return true;
 }
 inline bool v4_action(const std::string &key) {
-    controller::Command cmd; std::uint32_t seconds; unsigned slot;
-    return background_tune(key,cmd)||slide_action(key)||hold_action(key,seconds)||measure_action(key,slot)||
-        measurement_wait(key,slot)||key=="VIEW:COMPARE"||sync_action(key);
+    controller::Command cmd; std::uint32_t seconds; unsigned slot; MeasurementCue cue;
+    return background_tune(key,cmd)||slide_action(key)||hold_action(key,seconds)||measure_action(key,cue)||
+        measurement_wait(key,slot)||sync_action(key);
 }
 inline bool structured_valid(const std::string &key) {
     static const std::vector<std::string> allowed={

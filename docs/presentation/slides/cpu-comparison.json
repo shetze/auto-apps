@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "cpu-comparison",
+  "title": "CPU EXPERIMENT / CAPTURED RESULTS",
+  "layout": "table",
+  "data_source": "measurements",
+  "column_header": "label",
+  "missing_value": "--",
+  "invalid_value": "INVALID",
+  "rows": [
+    {"label": "Window (s)", "binding": "duration_seconds"},
+    {"label": "QM CPUWeight", "binding": "configuration.qm.cpu_weight"},
+    {"label": "Engine CPU mask", "binding": "configuration.engine.affinity"},
+    {"label": "Multimedia CPU mask", "binding": "configuration.multimedia.affinity"},
+    {"label": "Engine CPU % (mean)", "binding": "metrics.engine.cpu_mean"},
+    {"label": "Multimedia CPU % (mean)", "binding": "metrics.multimedia.cpu_mean"},
+    {"label": "Engine work misses", "binding": "metrics.engine.work_misses", "highlight": "nonzero"},
+    {"label": "Multimedia work misses", "binding": "metrics.multimedia.work_misses", "highlight": "nonzero"},
+    {"label": "Engine cycle misses", "binding": "metrics.engine.cycle_misses", "highlight": "nonzero"},
+    {"label": "Multimedia cycle misses", "binding": "metrics.multimedia.cycle_misses", "highlight": "nonzero"},
+    {"label": "Engine skipped", "binding": "metrics.engine.skipped"},
+    {"label": "Multimedia skipped", "binding": "metrics.multimedia.skipped"}
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "mutex",
+  "title": "Isolation does not remove shared dependencies",
+  "layout": "columns",
+  "elements": [
+    {
+      "title": "CPU 1: ENGINE",
+      "lines": [
+        "Own CPU budget",
+        "BLOCKING: wait for lock",
+        "TIMED: 50 ms budget"
+      ]
+    },
+    {
+      "title": "SHARED MUTEX",
+      "lines": [
+        "One owner at a time",
+        "Cross-partition mapping",
+        "Wait / timeout telemetry"
+      ]
+    },
+    {
+      "title": "CPU 0: MULTIMEDIA",
+      "lines": [
+        "Own CPU budget",
+        "May hold shared lock",
+        "BLOCKING in experiment"
+      ]
+    }
+  ],
+  "takeaway": "A bounded wait may skip a job; neither a timeout nor CPU isolation proves FFI."
+}

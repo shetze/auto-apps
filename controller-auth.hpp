@@ -2,6 +2,8 @@
 
 // Local ncurses access gate. This is deliberately not SOME/IP authentication.
 #include <array>
+#include <atomic>
+#include <memory>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -84,7 +86,13 @@ public:
     // Close only hides the view; destroying the gate ends the session.
     void close();
     Result submit(Clock::time_point now, bool available = false);
+    // Only the explicit scripted demo path calls this; it does not grant access.
+    bool start_demo_default(Clock::time_point now, bool available = false);
+    bool poll_demo_default(Clock::time_point now, bool available, Result &result);
 private:
+    Result apply_verified(bool accepted, Clock::time_point now);
+    std::shared_ptr<std::atomic<int>> demo_result_;
+    bool demo_pending_=false;
     Verifier verifier_;
     Secret input_;
     Challenge challenge_ = Challenge::None;

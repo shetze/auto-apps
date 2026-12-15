@@ -58,6 +58,22 @@ for controlled deployments.
 For the release-enabled pipeline, run the separate release provisioning script
 before triggering a release-enabled run (see [Release promotion](#release-promotion)).
 
+### Build source consistency
+
+The RPM stage logs the actual detached build revision and SHA-256 digests of
+`CMakeLists.txt` and `auto-apps.spec.in`. The presentation packaging preflight
+runs against that checkout before CMake configuration. It checks the current
+measurement and slide target source lists, the absence of retired headers,
+slide installation and generated assets. This is complementary to, not a
+replacement for, the full CMake build and CTest.
+
+When taking a delta archive, commit all changed build metadata and new
+sources as well as file deletions. `git archive HEAD` and the CI checkout
+only use committed files. If CMake still refers to `presentation-evidence.hpp`
+or `presentation-slides.hpp`, inspect `git show HEAD:CMakeLists.txt` and
+compare the logged revision and hashes with the intended commit. Do not
+restore the obsolete headers to work around an incomplete migration.
+
 ## Provision, delegate access and trigger
 
 The administrative bootstrap and the GitHub setup are intentionally separate.

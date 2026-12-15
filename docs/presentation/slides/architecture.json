@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "architecture",
+  "title": "Mixed-criticality on a shared platform",
+  "layout": "columns",
+  "elements": [
+    {
+      "title": "ROOT",
+      "lines": [
+        "Engine + Sensors",
+        "Controller / Guardian",
+        "Local vehicle model"
+      ]
+    },
+    {
+      "title": "QM",
+      "lines": [
+        "Multimedia service",
+        "Client / user intent",
+        "vSomeIP routing manager"
+      ]
+    },
+    {
+      "title": "SHARED PLATFORM",
+      "lines": [
+        "Linux kernel + hardware",
+        "CPU, RAM and IPC",
+        "Resource dependencies"
+      ]
+    }
+  ],
+  "takeaway": "Cooperation requires controlled dependencies; separation alone is not FFI."
+}

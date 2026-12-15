@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "summary",
+  "title": "From experiments to integration evidence",
+  "layout": "columns",
+  "elements": [
+    {
+      "title": "FUNCTION",
+      "lines": [
+        "Limit unsafe intent",
+        "Observe actual behavior",
+        "Define fallback"
+      ]
+    },
+    {
+      "title": "PLATFORM",
+      "lines": [
+        "Measure interference",
+        "Change one variable",
+        "Check dependencies"
+      ]
+    },
+    {
+      "title": "ENGINEERING",
+      "lines": [
+        "Compare captured results",
+        "Version load profiles",
+        "Rehearse on target"
+      ]
+    }
+  ],
+  "takeaway": "Auto Apps explores mechanisms and limits. It is not a certified vehicle control system."
+}

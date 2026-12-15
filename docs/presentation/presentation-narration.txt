@@ -60,7 +60,7 @@ Opening the Controller requires local authentication.
 
 [PAUSE 1.9s — included in prepared audio]
 
-[SYNC — CONTROLLER_PIN: At SYNC CONTROLLER_PIN, pause playback. If prompted, enter PIN and confirm; when the CPU view is visible, start CONTROLLER_PIN and press D.]
+[SYNC — CONTROLLER_PIN: At SYNC CONTROLLER_PIN, pause playback. Wait for automatic demo PIN verification; when the CPU view is visible, start CONTROLLER_PIN and press D.]
 
 Here is the detailed Controller CPU view. We can inspect job windows, CPU share, off-CPU time, runqueue data where supported, work misses and cycle misses. Missing data are not zero. Sensors report worker CPU but do not implement synthetic periodic jobs.
 
@@ -76,7 +76,7 @@ The Resource Guard is initially read-only. We already authenticated to inspect i
 
 [PAUSE 2.9s — included in prepared audio]
 
-[SYNC — TUNING_PIN: At SYNC TUNING_PIN, authenticate if prompted; when tuning is unlocked, start TUNING_PIN and press D.]
+[SYNC — TUNING_PIN: At SYNC TUNING_PIN, wait for automatic demo PIN verification; when tuning is unlocked, start TUNING_PIN and press D.]
 
 Tuning is now unlocked. The local PIN protects interactive operation; it is not server-side authentication for SOME/IP. The indicator also distinguishes a granted session from unsaved changes.
 

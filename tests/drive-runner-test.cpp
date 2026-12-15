@@ -231,13 +231,13 @@ int main(int argc,char **argv) {
     Runner timeout({{0ms,"WAIT:PARK"}});timeout.toggle(t);
     assert(timeout.defer(t)&&timeout.defer(t+60s)&&!timeout.defer(t+60001ms));
     // v4 uses available slack and does not shift every later action.
-    std::istringstream v4("# auto-apps-controls: 4\nat 0 WAIT:READY\nat 5 HOLD:6\nat 15 VIEW:COMPARE\n");
+    std::istringstream v4("# auto-apps-controls: 4\nat 0 WAIT:READY\nat 5 HOLD:6\nat 15 SLIDE:cpu-comparison:0,1\n");
     assert(parse(v4,false,parsed,err)&&parsed.size()==3&&parsed[0].fixed_timeline);
     Runner fixed(parsed);fixed.toggle(t);
     assert(fixed.defer(t));assert(fixed.due(t+3s,key)&&key=="WAIT:READY");
     assert(!fixed.time_due(t+4s)&&fixed.time_due(t+5s));
     assert(fixed.defer(t+5s)&&fixed.due(t+11s,key)&&key=="HOLD:6");
-    assert(!fixed.time_due(t+14s));assert(fixed.due(t+15s,key)&&key=="VIEW:COMPARE");
+    assert(!fixed.time_due(t+14s));assert(fixed.due(t+15s,key)&&key=="SLIDE:cpu-comparison:0,1");
     Runner late({{0ms,"WAIT:READY",true},{1s,"M",true}});late.toggle(t);
     assert(late.defer(t));assert(late.due(t+4s,key));
     assert(late.pause_if_late(t+4s)&&late.state()==Runner::State::Paused);
@@ -268,11 +268,11 @@ int main(int argc,char **argv) {
     for(auto invalid:{"SYNC:","SYNC:../x","SYNC:a","SYNC:AAAAAAAAAAAAAAAAAAAAAAAAA"}) assert(!sync_action(invalid));
     std::uint32_t seconds; unsigned slot;
     assert(hold_action("HOLD:6",seconds)&&seconds==6);
-    assert(measure_action("MEASURE:C",slot)&&slot==2);
-    assert(measurement_wait("WAIT:MEASURE_B",slot)&&slot==1);
+    MeasurementCue cue; assert(measure_action("MEASURE:2:30:C_Isolated",cue)&&cue.cell==2&&cue.duration_ms==30000);
+    assert(measurement_wait("WAIT:MEASURE:1",slot)&&slot==1);
     assert(background_tune("BG:SET:QM:CPU_WEIGHT:31",tune)&&tune.value==31);
     assert(slide_action("SLIDE:MUTEX")&&!slide_action("SLIDE:../x"));
-    for(auto invalid:{"HOLD:0","HOLD:46","HOLD:1.5","BG:SET:QM:CPU_WEIGHT:101","MEASURE:D","WAIT:MEASURE_D","SLIDE:/etc/passwd","BG:HOST:STOP_QM"}) assert(!v4_action(invalid));
+    for(auto invalid:{"HOLD:0","HOLD:46","HOLD:1.5","BG:SET:QM:CPU_WEIGHT:101","MEASURE:D","WAIT:MEASURE_D","MEASURE:10:30:A","MEASURE:0:0:A","SLIDE:cpu-comparison:0,0","PREFETCH:SLIDE:../bad","SLIDE:/etc/passwd","BG:HOST:STOP_QM"}) assert(!v4_action(invalid));
     std::istringstream old_v3("# auto-apps-controls: 3\nat 0 BG:SET:QM:CPU_WEIGHT:31\n");assert(!parse(old_v3,false,parsed,err));
     std::cout<<"ATD1 protocol, Engine lease, UI journey/session and identical demo timelines passed\n";
 }

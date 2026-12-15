@@ -11,7 +11,7 @@ On an isolated AutoSD target from Root, use matching Root/QM files:
   radio --presentation presentation.md --allow-qm-stop --guided
 Show the intro slides; start CLIENT_START together with D at DEMO:READY.
 Disable automatic playback of the next clip. At a named client gate wait for
-the displayed state (authenticate if asked), start the named clip and press D.
+the displayed state (automatic demo PIN verification if needed), start the named clip and press D.
 At ROOT_HANDOFF press D without audio. At Root gates start the indicated clip
 and press Enter. Do not press any key during driving/fault injection. The
 EVIDENCE clip is permitted only after PRESENTATION:PASS; otherwise use the
@@ -135,7 +135,8 @@ at 138 DRIVE:HALT
 at 143 WAIT:HALT
 at 145 DRIVE:PARK
 at 147 WAIT:PARK
-at 149 SLIDE:PARKING
+at 148 PREFETCH:SLIDE:parking
+at 149 SLIDE:parking
 at 151 HOLD:6
 at 174 VIEW:MONITOR
 ```
@@ -202,7 +203,8 @@ As we move away, the inhibit releases with sufficient forward clearance. The cam
 ```auto-apps-demo
 at 232 DRIVE:FAST
 at 234 WAIT:FAST
-at 247 SLIDE:TIMING
+at 242 PREFETCH:SLIDE:timing
+at 247 SLIDE:timing
 at 249 HOLD:6
 at 278 VIEW:CPU
 at 278 SYNC:CONTROLLER_PIN
@@ -223,7 +225,7 @@ Opening the Controller requires local authentication.
 
 <!-- PAUSE ~1.9s (already included in prepared audio; not spoken). -->
 
-<!-- SYNC (not spoken): CONTROLLER_PIN: At SYNC CONTROLLER_PIN, pause playback. If prompted, enter PIN and confirm; when the CPU view is visible, start CONTROLLER_PIN and press D. -->
+<!-- SYNC (not spoken): CONTROLLER_PIN: At SYNC CONTROLLER_PIN, wait for automatic demo PIN verification; when the CPU view is visible, start CONTROLLER_PIN and press D. -->
 
 <!-- Approx. speech anchor D+278.44s; CONTROLLER_PIN +0.44s. -->
 
@@ -236,9 +238,11 @@ Here is the detailed Controller CPU view. We can inspect job windows, CPU share,
 <!-- Nominal scene 05:01–06:00 from D. -->
 
 ```auto-apps-demo
-at 301 SLIDE:GUARDIAN
+at 296 PREFETCH:SLIDE:guardian
+at 301 SLIDE:guardian
 at 303 HOLD:6
-at 336 SLIDE:RESOURCES
+at 331 PREFETCH:SLIDE:resources
+at 336 SLIDE:resources
 at 338 HOLD:6
 ```
 
@@ -274,7 +278,7 @@ The Resource Guard is initially read-only. We already authenticated to inspect i
 
 <!-- PAUSE ~2.9s (already included in prepared audio; not spoken). -->
 
-<!-- SYNC (not spoken): TUNING_PIN: At SYNC TUNING_PIN, authenticate if prompted; when tuning is unlocked, start TUNING_PIN and press D. -->
+<!-- SYNC (not spoken): TUNING_PIN: At SYNC TUNING_PIN, wait for automatic demo PIN verification; when tuning is unlocked, start TUNING_PIN and press D. -->
 
 <!-- Approx. speech anchor D+375.41s; TUNING_PIN +0.41s. -->
 
@@ -296,7 +300,7 @@ I raise Multimedia’s peak CPU budget to fifty milliseconds. With radio-only pl
 
 ```auto-apps-demo
 at 421 SYNC:CPU
-at 421 SLIDE:CPU
+at 421 SLIDE:cpu
 at 423 HOLD:6
 ```
 
@@ -312,10 +316,11 @@ Here is the experiment. A uses QM idle scheduling on a shared core. B changes on
 
 ```auto-apps-demo
 at 449 VIEW:MONITOR
-at 451 RESET
-at 453 MEASURE:A
-at 484 WAIT:MEASURE_A
-at 485 VIEW:COMPARE
+at 450 RESET
+at 451 MEASURE:0:30:A_Idle
+at 483 WAIT:MEASURE:0
+at 484 PREFETCH:SLIDE:cpu-comparison:0
+at 485 SLIDE:cpu-comparison:0
 at 486 HOLD:6
 ```
 
@@ -343,10 +348,10 @@ Here is the captured baseline. Compare the two worker columns.
 at 494 VIEW:MONITOR
 at 495 BG:SET:QM:CPU_WEIGHT:31
 at 496 HOLD:6
-at 505 RESET
-at 507 MEASURE:B
-at 538 WAIT:MEASURE_B
-at 546 VIEW:COMPARE
+at 504 MEASURE:1:30:B_Weight31
+at 536 WAIT:MEASURE:1
+at 539 PREFETCH:SLIDE:cpu-comparison:0,1
+at 546 SLIDE:cpu-comparison:0,1
 at 547 HOLD:6
 ```
 
@@ -378,10 +383,10 @@ Compare CPU share, work misses and cycle misses. More CPU time alone does not gu
 at 559 VIEW:MONITOR
 at 560 BG:SET:MULTIMEDIA:AFFINITY:1
 at 561 HOLD:6
-at 572 RESET
-at 575 MEASURE:C
-at 606 WAIT:MEASURE_C
-at 616 VIEW:COMPARE
+at 572 MEASURE:2:30:C_Isolated
+at 604 WAIT:MEASURE:2
+at 608 PREFETCH:SLIDE:cpu-comparison:0,1,2
+at 616 SLIDE:cpu-comparison:0,1,2
 at 617 HOLD:8
 ```
 
@@ -419,7 +424,8 @@ at 640 DRIVE:HALT
 at 646 WAIT:HALT
 at 648 DRIVE:PARK
 at 650 WAIT:PARK
-at 652 SLIDE:MUTEX
+at 651 PREFETCH:SLIDE:mutex
+at 652 SLIDE:mutex
 at 654 BG:SET:MULTIMEDIA:CPU_MS:100
 at 655 HOLD:6
 ```
@@ -511,9 +517,10 @@ Finally I reload the isolated profile. On Root these profiles are text files und
 
 ```auto-apps-demo
 at 830 SYNC:DEPLOYMENT
-at 830 SLIDE:DEPLOYMENT
+at 830 SLIDE:deployment
 at 832 HOLD:6
-at 865 SLIDE:FALLBACK
+at 860 PREFETCH:SLIDE:fallback
+at 865 SLIDE:fallback
 at 867 HOLD:6
 at 894 WAIT:PARK
 ```

@@ -24,12 +24,12 @@ class PresentationHostTests(unittest.TestCase):
         self.assertEqual(embedded, plain)
         dump = "\n".join(f"{round(float(t)*1000)} {action}" for _, t, action in map(str.split, plain))
         cues, tail = host.parse_dump("# auto-apps-controls: 4\n"+dump)
-        self.assertEqual(len(cues), 128)
+        self.assertEqual(len(cues), len(plain))
         self.assertEqual([k for _, k in cues if k.startswith("SYNC:")], ["SYNC:CONTROLLER_PIN", "SYNC:TUNING_PIN", "SYNC:CPU", "SYNC:MUTEX", "SYNC:PROFILES", "SYNC:DEPLOYMENT", "SYNC:ROOT_HANDOFF"])
         self.assertIn("# auto-apps-controls: 4", demo)
         self.assertNotIn("VOLUME:", demo)
         self.assertNotIn("WAIT:VOLUME_", demo)
-        self.assertEqual([k for _, k in cues if k.startswith("MEASURE:")], ["MEASURE:A", "MEASURE:B", "MEASURE:C"])
+        self.assertEqual([k for _, k in cues if k.startswith("MEASURE:")], ["MEASURE:0:30:A_Idle", "MEASURE:1:30:B_Weight31", "MEASURE:2:30:C_Isolated"])
         self.assertEqual(tuple(k for _, k in tail), host.HOST_ACTIONS)
         self.assertEqual(len(tail), 5)
 
@@ -51,8 +51,10 @@ class PresentationHostTests(unittest.TestCase):
             self.assertEqual(cues[i-1], (cues[i][0], action))
         self.assertEqual(by_key["HOST:STOP_QM"], by_key["HOST:DRIVE"] + chapters[-1]["nominal_slot_seconds"])
         self.assertEqual(by_key["HOST:JOURNAL"], by_key["HOST:STOP_QM"] + 1)
-        for slot in "ABC":
-            self.assertGreaterEqual(by_key["WAIT:MEASURE_"+slot] - by_key["MEASURE:"+slot], 30)
+        for t, action in cues:
+            if action.startswith("MEASURE:"):
+                _, cell, duration, _ = action.split(":")
+                self.assertGreaterEqual(by_key["WAIT:MEASURE:"+cell] - t, int(duration))
         evidence = next(c for c in data["chapters"] if c["chapter"] == "EVIDENCE")
         self.assertIsNone(evidence["nominal_start_seconds_from_D"])
 

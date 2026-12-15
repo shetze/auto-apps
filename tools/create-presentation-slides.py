@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate the editable presentation illustrations and matching terminal slides.
+"""Regenerate the editable presentation illustrations and from the runtime JSON slide library.
 No external dependencies. All diagrams are conceptual, never measured results.
 """
 from pathlib import Path
@@ -7,60 +7,15 @@ from html import escape
 import json
 
 ROOT = Path(__file__).resolve().parents[1]
-# Three panels per diagram; each panel has a heading, short fact lines, and
-# a shared takeaway. The client renders the same panels as text.
-SLIDES = [
-    ('ARCHITECTURE', 'Mixed-criticality on a shared platform',
-     [('ROOT', ['Engine + Sensors', 'Controller / Guardian', 'Local vehicle model']),
-      ('QM', ['Multimedia service', 'Client / user intent', 'vSomeIP routing manager']),
-      ('SHARED PLATFORM', ['Linux kernel + hardware', 'CPU, RAM and IPC', 'Resource dependencies'])],
-     'Cooperation requires controlled dependencies; separation alone is not FFI.'),
-    ('PARKING', 'Parking Assistant: controlled motion',
-     [('QM: INTENT', ['Client requests REV', 'No speed authority', 'Rear camera display']),
-      ('ROOT: DECISION', ['Sensors: range + motion', 'Controller limits speed', 'Latches protective stop']),
-      ('ROOT: EXECUTION', ['Engine applies ceiling', 'Local motion + lease', 'Reports actual speed'])],
-     'A repeated reverse request cannot clear the protective stop; forward clearance releases it.'),
-    ('TIMING', 'CPU time is not elapsed time',
-     [('RELEASE', ['Periodic job released', 'Release may be late', 'Deadline is absolute']),
-      ('EXECUTION', ['On-CPU work budget', 'Off-CPU: wait / blocking', 'Runqueue if available']),
-      ('OBSERVATION', ['Work threshold misses', 'Cycle deadline misses', 'Skipped jobs'])],
-     'An available service can miss timing requirements. Worker timing is not end-to-end latency.'),
-    ('GUARDIAN', 'Asymmetric control and independent fallback',
-     [('QM: REQUEST', ['Application / agent', 'Proposes an action', 'May fail or overload']),
-      ('ROOT: GUARDIAN', ['Validate / limit intent', 'Monitor feedback', 'Restrict resources']),
-      ('ROOT: ENGINE', ['Enforce local limits', 'Renewed drive lease', 'Brake if lease expires'])],
-     'An independent control path must itself be protected from interference; no certification claim.'),
-    ('RESOURCES', 'Two kinds of configuration',
-     [('WORKLOAD', ['Synthetic CPU budget', 'Allocated RAM', 'Shared mutex mode']),
-      ('PLATFORM', ['CPUWeight (relative)', 'AllowedCPUs (mask)', 'MemoryMax (limit)']),
-      ('CONTROL PATH', ['Local tuning grant', 'Root / QM agents', 'systemd + readback'])],
-     'Demand is not allocation. Confirm effective settings before interpreting measurements.'),
-    ('CPU', 'CPU interference: three controlled comparisons',
-     [('A: BASELINE', ['Engine + MM on CPU 1', 'QM CPUWeight idle', '80 + 25 ms per 100 ms']),
-      ('B: WEIGHT', ['Engine + MM on CPU 1', 'QM CPUWeight 31', 'Same work budgets']),
-      ('C: ISOLATION', ['Engine CPU 1; MM CPU 0', 'QM CPUWeight 31', 'Same work budgets'])],
-     'Three 30-second windows; compare measured counter deltas, not predicted improvements.'),
-    ('MUTEX', 'Isolation does not remove shared dependencies',
-     [('CPU 1: ENGINE', ['Own CPU budget', 'BLOCKING: wait for lock', 'TIMED: 50 ms budget']),
-      ('SHARED MUTEX', ['One owner at a time', 'Cross-partition mapping', 'Wait / timeout telemetry']),
-      ('CPU 0: MULTIMEDIA', ['Own CPU budget', 'May hold shared lock', 'BLOCKING in experiment'])],
-     'A bounded wait may skip a job; neither a timeout nor CPU isolation proves FFI.'),
-    ('DEPLOYMENT', 'AutoSD 10: communication and resource control',
-     [('ROOT', ['Podman: Engine / Sensors', 'Podman: Controller', 'Native Root resource agent']),
-      ('QM (qmc / crun)', ['Podman: Multimedia', 'vSomeIP router in QM', 'Native QM resource agent']),
-      ('BOUNDARIES', ['Shared Unix-domain IPC', 'Restricted agent sockets', 'systemd + SELinux'])],
-     'Root processes can survive QM loss; the shared SOME/IP route cannot.'),
-    ('FALLBACK', 'Loss of QM: local drive lease',
-     [('NORMAL', ['QM client sends intent', 'Controller renews lease', 'Engine reports motion']),
-      ('FAULT', ['QM + router disappear', 'Renewals stop', 'Engine lease expires']),
-      ('LOCAL RESPONSE', ['Simulated emergency brake', 'Standstill -> PARK', 'Inspect Root journal'])],
-     'The isolated demo deliberately stops QM; valid fresh motion is required before fault injection.'),
-    ('SUMMARY', 'From experiments to integration evidence',
-     [('FUNCTION', ['Limit unsafe intent', 'Observe actual behavior', 'Define fallback']),
-      ('PLATFORM', ['Measure interference', 'Change one variable', 'Check dependencies']),
-      ('ENGINEERING', ['Compare captured results', 'Version load profiles', 'Rehearse on target'])],
-     'Auto Apps explores mechanisms and limits. It is not a certified vehicle control system.'),
-]
+SLIDE_DIR = ROOT / 'docs/presentation/slides'
+
+def slide_sources():
+    for path in sorted(SLIDE_DIR.glob('*.json')):
+        data = json.loads(path.read_text())
+        if data.get('layout') not in ('columns', 'flow', 'architecture', 'timeline'):
+            continue
+        yield (data['id'].upper(), data['title'], [(x['title'], x['lines']) for x in data['elements']], data['takeaway'])
+
 
 def svg(slide):
     name, title, panels, takeaway = slide
@@ -96,20 +51,7 @@ def svg(slide):
 
 def main():
     images = ROOT / 'docs/images'
-    for slide in SLIDES:
+    for slide in slide_sources():
         (images / ('presentation-' + slide[0].lower() + '.svg')).write_text(svg(slide))
-    # Keep the header self-contained so a packaged client needs no image viewer
-    # or untrusted runtime file parser.
-    q = lambda x: json.dumps(x, ensure_ascii=True)
-    lines = ['// Generated by tools/create-presentation-slides.py; edit that source.', '#pragma once', '#include <array>', '#include <string>', 'namespace presentation {',
-             'struct Panel { const char *heading; std::array<const char *,3> lines; };',
-             'struct Slide { const char *id; const char *title; std::array<Panel,3> panels; const char *takeaway; };',
-             'inline const Slide *slide(const std::string &key) {', '    static const Slide slides[] = {']
-    for name,title,panels,tip in SLIDES:
-        panel_code = ', '.join('Panel{' + q(h) + ',{{' + ', '.join(map(q,l)) + '}}}' for h,l in panels)
-        lines.append('        {' + q('SLIDE:'+name) + ', ' + q(title) + ', {{' + panel_code + '}}, ' + q(tip) + '},')
-    lines.extend(['    };', '    for(const auto &s:slides) if(key==s.id) return &s;', '    return nullptr;', '}', '} // namespace presentation'])
-    (ROOT / 'presentation-slides.hpp').write_text('\n'.join(lines)+'\n')
-
 if __name__ == '__main__':
     main()

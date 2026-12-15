@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "cpu",
+  "title": "CPU interference: three controlled comparisons",
+  "layout": "flow",
+  "elements": [
+    {
+      "title": "A: BASELINE",
+      "lines": [
+        "Engine + MM on CPU 1",
+        "QM CPUWeight idle",
+        "80 + 50 ms per 100 ms"
+      ]
+    },
+    {
+      "title": "B: WEIGHT",
+      "lines": [
+        "Engine + MM on CPU 1",
+        "QM CPUWeight 31",
+        "Same work budgets"
+      ]
+    },
+    {
+      "title": "C: ISOLATION",
+      "lines": [
+        "Engine CPU 1; MM CPU 0",
+        "QM CPUWeight 31",
+        "Same work budgets"
+      ]
+    }
+  ],
+  "takeaway": "Three 30-second windows; compare measured counter deltas, not predicted improvements."
+}

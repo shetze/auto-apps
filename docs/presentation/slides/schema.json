@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Auto Apps slide definition v1",
+  "type": "object",
+  "required": ["schema_version", "id", "title", "layout"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$"},
+    "title": {"type": "string", "maxLength": 150},
+    "layout": {"enum": ["columns", "flow", "architecture", "timeline", "title", "canvas", "table"]},
+    "elements": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "object", "required": ["title", "lines"], "properties": {"title": {"type": "string", "maxLength": 60}, "lines": {"type": "array", "maxItems": 6, "items": {"type": "string", "maxLength": 180}}}}},
+    "takeaway": {"type": "string", "maxLength": 240},
+    "body": {"type": "string", "maxLength": 600},
+    "lines": {"type": "array", "maxItems": 16, "items": {"type": "string", "maxLength": 92}},
+    "data_source": {"const": "measurements"},
+    "column_header": {"enum": ["label", "cell", "generation", "state"]},
+    "missing_value": {"type": "string", "maxLength": 16},
+    "invalid_value": {"type": "string", "maxLength": 16},
+    "rows": {"type": "array", "minItems": 1, "maxItems": 28, "items": {"type": "object", "required": ["label", "binding"], "properties": {"label": {"type": "string", "maxLength": 80}, "binding": {"type": "string", "maxLength": 100}, "highlight": {"const": "nonzero"}}}}
+  },
+  "allOf": [
+    {"if": {"properties": {"layout": {"enum": ["columns", "flow", "architecture", "timeline"]}}}, "then": {"required": ["elements", "takeaway"]}},
+    {"if": {"properties": {"layout": {"const": "title"}}}, "then": {"required": ["body"]}},
+    {"if": {"properties": {"layout": {"const": "canvas"}}}, "then": {"required": ["lines"]}},
+    {"if": {"properties": {"layout": {"const": "table"}}}, "then": {"required": ["data_source", "rows"]}}
+  ]
+}

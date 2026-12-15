@@ -8,6 +8,7 @@ import unittest
 import importlib.util
 import io
 import json
+import re
 import wave
 import xml.etree.ElementTree as ET
 
@@ -66,20 +67,60 @@ class PackagingTests(unittest.TestCase):
         bad = json.loads(json.dumps(manifest));bad['clips'][1]['source_intervals_seconds'][0][0]=0
         with self.assertRaises(ValueError):mod.check_manifest(bad)
 
+    def test_cmake_measurement_slide_targets(self):
+        # Check the literal source lists used by this project's CMake file
+        # before invoking CMake (which also needs the native toolchain).
+        # The real CMake configure/build remains the authoritative check.
+        cmake = (ROOT / 'CMakeLists.txt').read_text()
+        targets = {name: sources.split() for name, sources in re.findall(
+            r'^\s*add_executable\s*\(\s*([^\s()]+)\s+([^()]*)\)',
+            cmake, flags=re.MULTILINE)}
+        required = {
+            'multimedia-service': {'mm-slide-renderer.cpp', 'mm-slide-renderer.hpp',
+                                   'mm-slide-server.hpp', 'mm-slide-protocol.hpp'},
+            'multimedia-client': {'measurement-client.hpp', 'mm-slide-client.hpp',
+                                  'mm-slide-protocol.hpp', 'controller-measurement-protocol.hpp'},
+            'controller-service': {'controller-measurements.hpp', 'controller-measurement-protocol.hpp'},
+            'presentation-evidence-test': {'tests/presentation-evidence-test.cpp',
+                                           'controller-measurements.hpp'},
+            'mm-slide-test': {'tests/mm-slide-test.cpp', 'mm-slide-renderer.cpp'},
+        }
+        for target, sources in required.items():
+            with self.subTest(target=target):
+                self.assertIn(target, targets, 'Missing updated CMake target')
+                self.assertFalse(sources - set(targets[target]),
+                                 f'{target}: missing new sources {sources - set(targets[target])}')
+        for target, sources in targets.items():
+            for source in sources:
+                if source.endswith(('.c', '.cpp', '.h', '.hpp')) and '$' not in source:
+                    with self.subTest(target=target, source=source):
+                        self.assertTrue((ROOT / source).is_file(),
+                                        f'{target}: source file missing: {source}')
+        for retired in ('presentation-evidence.hpp', 'presentation-slides.hpp'):
+            self.assertNotIn(retired, cmake, f'Obsolete CMake source: {retired}')
+            self.assertFalse((ROOT / retired).exists(), f'Obsolete header: {retired}')
+        self.assertIn('MM_DEFAULT_SLIDE_DIR=', cmake)
+        self.assertIn('add_test(NAME mm-slide-test ', cmake)
+        self.assertIn('docs/presentation/slides/', cmake)
+        self.assertIn('%{_datadir}/auto-apps/slides/', (ROOT / 'auto-apps.spec.in').read_text())
+
     def test_slide_sources(self):
         # Every allowed slide has an editable SVG and an identical generated
         # terminal data source; illustrations cannot silently become stale.
         path = ROOT/'tools/create-presentation-slides.py'
         spec=importlib.util.spec_from_file_location('slides',path)
         mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
-        header=(ROOT/'presentation-slides.hpp').read_text()
-        for slide in mod.SLIDES:
+        slide_dir=ROOT/'docs/presentation/slides'
+        self.assertFalse((ROOT/'presentation-slides.hpp').exists())
+        for slide in mod.slide_sources():
             name=slide[0];file=ROOT/'docs/images'/f'presentation-{name.lower()}.svg'
             self.assertEqual(file.read_text(),mod.svg(slide));ET.parse(file)
-            self.assertIn('SLIDE:'+name,header)
         demo=(ROOT/'docs/presentation/presentation.demo').read_text()
         for line in demo.splitlines():
-            if line.startswith('at ') and ' SLIDE:' in line:
-                self.assertIn(line.split()[-1],header)
+            if line.startswith('at ') and (' SLIDE:' in line or ' PREFETCH:SLIDE:' in line):
+                name=line.split('SLIDE:',1)[1].split(':')[0].lower()
+                self.assertEqual(json.loads((slide_dir/(name+'.json')).read_text())['id'],name)
+        self.assertIn('docs/presentation/slides/',(ROOT/'CMakeLists.txt').read_text())
+        self.assertIn('%{_datadir}/auto-apps/slides/',(ROOT/'auto-apps.spec.in').read_text())
 
 if __name__ == '__main__': unittest.main()

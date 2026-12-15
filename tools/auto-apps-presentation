@@ -303,7 +303,9 @@ def main():
     parser.add_argument("file", help="Root and QM presentation basename")
     parser.add_argument("--allow-qm-stop", action="store_true", help="explicitly permit the planned shutdown of qm.service on an isolated demo target")
     parser.add_argument("--check", action="store_true", help="compare Root and QM cue streams, do not execute")
-    parser.add_argument("--guided", action="store_true", help="wait for Enter at safe Root audio synchronization gates; client SYNC cues use D")
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--guided", action="store_true", help="wait for Enter at safe Root audio synchronization gates; client SYNC cues use D")
+    mode.add_argument("--automatic", action="store_true", help="start automatically, pass planned chapter gates without audio; exceptional delays still pause")
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("run on the isolated AutoSD Root host as root")
@@ -328,13 +330,16 @@ def main():
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if not all(active(unit) for unit in ("qm.service", "engine.service", "controller.service", "sensors.service")):
             raise RuntimeError("Required Root/QM services are not active")
-        print("Start D with audio CLIENT_START. At a named chapter gate, authenticate if needed, then D with the named clip. ROOT_HANDOFF: D with audio OFF.", flush=True)
+        if args.automatic:
+            print("Automatic silent rehearsal: planned gates auto-resume, default demo PIN verified automatically; A aborts and requests PARK.", flush=True)
+        else:
+            print("Start D with audio CLIENT_START. At a named chapter gate wait for automatic PIN verification if required, then D with the named clip. ROOT_HANDOFF: D with audio OFF.", flush=True)
         print("Root gates use Enter (--guided); no key input during the automatic driving/fault phase.", flush=True)
         # Only the planned, confirmed PARK handoff returns 42. A/Q, crash or
         # link loss must not advance into the Root fault experiment.
         terminal = termios.tcgetattr(sys.stdin)
         try:
-            first = subprocess.run(QM_CLIENT + ["--presentation-main", args.file])
+            first = subprocess.run(QM_CLIENT + ["--presentation-main-automatic" if args.automatic else "--presentation-main", args.file])
         finally:
             termios.tcsetattr(sys.stdin, termios.TCSADRAIN, terminal)
         if first.returncode != 42:

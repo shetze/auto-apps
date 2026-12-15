@@ -17,14 +17,14 @@ The tool checks the original recording SHA256. Use a fresh output directory. `au
 
 ## Run card
 
-Open the client with the command above. Load the clips in a local player, **turn off auto-advance and repeat**, and focus the terminal when pressing D or Enter. Wait for the named screen before playing its clip. At a gate, finish the previous clip if still playing; the runner clock is frozen. The two PIN gates occur even if a session grant is already present; if a PIN is not requested simply wait for the corresponding view. Use a fresh session if the actual PIN interactions are part of the presentation.
+Open the client with the command above. Load the clips in a local player, **turn off auto-advance and repeat**, and focus the terminal when pressing D or Enter. Wait for the named screen before playing its clip. At a gate, finish the previous clip if still playing; the runner clock is frozen. The two PIN gates occur even if a session grant is already present; if a PIN is not requested simply wait for the corresponding view. Use a fresh session to show both automatic PIN challenges. A changed PIN aborts the scripted presentation; normal manual access is unchanged.
 
 | Screen / event | Nominal D | Clip | Operator action |
 |---|---:|---|---|
 | Introduction slides | external | `00-INTRO` (74.1 s) | Play introduction before D. |
 | DEMO:READY | 00:00 | `01-CLIENT_START` (278 s) | Start clip and press **D together**. |
-| SYNC CONTROLLER_PIN / CPU view | 04:38 | `02-CONTROLLER_PIN` (97 s) | Previous audio finished; enter PIN if asked, confirm; once CPU view is visible, **D + clip**. |
-| SYNC TUNING_PIN / TUNING UNLOCKED | 06:15 | `03-TUNING_PIN` (46 s) | PIN if asked; once unlocked, **D + clip**. |
+| SYNC CONTROLLER_PIN / CPU view | 04:38 | `02-CONTROLLER_PIN` (97 s) | Previous audio finished; wait for automatic demo PIN verification; once CPU view is visible, **D + clip**. |
+| SYNC TUNING_PIN / TUNING UNLOCKED | 06:15 | `03-TUNING_PIN` (46 s) | wait for automatic demo PIN verification; once unlocked, **D + clip**. |
 | SYNC CPU | 07:01 | `04-CPU` (214 s) | **D + clip**. Do not pause or enter keys during the three measurements. |
 | SYNC MUTEX | 10:35 | `05-MUTEX` (129 s) | **D + clip**. |
 | SYNC PROFILES | 12:44 | `06-PROFILES` (66 s) | **D + clip**. |

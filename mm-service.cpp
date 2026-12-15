@@ -37,6 +37,7 @@ using namespace std::literals::chrono_literals;
 #include "demo-cpu.hpp"
 #include "demo-shared-mutex.hpp"
 #include "mm-video-server.hpp"
+#include "mm-slide-server.hpp"
 
 namespace {
 
@@ -369,6 +370,19 @@ public:
         app->register_message_handler(RADIO_SERVICE_ID, RADIO_INSTANCE_ID,
                 RADIO_VIDEO_CONTROL_METHOD_ID,
                 std::bind(&radio_service::on_video_control, this, std::placeholders::_1));
+        app->register_message_handler(RADIO_SERVICE_ID,RADIO_INSTANCE_ID,RADIO_SLIDE_METHOD_ID,
+                [this](const std::shared_ptr<vsomeip::message> &request){on_slide(request);});
+        app->register_message_handler(CONTROLLER_SERVICE_ID,CONTROLLER_INSTANCE_ID,CONTROLLER_MEASUREMENT_METHOD_ID,
+                [this](const std::shared_ptr<vsomeip::message> &message){
+                    auto p=message->get_payload();measurement::Reply r;
+                    if(p&&measurement::decode(p->get_data(),p->get_length(),r))slide_server_.receive(std::move(r));
+                });
+        app->request_service(CONTROLLER_SERVICE_ID,CONTROLLER_INSTANCE_ID);
+        slide_server_.start([this](const measurement::Request &q){
+            auto request=vsomeip::runtime::get()->create_request();request->set_service(CONTROLLER_SERVICE_ID);
+            request->set_instance(CONTROLLER_INSTANCE_ID);request->set_method(CONTROLLER_MEASUREMENT_METHOD_ID);
+            auto data=vsomeip::runtime::get()->create_payload();data->set_data(measurement::encode(q));request->set_payload(data);app->send(request);
+        });
         app->offer_event(RADIO_SERVICE_ID, RADIO_INSTANCE_ID, RADIO_VIDEO_FRAME_EVENT_ID,
                 std::set<vsomeip::eventgroup_t>{RADIO_VIDEO_EVENTGROUP_ID},
                 vsomeip::event_type_e::ET_EVENT, std::chrono::milliseconds::zero(),
@@ -453,6 +467,8 @@ public:
     void stop() {
         if (!main_running.exchange(false)) return;
         main_condition.notify_all(); cpu_condition_.notify_all();
+        slide_server_.stop();
+        app->release_service(CONTROLLER_SERVICE_ID,CONTROLLER_INSTANCE_ID);
         app->clear_all_handler();
         app->unsubscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MODE_EVENTGROUP_ID);
         app->release_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MODE_EVENT_ID);
@@ -971,6 +987,17 @@ public:
         app->send(its_response);
     }
 
+    void on_slide(const std::shared_ptr<vsomeip::message> &request) {
+        const auto p=request->get_payload();mm_slide::Request r;
+        if(!p||!mm_slide::decode(p->get_data(),p->get_length(),r))return;
+        auto send=[this,request](mm_slide::Bytes bytes){
+            auto reply=vsomeip::runtime::get()->create_response(request);auto data=vsomeip::runtime::get()->create_payload();
+            data->set_data(bytes);reply->set_payload(data);app->send(reply);
+        };
+        if(request->get_client()!=MULTIMEDIA_CLIENT_ID){send(mm_slide::encode(mm_slide::Failure{r.token,mm_slide::Error::Denied}));return;}
+        const auto token=r.token;
+        if(!slide_server_.submit(std::move(r),send))send(mm_slide::encode(mm_slide::Failure{token,mm_slide::Error::Busy}));
+    }
     void on_video_control(const std::shared_ptr<vsomeip::message> &request) {
         if (request->get_client()!=MULTIMEDIA_CLIENT_ID) {
             vsomeip_identity::denied("VIDEO",request->get_client(),MULTIMEDIA_CLIENT_ID); return;
@@ -1110,6 +1137,7 @@ private:
     const demo_cpu::Config cpu_config_;
     demo_tuning::Runtime tuning_;
     demo_mutex::Lock shared_mutex_;
+    mm_slide::Server slide_server_{mm_slide::slide_directory()};
     mm_stream::Server video_server_{mm_video::media_directory()};
     std::atomic<bool> video_fast_{false};
     std::mutex cpu_sleep_mutex_,cpu_metrics_mutex_;

@@ -445,7 +445,7 @@ stop with lowercase `s` and verify PARK at the next Halt. Test `S` and `sss`
 for direct Park and local counter reset, and `?` for the help overlay.
 Close the client or interrupt Controller while moving and verify Engine
 returns to PARK without restarting, and no movement resumes on reconnect.
-Run `radio --demo presentation.md`, start with `D`, test manual PIN/resume
+Run `radio --demo presentation.md`, start with `D`, test automatic scripted PIN verification/resume (manual operation still requires PIN)
 and `A` abort. For the full Root-managed presentation including QM shutdown,
 follow the preflight and rehearsal instructions in [DEMO-RUNNER.md](DEMO-RUNNER.md). Without `--demo`, no demo indicator or runner controls appear.
 This simulation is not a real vehicle-control or functional-safety system.
@@ -473,3 +473,5 @@ SELinux permissions for `ipc_t` / `qm_container_ipc_t` socket connections
 must be verified on AutoSD 10 in enforcing mode. Do not make socket paths
 world-writable or unlink sockets belonging to live services. See
 [CONTROLLER.md](CONTROLLER.md) for target-system diagnostics.
+
+See [Controller measurements and JSON slides](MEASUREMENTS-SLIDES.md) for the runtime media library, bounded measurement store, API and automatic rehearsal modes.

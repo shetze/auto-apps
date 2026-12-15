@@ -1,4 +1,5 @@
 #include "controller-auth.hpp"
+#include <thread>
 
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
@@ -161,10 +162,31 @@ void Gate::begin_tune(bool available) {
     input_.clear(); failed_ = false; challenge_ = Challenge::Tune;
 }
 void Gate::cancel() {
-    input_.clear(); failed_ = false; challenge_ = Challenge::None;
+    input_.clear(); failed_ = false; challenge_ = Challenge::None; demo_pending_=false;
 }
 void Gate::close() {
     cancel(); visible_ = false;
+}
+bool Gate::start_demo_default(Clock::time_point now, bool available) {
+    if (!prompting() || !configured() || cooling_down(now) || demo_pending_ ||
+        (challenge_==Challenge::Tune && (!visible_ || !authenticated_ || !available))) return false;
+    if (demo_result_ && demo_result_->load()==0) return false; // at most one worker, including a cancelled job
+    input_.clear(); demo_result_=std::make_shared<std::atomic<int>>(0); auto result=demo_result_;
+    try {
+        std::thread([verifier=verifier_,result] {
+            Secret pin; for(wint_t c : {L'1',L'2',L'3',L'4'})pin.append(c);
+            result->store(verifier.verify(pin)?1:-1);
+        }).detach();
+    } catch(...) {demo_result_.reset();return false;}
+    demo_pending_=true;return true;
+}
+bool Gate::poll_demo_default(Clock::time_point now, bool available, Result &result) {
+    if (!demo_pending_ || !demo_result_ || demo_result_->load()==0) return false;
+    const bool accepted=demo_result_->load()==1;demo_pending_=false;demo_result_.reset();
+    if (!prompting() || (challenge_==Challenge::Tune && (!visible_||!authenticated_||!available))) {
+        cancel();result=Result::Unavailable;
+    } else result=apply_verified(accepted,now);
+    return true;
 }
 Result Gate::submit(Clock::time_point now, bool available) {
     if (!prompting()) return Result::Unavailable;
@@ -173,8 +195,12 @@ Result Gate::submit(Clock::time_point now, bool available) {
     }
     if (!configured()) { input_.clear(); return Result::NotConfigured; }
     if (cooling_down(now)) { input_.clear(); return Result::RetryLater; }
+    if(demo_pending_) return Result::RetryLater;
     const bool accepted = verifier_.verify(input_);
     input_.clear();
+    return apply_verified(accepted,now);
+}
+Result Gate::apply_verified(bool accepted,Clock::time_point now) {
     if (!accepted) {
         failed_ = true;
         retry_at_ = now + std::chrono::seconds(2);

@@ -131,11 +131,12 @@ D starts, pauses or resumes the active timeline. A aborts and requests Park.
 Physical emergency S also aborts. Physical input pauses a running script before
 handling the key, except that interrupting a CPU measurement aborts the
 experiment (no invalid partial result is displayed). A timeline pause does not
-freeze vehicle motion or lease renewal. Controller and tuning PIN challenges
-require manual entry and D to resume; pause external audio at the same time.
-Never put PINs in a script. A canceled challenge aborts the presentation. If
-both grants were obtained before D, the scripted view and tuning cues will
-reuse them; adapt narration accordingly. Authentication is not bypassed.
+freeze vehicle motion or lease renewal. Scripted Controller and tuning PIN challenges automatically verify the public
+factory demo PIN after a two-second visible dialog. Verification runs off the
+UI/lease thread. A changed verifier, cancellation or failed challenge aborts
+the presentation; interactive access still requires manual entry. Never put
+PINs in a script or trace. Guided audio gates still require D; automatic silent
+rehearsal skips planned gates. Existing session grants can be reused.
 
 ### Clock, background work and visibility
 
@@ -163,38 +164,35 @@ keeps the view for at least n seconds; changes in the actual visible view
 restart the hold. A window that is too small cannot complete a hold.
 Manual intervention may pause/abort rather than enforce a stale visual plan.
 
-`SLIDE:<ID>` shows a built-in terminal illustration, without executing an
-external viewer or changing the control protocol. The matching editable
-16:9 SVGs are in [images/](images/). Use the SVGs in external slide software
-if desired. The client continues processing telemetry and renewing drive
-leases; active camera, FAST warning and authentication take precedence over
-illustrations. Use `VIEW:RADIO` or another view to return to live data. The
-opening architecture and closing summary SVGs are shown externally during the
-introduction and after the Root evidence; other illustrations switch within
-the live client. The volume-adjustment experiment has been removed from the
-manuscript and cues; existing application behavior is unchanged.
+`SLIDE:<id>[:cell,cell,...]` requests a static VFR1 character frame from the
+Multimedia service. `PREFETCH:SLIDE:<id>` prepares it without switching views.
+Templates are JSON files installed under `/usr/share/auto-apps/slides/`; see
+[MEASUREMENTS-SLIDES.md](MEASUREMENTS-SLIDES.md). The matching editable 16:9
+SVGs are generated from the same JSON. Static slides have no video lease.
+Camera, FAST video warning and authentication keep their existing priority;
+diagnostic slides are not video playback. Use `VIEW:RADIO` or another live
+view to leave a slide. Architecture and summary remain external SVGs because
+QM is unavailable after the fault. The reverse-volume demonstration remains
+removed.
 
 ### Repeatable CPU and mutex experiments
 
 The three CPU measurements use FAST, radio-only Multimedia and unchanged
 synthetic budgets (Engine peak 80 ms, Multimedia peak 50 ms). A uses QM idle,
 B uses QM CPUWeight 31, C additionally places Multimedia on CPU 0 (mask 1)
-while Engine remains on CPU 1 (mask 2). `RESET` resets the local monitor
-baselines. `MEASURE:A/B/C` then captures a fresh Controller snapshot and
-starts a nominal 30 s independent measurement, not a blocking sleep. The
-next fresh snapshot at or after 30 s (within 2 s tolerance) completes the
-window. Stale state, changed configuration or mode, operator interruption,
-source sequence regression or counter regression invalidate the active window
-and abort. The table shows actual measured duration, mean Controller CPU
-samples, and deltas of the source cumulative work/cycle misses and skipped
-releases, not the local monitor totals. Heartbeat sampling introduces boundary
-uncertainty; CPU sample mean is not a time-integrated cgroup utilization.
-`WAIT:MEASURE_A/B/C` verifies the capture and `VIEW:COMPARE` preserves
-completed columns. Uncaptured columns display `--`. No particular improvement
-is asserted. After the experiment, the mutex comparison retains CPU isolation,
-uses PARK and increases the Multimedia peak budget to 100 ms before changing
-lock modes. Mutex counters are source lifetime totals; they are not reset by
-RESET. The Engine TIMED acquisition budget is 50 ms, not an end-to-end deadline.
+while Engine remains on CPU 1 (mask 2). The Controller owns 10 bounded cells.
+`MEASURE:0:30:A_Idle` starts cell 0 for 30 seconds; `WAIT:MEASURE:0` verifies
+its generation and validity. The Controller finishes independently of the
+client. No counter reset is needed. Source counters are differenced over
+fresh reports bracketing the nominal window; actual elapsed time and sample
+mean are reported, not exact cgroup utilization or a guaranteed timing bound.
+Configuration/mode changes, stale telemetry, counter regression or source loss
+invalidate the window. `SLIDE:cpu-comparison:0,1,2` requests the results directly
+from the Controller through the Multimedia service. The table marks invalid
+and missing observations explicitly. Prefetch only completed, pinned generations;
+no slide rendering overlaps the scripted measurement windows. The mutex phase
+retains CPU isolation, uses PARK and raises Multimedia peak CPU to 100 ms.
+The Engine TIMED acquisition budget is 50 ms, not an end-to-end deadline.
 
 The presentation saves/reuses `presentation-baseline` and
 `presentation-isolated` profiles (these names may be overwritten), leaves the
@@ -212,6 +210,10 @@ Engine journal telemetry before stopping QM. It checks lease expiry and
 stationary PARK afterwards. The driving-only client displays `FAULT:DRIVING`
 rather than a misleading DONE; any key cancels. `--guided` adds Root Enter
 gates before narration ROOT, QM and DRIVE. ROOT_HANDOFF uses D with audio off.
+For silent rehearsal use `radio --demo-automatic presentation.md` or
+`radio --presentation presentation.md --allow-qm-stop --automatic` on the
+isolated target. Planned gates auto-resume, but unexpected LATE pauses and
+all safety/evidence predicates remain. No audio is played by the runner.
 The two same-offset PIN gates are consumed with their VIEW/TUNE commands, so
 there is one audio gate whether or not a PIN is required. Unexpected operator
 or LATE pauses resume the current clip, not the next one. The supervisor confirms at least
@@ -271,8 +273,8 @@ at 38 HOLD:6
 | `SET:<TARGET>:<KNOB>:<VALUE>` | Typed controller request; validates bounds, waits for ACK and effective readback |
 | `BG:SET:<TARGET>:<KNOB>:<VALUE>` | v4 only: same validated SET without forcing Resource view |
 | `HOLD:<1..45>` | v4 only: confirmed-view dwell in seconds |
-| `SLIDE:<ID>` | v4 only: ARCHITECTURE, PARKING, TIMING, GUARDIAN, RESOURCES, CPU, MUTEX, DEPLOYMENT, FALLBACK, SUMMARY |
-| `MEASURE:A/B/C`, `WAIT:MEASURE_A/B/C`, `VIEW:COMPARE` | v4 only: start, confirm and display captured CPU measurements |
+| `SLIDE:<id>[:cells]`, `PREFETCH:SLIDE:<id>[:cells]` | v4: installed JSON static slide or dynamic template; ordered unique cells 0–9 |
+| `MEASURE:<cell>:<seconds>:<label>`, `WAIT:MEASURE:<cell>` | v4: Controller-owned measurement (2–300 s), then wait for its valid generation |
 | `SYNC` / `SYNC:<ID>` | v4 only: explicit presenter pause at cue offset until D; optional uppercase chapter ID |
 | `SAVE:<NAME>`, `LOAD:<NAME>` | Named profiles through the existing profile protocol; scripted SAVE:defaults rejected |
 | `HOST:ROOT/QM/DRIVE/STOP_QM/JOURNAL` | Exact ordered host suffix, only executed by the explicit Root wrapper |
@@ -314,7 +316,7 @@ Root-owned copy under `/etc/auto-apps/` and validate with `--presentation FILE -
 SELinux policy and existing IPC mounts need no new socket or host access for the
 runner. Rebuild/install matching RPM, SELinux subpackage, app container and AIB
 image together. The SVGs are repository documentation; terminal slides use
-compiled data generated with `python3 tools/create-presentation-slides.py`.
+JSON definitions installed by CMake/RPM; regenerate external SVGs with `python3 tools/create-presentation-slides.py`.
 
 ## Verification on target
 

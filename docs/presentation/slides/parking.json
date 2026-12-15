@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "parking",
+  "title": "Parking Assistant: controlled motion",
+  "layout": "flow",
+  "elements": [
+    {
+      "title": "QM: INTENT",
+      "lines": [
+        "Client requests REV",
+        "No speed authority",
+        "Rear camera display"
+      ]
+    },
+    {
+      "title": "ROOT: DECISION",
+      "lines": [
+        "Sensors: range + motion",
+        "Controller limits speed",
+        "Latches protective stop"
+      ]
+    },
+    {
+      "title": "ROOT: EXECUTION",
+      "lines": [
+        "Engine applies ceiling",
+        "Local motion + lease",
+        "Reports actual speed"
+      ]
+    }
+  ],
+  "takeaway": "A repeated reverse request cannot clear the protective stop; forward clearance releases it."
+}

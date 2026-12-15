@@ -1,5 +1,6 @@
 #include "controller-auth.hpp"
 #include <cstdlib>
+#include <thread>
 #include <fstream>
 #include <iostream>
 #include <sys/stat.h>
@@ -64,6 +65,18 @@ int main(int argc, char **argv) {
     CHECK(factory_verifier.configured() && factory_verifier.verify(vector_password));
     CHECK(!factory_verifier.verify(correct));
 
+    auto automated=[](Gate &g,bool available) {
+        CHECK(g.start_demo_default(Clock::now(),available));
+        Result result=Result::Unavailable;auto limit=Clock::now()+std::chrono::seconds(5);
+        while(!g.poll_demo_default(Clock::now(),available,result)) {CHECK(Clock::now()<limit);std::this_thread::sleep_for(std::chrono::milliseconds(10));}
+        return result;
+    };
+    Gate demo(factory_verifier);
+    demo.begin_open(); CHECK(automated(demo,false)==Result::Success);
+    demo.begin_tune(true); CHECK(automated(demo,true)==Result::Success);
+    Gate changed(verifier); changed.begin_open();
+    CHECK(automated(changed,false)==Result::Rejected);
+    CHECK(!changed.visible() && changed.input().size()==0);
     char dir[] = "/tmp/controller-auth-test-XXXXXX";
     CHECK(mkdtemp(dir));
     const std::string file = std::string(dir) + "/auth.hash";

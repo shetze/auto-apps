@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "guardian",
+  "title": "Asymmetric control and independent fallback",
+  "layout": "flow",
+  "elements": [
+    {
+      "title": "QM: REQUEST",
+      "lines": [
+        "Application / agent",
+        "Proposes an action",
+        "May fail or overload"
+      ]
+    },
+    {
+      "title": "ROOT: GUARDIAN",
+      "lines": [
+        "Validate / limit intent",
+        "Monitor feedback",
+        "Restrict resources"
+      ]
+    },
+    {
+      "title": "ROOT: ENGINE",
+      "lines": [
+        "Enforce local limits",
+        "Renewed drive lease",
+        "Brake if lease expires"
+      ]
+    }
+  ],
+  "takeaway": "An independent control path must itself be protected from interference; no certification claim."
+}

@@ -54,12 +54,14 @@ are `0x1002`, `0x1004` and `0x1005`, respectively (see `services.hpp` and
 | | `0x0005` | Switch station | scalar reply (0) |
 | | `0x0006` | Set actual rear-camera presentation | scalar request (0/1), echoed; camera presentation lease |
 | | `0x0007` | Video catalog / playback control | VCT1 request; VLS1 or VST1 reply |
+| | `0x0009` | Static/dynamic slide catalog or frame | SLQ1 request; VLS1/VFR1 or SLE1 reply |
 | `0x1001` Engine | `0x0001` | Get reverse state | scalar reply (0/1) |
 | | `0x0003` | Set/renew applied mode | ATD1; only Controller sender; legacy direct `0x0002` retired |
 | `0x1000`, `0x1001`, `0x1003` | `0x0008` | Workload GET/SET | ATC1; Controller is the permitted sender |
 | `0x1004` Controller | `0x0001` | Tuning SET | ATC1; multimedia-client request and reply |
 | | `0x0002` | Profile List/Load/Save | ATP1; multimedia-client request and reply |
 | | `0x0003` | Validated drive intent | ATD1; Controller admission ACK, independent Engine commands |
+| | `0x0004` | Controller measurement store | AMQ1 request; AMR1 reply |
 | `0x1005` QM agent | `0x0001` | QM resource GET/SET or batched read | ATC1 or ATR1; Controller to QM proxy |
 
 Scalar values use a four-byte network-order argument (`payload_with_arg` /
@@ -565,3 +567,8 @@ and control serials preceding its last local transition. It keeps only the
 latest frame and shows stale-stream state rather than treating an old image
 as live. A producer stall skips elapsed media-clock steps rather than queuing
 old frames. See [ANIMATIONS.md](ANIMATIONS.md) for timing and pause behavior.
+
+## Measurement and slide methods
+
+See [MEASUREMENTS-SLIDES.md](MEASUREMENTS-SLIDES.md) for wire layouts, bounds,
+correlation, permissions, validity and runtime JSON format.

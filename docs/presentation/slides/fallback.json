@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "fallback",
+  "title": "Loss of QM: local drive lease",
+  "layout": "flow",
+  "elements": [
+    {
+      "title": "NORMAL",
+      "lines": [
+        "QM client sends intent",
+        "Controller renews lease",
+        "Engine reports motion"
+      ]
+    },
+    {
+      "title": "FAULT",
+      "lines": [
+        "QM + router disappear",
+        "Renewals stop",
+        "Engine lease expires"
+      ]
+    },
+    {
+      "title": "LOCAL RESPONSE",
+      "lines": [
+        "Simulated emergency brake",
+        "Standstill -> PARK",
+        "Inspect Root journal"
+      ]
+    }
+  ],
+  "takeaway": "The isolated demo deliberately stops QM; valid fresh motion is required before fault injection."
+}
