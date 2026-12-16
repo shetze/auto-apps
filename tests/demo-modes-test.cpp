@@ -70,10 +70,8 @@ int main() {
     demo_modes::VolumePolicy volume;
     assert(volume.current() == 50);
     volume.set_mode(EngineMode::Fast);
-    assert(volume.current() == 60);
-    volume.set_mode(EngineMode::Fast); // field heartbeat must not compound boosts
-    assert(volume.current() == 60);
-    assert(volume.change(10) == 70);
+    assert(volume.current() == 50);
+    assert(volume.change(10) == 60);
     assert(volume.base() == 60);
     volume.set_mode(EngineMode::Slow);
     assert(volume.current() == 60);
@@ -87,26 +85,28 @@ int main() {
     volume.set_mode(EngineMode::Slow);
     assert(volume.current() == 40);
     volume.set_mode(EngineMode::Fast);
-    assert(volume.current() == 50);
+    assert(volume.current() == 40);
     volume.set_mode(EngineMode::Slow);
     assert(volume.current() == 40);
     demo_modes::VolumePolicy cap(95);
     cap.set_mode(EngineMode::Fast);
-    assert(cap.current() == 100);
+    assert(cap.current() == 95);
     cap.set_mode(EngineMode::Slow);
     assert(cap.current() == 95);
     cap.change(-200);
     assert(cap.current() == 0);
 
-    assert(demo_modes::fast_warning(EngineMode::Fast, true));
-    assert(!demo_modes::fast_warning(EngineMode::Fast, false));
-    assert(!demo_modes::fast_warning(EngineMode::Slow, true));
-    assert(demo_modes::media_load(true, false, EngineMode::Slow));
-    assert(demo_modes::media_load(false, true, EngineMode::Reverse));
-    assert(!demo_modes::media_load(false, false, EngineMode::Slow));
-    assert(!demo_modes::media_load(true, false, EngineMode::Fast));
+    assert(!demo_modes::video_blocked(8333));
+    assert(demo_modes::video_blocked(8334));
+    assert(demo_modes::video_blocked(-8334));
 
     mm_ui::ClientState client;
+    client.radio_availability(true);
+    client.radio_availability(true);
+    assert(client.radio_session==1);
+    client.radio_availability(false);
+    client.radio_availability(true);
+    assert(client.radio_session==2);
     client.engine_availability(true);
     client.reverse_event(true);
     assert(client.direction == mm_ui::Direction::Reverse);
@@ -115,13 +115,18 @@ int main() {
     assert(client.direction == mm_ui::Direction::Fast);
     client.reverse_event(false);  // old field must not erase Fast
     assert(client.direction == mm_ui::Direction::Fast);
-    assert(client.fast_or_last_known_fast());
+    assert(!client.video_blocked());
+    drive::Motion motion;
+    motion.mode=EngineMode::Fast; motion.stopped=false;
+    motion.speed_mm_s=8334; motion.sequence=1;
+    client.motion_event(motion,now);
+    assert(client.video_blocked());
     client.refresh_engine_mode(now + 3s);
     assert(client.direction == mm_ui::Direction::Fast);
     client.refresh_engine_mode(now + 5s);
     assert(client.direction == mm_ui::Direction::Fast);
     assert(client.mode_stale);
-    assert(client.fast_or_last_known_fast()); // stale Fast must not re-enable video
+    assert(client.video_blocked()); // stale Fast must not re-enable video
     client.mode_event(EngineMode::Slow, now + 6s);
     assert(client.direction == mm_ui::Direction::Slow);
     assert(!client.mode_stale);
@@ -131,8 +136,18 @@ int main() {
     client.parking_hold_event(true);
     assert(client.parking_hold_seen && client.parking_hold_enabled);
     assert(client.direction == mm_ui::Direction::Parking);
-    assert(!client.fast_or_last_known_fast());
-    assert(!client.fast_or_last_known_fast());
+    assert(client.video_blocked()); // mode alone cannot lift the warning
+    motion.mode=EngineMode::Slow; motion.sequence=2;
+    client.motion_event(motion,now+7s);
+    assert(client.video_blocked());
+    const auto at_threshold=client.generation;
+    motion.sequence=3; motion.speed_mm_s=8333;
+    client.motion_event(motion,now+7s);
+    assert(!client.video_blocked());
+    assert(client.generation!=at_threshold);
+    motion.sequence=2; motion.speed_mm_s=10000;
+    client.motion_event(motion,now+7s);
+    assert(!client.video_blocked());
     client.mode_event(EngineMode::Reverse, now + 8s);
     client.parking_hold_event(false);
     assert(!client.parking_hold_enabled);

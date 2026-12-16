@@ -9,8 +9,8 @@ starting. Do not exercise the memory growth on an unrestricted production host.
 
 ## Controls
 
-Run `radio` normally. The existing wrapper still runs `multimedia-client` in
-`systemd-multimedia`, alongside `multimedia-service`. Both loads are initially
+Run `radio` on Root. The client has its own QM container and resource group,
+`systemd-multimedia-client`. Both loads are initially
 off, and all injected memory is initially absent. There is no new config file,
 PIN, tuning knob, server command, automatic policy or saved profile field.
 
@@ -86,7 +86,7 @@ partition and inside QM:
 
 ```sh
 systemctl show qm.service -p ControlGroup -p MemoryMax -p OOMPolicy
-qmc exec systemctl show multimedia.service -p ControlGroup -p MemoryMax -p OOMPolicy
+qmc exec systemctl show multimedia-client.service multimedia.service -p ControlGroup -p MemoryMax -p OOMPolicy
 ```
 
 A value of `infinity` for Multimedia does not imply an unlimited QM parent;
@@ -106,9 +106,8 @@ intentionally does not consult the service worker's RAM headroom checks,
 set `oom_score_adj`, force termination, or alter `memory.oom.group`. With
 normal cgroup limits and Linux overcommit, growing touched mappings can
 trigger real reclaim and an OOM kill. The exact victim is a kernel/runtime
-policy decision: because client and server share a resource domain, the
-client, server or a larger group may be killed. A separate disposable
-client cgroup would be needed for a client-only OOM isolation experiment.
+policy decision. A limit on the server unit alone does not constrain the
+client. If the parent QM limit is exhausted, other QM processes may also die.
 If `mmap` or bookkeeping allocation fails without a kernel kill, the UI
 reports `RAM ERR`, retains previously allocated blocks, and pauses growth
 instead of pretending that an OOM kill occurred. Negative rates still

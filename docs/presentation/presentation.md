@@ -104,11 +104,11 @@ What at first glance appears to be a superfluous gimmick proves to be a valuable
 
 With the radio, we saw how the load on one component can affect another. Now I’d like to show you two examples where we deliberately want one component to influence the behavior of another. In each case, pay attention to who supplies the information and who makes the decision.
 
-Watch what happens when I accelerate. In FAST mode the client replaces the video with a warning. This application rule follows the actual Engine state.
+Watch what happens when I accelerate. At thirty kilometers per hour, the client replaces the video with a warning. Watch the actual speed.
 
 <!-- PAUSE 7.56s -->
 
-When the vehicle returns to SLOW, playback resumes. Infotainment reacts to telemetry rather than controlling the vehicle. Next, let us see a more interesting form of cooperation.
+When the speed drops below thirty, playback resumes. Infotainment reacts to telemetry rather than controlling the vehicle. Next, let us see a more interesting form of cooperation.
 
 <!-- PAUSE 3.10s -->
 
@@ -410,15 +410,15 @@ Here are the containers running in Root. Notice that Engine, Sensors and Control
 
 <!-- PAUSE 4.93s -->
 
-> Live · QM container list
+> Live · QM containers, Root process tree, file descriptors and SIGTERM in tmux
 
 > **QM** · 22:59 · 52 s · calibrated
 
-And here are the containers inside QM, including the multimedia service and routing manager. The two native resource agents mediate allowed systemd operations and enforce target and value restrictions. This is a configurable deployment. The next experiment tests a particular failure, rather than claiming that every possible failure is covered.
+And here are the containers inside QM. The multimedia client and server now run separately. Above, Root can see their processes and security labels. Below, we can inspect the files and sockets the server has open. Now I’ll start a temporary process inside QM. Watch for sleep in the process tree.
 
 <!-- PAUSE 6.87s -->
 
-So the Engine and the router run in different partitions. We can lose the route to the Engine while the Engine itself is still running. That gives us a way to test the local watchdog.
+From Root, I send that process a termination signal. Its entry disappears. The router and multimedia server keep running. What if we lose the entire route to the Engine?
 
 <!-- PAUSE 2.61s -->
 

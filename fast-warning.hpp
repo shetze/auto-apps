@@ -22,7 +22,7 @@ inline std::vector<std::string> artwork() {
         center(" _/\\___     >>>>>>>>>>>      ___/\\_", width - 2),
         center("|_ O _ O|                   |_ O _ O|", width - 2),
         center("", width - 2),
-        center("VIDEO DISABLED", width - 2),
+        center("VIDEO DISABLED AT 30 KM/H AND ABOVE", width - 2),
         center("EYES ON THE ROAD", width - 2),
         center("Follow speed limits and traffic rules.", width - 2),
         center("", width - 2),

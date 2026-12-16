@@ -1,0 +1,24 @@
+[Unit]
+Description=Interactive multimedia client workspace (QM)
+Wants=routingmanagerd.service
+After=routingmanagerd.service
+
+[Container]
+Image=localhost/auto-apps
+ContainerName=systemd-multimedia-client
+Environment=SOCKET_PATH=/run/vsomeip/vsomeip-0
+Environment=VSOMEIP_CONFIGURATION=/usr/share/auto-apps/vsomeip-ipc.json
+Volume=/run/vsomeip/:/run/vsomeip/
+Volume=/run/dlt/:/run/dlt/
+Volume=/run/auto-apps-config:/run/auto-apps-config:ro
+SecurityLabelType=qm_container_ipc_t
+Network=host
+# The foreground client gets its TTY and arguments from podman exec.
+Exec=/usr/bin/sleep infinity
+
+[Service]
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

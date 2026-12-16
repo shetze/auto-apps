@@ -33,7 +33,7 @@ All times in seconds. MP3 refers to the original ElevenLabs file. Offsets restar
 | CLIENT_START | 194.46 | 371.87 | 21.42 | 8.20 | What at first glance appears to… |
 | CLIENT_START | 224.08 | 395.05 | 17.94 | 2.44 | With the radio, we saw how… |
 | CLIENT_START | 244.46 | 415.12 | 9.44 | 7.56 | Watch what happens when I accelerate.… |
-| CLIENT_START | 261.46 | 429.15 | 11.90 | 3.10 | When the vehicle returns to SLOW,… |
+| CLIENT_START | 261.46 | 429.15 | 11.90 | 3.10 | When the speed drops below thirty,… |
 | CLIENT_START | 276.46 | 444.93 | 7.52 | 4.98 | I stop and park, establishing a… |
 | CLIENT_START | 288.96 | 455.08 | 3.93 | 2.57 | Let’s look at a slide showing… |
 | CLIENT_START | 295.46 | 460.46 | 24.49 | 2.60 | The diagram shows three roles. The… |
@@ -107,7 +107,7 @@ All times in seconds. MP3 refers to the original ElevenLabs file. Offsets restar
 | DEPLOYMENT | 70.84 | 1464.35 | 4.55 | 2.61 | Let’s return to the demo. This… |
 | ROOT | 0.46 | 1471.11 | 10.61 | 4.93 | Here are the containers running in… |
 | QM | 0.46 | 1487.22 | 22.13 | 6.87 | And here are the containers inside… |
-| QM | 29.46 | 1512.94 | 11.46 | 2.61 | So the Engine and the router… |
+| QM | 29.46 | 1512.94 | 11.46 | 2.61 | From Root, I send that process… |
 | QM | 43.53 | 1526.01 | 4.59 | 3.88 | So what happens if I completely… |
 | DRIVE | 0.46 | 1532.80 | 9.56 | 1.19 | We start a fresh driving client… |
 | DRIVE | 11.21 | 1543.59 | 5.57 | 7.22 | Watch the speed. When the client… |

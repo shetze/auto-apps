@@ -9,7 +9,7 @@ at service startup, without a client or on reconnect.
 
 ## Interactive driving
 
-Start `radio` on Root. In radio, monitor, video, camera and Fast warning:
+Start `radio` on Root. In radio, monitor, video, camera and speed warning:
 
 | Key | Action |
 | --- | --- |
@@ -41,7 +41,7 @@ shortcuts. In non-text profile dialogs, physical emergency Park or demo abort
 also cancel the profile operation (already confirmed changes are retained).
 Regular driving and demo start/resume shortcuts are available in the Controller
 view outside profile dialogs. The help view does not hide an active
-rear-camera or Fast-warning view. The modified vertical arrows are physical-only
+rear-camera or speed-warning view. The modified vertical arrows are physical-only
 [client fault injection](CLIENT-LOAD.md), independent of the Controller grant.
 Close help, PIN and profile dialogs before adjusting them; existing injected
 load continues while those dialogs are open. Emergency Park and demo abort do
@@ -179,7 +179,7 @@ Multimedia service. `PREFETCH:SLIDE:<id>` prepares it without switching views.
 Templates are JSON files installed under `/usr/share/auto-apps/slides/`; see
 [MEASUREMENTS-SLIDES.md](MEASUREMENTS-SLIDES.md). The matching editable 16:9
 SVGs are generated from the same JSON. Static slides have no video lease.
-Camera, FAST video warning and authentication keep their existing priority;
+Camera, 30 km/h video warning and authentication keep their existing priority;
 diagnostic slides are not video playback. Use `VIEW:RADIO` or another live
 view to leave a slide. Architecture and summary remain external SVGs because
 QM is unavailable after the fault. The reverse-volume demonstration remains
@@ -209,6 +209,25 @@ The presentation saves/reuses `presentation-baseline` and
 isolated configuration active, and never saves over `defaults`. Restore the
 original factory configuration before a repeat. Abort is not transactional:
 previously confirmed changes remain and an in-flight command can complete.
+
+### Live Root inspection in tmux
+
+The full presentation uses the existing 52-second `HOST:QM` slot while parked.
+The upper pane refreshes selected lines from `ps axfZ` every second. Read the
+SELinux context and host PID. The lower pane shows `qmc exec podman ps` and
+up to eight links from `/proc/<pid>/fd` for the multimedia server. Visibility
+depends on the active host policy. The client container stays up between UI
+sessions, so its idle process is expected.
+
+At about 22 seconds Root requests a uniquely named transient QM service
+running `/usr/bin/sleep 45`. Watch it appear above. Nine seconds later Root
+sends SIGTERM through a pidfd after matching the exact command and cgroup.
+The process must exit before the sequence can continue. The sleeper expires
+on its own if the demonstration is interrupted. No application is targeted.
+Ctrl-C closes this private tmux session and cancels the presentation.
+Use a terminal of at least 120 × 36 for readability. The target needs tmux,
+procps-ng, QM systemd-run and Python with pidfd support. The later drive
+starts in the original terminal after a fresh PARK check.
 
 ### Root handoff and trace
 
@@ -300,7 +319,7 @@ canonical cues; `--check` verifies this without running the sequence.
 
 ## Installing custom scripts
 
-The client executes inside the QM multimedia application container and reads
+The client executes inside the QM `systemd-multimedia-client` container and reads
 its `/etc/auto-apps/`, not the Root host's independent profile directory. Both
 sample files are `%config(noreplace)` in the RPM and arrive in the application
 image through RPM installation. Modified older scripts may be preserved by RPM
@@ -310,7 +329,7 @@ To temporarily copy a local script from Root into a running application
 container without sharing the entire host configuration/PIN directory, use:
 
 ```sh
-qmc exec -i podman exec -i systemd-multimedia sh -c 'umask 077; cat > /etc/auto-apps/my-demo.md' < my-demo.md
+qmc exec -i podman exec -i systemd-multimedia-client sh -c 'umask 077; cat > /etc/auto-apps/my-demo.md' < my-demo.md
 radio --check-demo my-demo.md
 radio --demo my-demo.md
 ```
@@ -326,8 +345,9 @@ JSON definitions installed by CMake/RPM; regenerate external SVGs with `python3 
 ## Verification on target
 
 1. Start the new image and verify Engine remains in PARK without QM. Start
-   QM and the client. Check adjacent manual modes and automatic C cycle,
-   reverse/camera behavior and Fast video warning. Verify `s`, `S`, `sss`,
+   QM and the client. Check RADIO OFF, Escape to start, and another OFF after
+   reopening the UI. Verify unchanged volume in Fast, adjacent modes, the C cycle,
+   reverse/camera behavior and 30 km/h video warning. Verify `s`, `S`, `sss`,
    the local reset and `?` help, with no unsolicited demo indicator.
 2. Start a non-Parking mode, terminate the client or Controller and observe
    the lease return to PARK. Restart the service/client; verify no auto resume.

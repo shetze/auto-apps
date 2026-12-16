@@ -594,6 +594,9 @@ public:
         } else if (s.radio.availability == Availability::Unknown) {
             draw_text(0, 1, content_width, "RADIO", PairHeading, true);
             draw_text(1, 1, content_width, "Connecting to radio service...", PairMuted);
+        } else if (s.title_received && s.title == "-off-" && !s.ram_warning) {
+            draw_text(0, 1, content_width, "RADIO OFF", PairHeading, true);
+            draw_text(1, 1, content_width, "ESC  Switch radio on", PairMuted);
         } else if (s.ram_warning) {
             draw_text(0, 1, content_width, "RADIO / MEMORY WARNING", PairError, true);
             draw_text(1, 1, content_width, "!  R A M  !", PairError, true, true);
@@ -1915,7 +1918,8 @@ int main(int argc, char **argv) {
         };
         bool last_media_active = false;
         auto last_media_report = std::chrono::steady_clock::time_point{};
-        bool off_requested = false;
+        bool off_requested = true;
+        std::uint64_t radio_session = 0;
         mm_stream::Player video(video_inbox,send_video_command);
         std::uint64_t rendered_generation = static_cast<std::uint64_t>(-1);
         std::uint64_t rendered_sensor_generation = static_cast<std::uint64_t>(-1);
@@ -1927,6 +1931,13 @@ int main(int argc, char **argv) {
             {
                 std::lock_guard<std::mutex> lock(state_mutex);
                 before_input = state;
+            }
+            // A new interactive session starts off even if the previous
+            // client quit during playback. Restore the user's choice on reconnect.
+            if (before_input.radio.availability == Availability::Available &&
+                radio_session != before_input.radio_session) {
+                radio_session = before_input.radio_session;
+                app->send(new_request(RADIO_SET_PLAYING_METHOD_ID, off_requested ? 0 : 1));
             }
             const auto input_now = std::chrono::steady_clock::now();
             bool drive_online, link_lost;
@@ -1976,10 +1987,10 @@ int main(int argc, char **argv) {
             const bool camera_before_input = sensors::show_reverse_camera(
                     before_input.reversing_now(input_now)||sensor_camera_active||assist_stop,
                     monitor_visible || slides.visible(), video_visible);
-            const bool fast_before_input = before_input.fast_or_last_known_fast();
+            const bool blocked_before_input = before_input.video_blocked();
             terminal.set_input_timeout((controller_gate.visible() || controller_gate.prompting()) ? kRefreshMs :
                     camera_before_input ? kCameraRefreshMs :
-                    (video_visible && !fast_before_input
+                    (video_visible && !blocked_before_input
                      ? video.wait_ms(std::chrono::steady_clock::now()) : kRefreshMs));
             wint_t key = 0;
             int result = terminal.read_key(key);
@@ -2129,7 +2140,7 @@ int main(int argc, char **argv) {
                 }
                 if(action=="WAIT:VIDEO_CATALOG") return video_visible && !video.entries().empty();
                 if(action=="WAIT:VIDEO_FRAME") return video_visible && video.playing() && video.frame()!=nullptr &&
-                    !camera_before_input && !fast_before_input;
+                    !camera_before_input && !blocked_before_input;
                 return true;
             };
             // D/A are physical-only runner controls, outside text/modal input.
@@ -2484,7 +2495,7 @@ int main(int argc, char **argv) {
                 }
                 redraw=true;
             } else if (help_visible && !(result==OK && (key==L'q'||key==L'Q')) &&
-                       (controller_gate.visible() || (!camera_before_input && !(fast_before_input&&video_visible)))) {
+                       (controller_gate.visible() || (!camera_before_input && !(blocked_before_input&&video_visible)))) {
                 if (result==OK && key==27) {help_visible=false;redraw=true;}
             } else if (result == OK && (key == L'q' || key == L'Q')) {
                 controller_gate.close();
@@ -2602,7 +2613,7 @@ int main(int argc, char **argv) {
                     }
                     redraw = true;
                 }
-            } else if (fast_before_input && video_visible) {
+            } else if (blocked_before_input && video_visible) {
                 // Fast warning is a non-dismissible video safety interlock.
                 // X/V closes the video intent; it cannot start playback.
                 if (result == OK && (key == L'v' || key == L'V' ||
@@ -2711,7 +2722,7 @@ int main(int argc, char **argv) {
                     snapshot.reversing_now(now)||sensor_snapshot.camera_state(now)==sensors::CameraState::Active||
                     pa_state==parking::State::Blocked,
                     monitor_visible || slides.visible(), video_visible);
-            const bool fast_warning = snapshot.fast_or_last_known_fast() && video_visible;
+            const bool fast_warning = snapshot.video_blocked() && video_visible;
             const bool controller_overlay = controller_gate.visible() || controller_gate.prompting();
             const bool show_help=help_visible&&!controller_gate.prompting()&&!profiles.open()&&
                 (controller_gate.visible()||(!camera_visible&&!fast_warning));

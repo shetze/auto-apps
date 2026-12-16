@@ -32,7 +32,7 @@ set(CMAKE_CXX_STANDARD 14)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_executable(multimedia-service mm-service.cpp vsomeip-identity.hpp services.hpp demo-health.hpp mm-demo-health.hpp demo-modes.hpp radio-stations.cpp
+add_executable(multimedia-service mm-service.cpp vsomeip-identity.hpp services.hpp demo-health.hpp mm-demo-health.hpp demo-modes.hpp drive-protocol.hpp radio-stations.cpp
                mm-video.cpp mm-video.hpp mm-video-server.cpp mm-video-server.hpp mm-video-protocol.hpp
                mm-slide-renderer.cpp mm-slide-renderer.hpp mm-slide-server.hpp mm-slide-protocol.hpp controller-measurement-protocol.hpp)
 target_include_directories(multimedia-service PRIVATE ${LIBCACA_INCLUDE_DIR})

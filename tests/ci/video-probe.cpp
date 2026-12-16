@@ -1,4 +1,4 @@
-// CI-only playback smoke test in the actual QM Multimedia container.
+// CI-only playback smoke test in the actual QM multimedia client container.
 // Does not change Engine state, tuning, profiles or resource settings.
 #include "services.hpp"
 #include "vsomeip-identity.hpp"
@@ -19,6 +19,15 @@ int main() {
     const auto session=static_cast<std::uint64_t>(Clock::now().time_since_epoch().count());
     std::mutex mutex; std::condition_variable cv;
     bool available=false,catalog_received=false,catalog_ok=false,stopped=false,failed=false;
+    bool radio_off=false;
+    app->register_message_handler(RADIO_SERVICE_ID,RADIO_INSTANCE_ID,RADIO_IS_PLAYING_METHOD_ID,
+        [&](const std::shared_ptr<vsomeip::message> &msg){
+            const auto payload=msg->get_payload();
+            std::lock_guard<std::mutex> l(mutex);
+            radio_off=msg->get_message_type()==vsomeip::message_type_e::MT_RESPONSE &&
+                payload && payload->get_length()==4 && payload_get_arg(payload)==0;
+            cv.notify_all();
+        });
     unsigned frames=0; std::uint32_t last_sequence=0,stop_serial=0;
     app->register_availability_handler(RADIO_SERVICE_ID,RADIO_INSTANCE_ID,
         [&](vsomeip::service_t,vsomeip::instance_t,bool online){
@@ -65,8 +74,11 @@ int main() {
     {
         std::unique_lock<std::mutex> l(mutex);
         if (cv.wait_for(l,std::chrono::seconds(10),[&]{return available;})) {
-            l.unlock();send(Action::List);l.lock();
-            if (cv.wait_for(l,std::chrono::seconds(5),[&]{return catalog_received;}) && catalog_ok) {
+            l.unlock();
+            app->send(new_request(RADIO_IS_PLAYING_METHOD_ID,0));
+            send(Action::List);
+            l.lock();
+            if (cv.wait_for(l,std::chrono::seconds(5),[&]{return radio_off && catalog_received;}) && catalog_ok) {
                 l.unlock();send(Action::Start,"city-traffic.ansi");started=true;l.lock();
                 const auto deadline=Clock::now()+std::chrono::seconds(10);
                 while (!failed && available && frames<3 && Clock::now()<deadline) {
@@ -81,7 +93,7 @@ int main() {
             l.unlock();send(Action::Stop);l.lock();
             ok=cv.wait_for(l,std::chrono::seconds(3),[&]{return stopped;}) && ok;
         }
-        std::cout<<"CI: video catalog="<<catalog_ok<<" distinct frames="<<frames<<" stopped="<<stopped<<'\n'<<std::flush;
+        std::cout<<"CI: radio off="<<radio_off<<" video catalog="<<catalog_ok<<" distinct frames="<<frames<<" stopped="<<stopped<<'\n'<<std::flush;
     }
     app->stop();worker.join();
     if (!ok) {std::cerr<<"CI: Multimedia server video stream not verified\n";return 1;}

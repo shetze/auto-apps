@@ -20,13 +20,14 @@ import uuid
 import subprocess
 import sys
 import time
+import tempfile
 import termios
 from pathlib import Path
 
 HOST_ACTIONS = ("HOST:ROOT", "HOST:QM", "HOST:DRIVE", "HOST:STOP_QM", "HOST:JOURNAL")
 ROOT_DIR = Path("/etc/auto-apps")
-QM_CLIENT = ["qmc", "exec", "-i", "-t", "podman", "exec", "-i", "-t", "systemd-multimedia", "multimedia-client"]
-QM_DUMP = ["qmc", "exec", "podman", "exec", "systemd-multimedia", "multimedia-client"]
+QM_CLIENT = ["qmc", "exec", "-i", "-t", "podman", "exec", "-i", "-t", "systemd-multimedia-client", "multimedia-client"]
+QM_DUMP = ["qmc", "exec", "podman", "exec", "systemd-multimedia-client", "multimedia-client"]
 LEASE_EXPIRED = "ENGINE: drive lease expired; emergency braking"
 MIN_MOVING_SECONDS = 8
 MOTION = re.compile(r"^ENGINE: motion (Parking|Halt|Slow|Fast|Reverse) (-?\d+) km/h, position=")
@@ -169,6 +170,119 @@ def operator_gate(name, instructions):
         raise RuntimeError("Unexpected input at synchronization gate; presentation cancelled")
 
 
+# The private server never reuses or changes the presenter's tmux session.
+PROCESS_VIEW = r"""
+while :; do
+    printf '\033[H\033[2JRoot  $ ps axfZ   (selected rows, live)\n'
+    cols=$(stty size | cut -d " " -f 2)
+    ps axfZ -ww | awk 'NR==1 || /[m]ultimedia-service|[r]outingmanagerd|[c]ontroller-qm-agent|[s]leep (45|infinity)$/ {
+        if ($0 !~ /conmon|podman|systemd-run|awk /) print
+    }' | cut -c "1-$cols"
+    sleep 1
+done
+"""
+
+
+def proc_matches(proc, unit):
+    # Use the host PID, never a PID supplied by the nested namespace.
+    return (proc.joinpath("cmdline").read_bytes() == b"/usr/bin/sleep\x0045\x00"
+            and any(line.endswith("/" + unit) for line in
+                    proc.joinpath("cgroup").read_text().splitlines()))
+
+
+def signal_probe(unit, show):
+    candidates = []
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            if proc_matches(proc, unit):
+                candidates.append(proc)
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+    if len(candidates) != 1:
+        raise RuntimeError("Cannot identify a unique QM demo sleeper. No signal sent")
+    proc, = candidates
+    fd = os.pidfd_open(int(proc.name))
+    try:
+        if not proc_matches(proc, unit):
+            raise RuntimeError("QM demo process changed. No signal sent")
+        show(f"Root $ kill -TERM {proc.name}   (via pidfd, demo sleep only)")
+        signal.pidfd_send_signal(fd, signal.SIGTERM)
+        if not select.select([fd], [], [], 3)[0]:
+            raise RuntimeError("QM demo sleeper did not exit")
+        show(f"PID {proc.name} exited. Check the live process tree above.")
+    finally:
+        os.close(fd)
+
+
+def qm_panes(deadline):
+    """Show Root visibility and a bounded signal experiment while parked."""
+    with tempfile.TemporaryDirectory(prefix="auto-apps-", dir="/run") as tmp:
+        log = Path(tmp) / "actions"
+        log.touch(mode=0o600)
+        mux = ["tmux", "-S", tmp + "/socket", "-f", "/dev/null"]
+        env = os.environ.copy()
+        env.pop("TMUX", None)
+        cols, rows = shutil.get_terminal_size()
+        viewer = None
+
+        def show(line):
+            with log.open("a") as out:
+                print(line, file=out)
+
+        def observe(seconds):
+            try:
+                viewer.wait(timeout=max(0, min(seconds, deadline-time.monotonic())))
+            except subprocess.TimeoutExpired:
+                return
+            raise RuntimeError("tmux closed before the end of the QM chapter")
+
+        try:
+            subprocess.run(mux + ["new-session", "-d", "-x", str(cols), "-y", str(rows),
+                           "-s", "qm", "bash", "-c", PROCESS_VIEW], env=env, check=True)
+            subprocess.run(mux + ["split-window", "-d", "-v", "-p", "55", "bash", "-c",
+                           'echo "Root $ qmc exec podman ps"; qmc exec podman ps --format "{{.Names}}  {{.Status}}"; exec tail -s 0.1 -n +1 -f "$1"',
+                           "actions", str(log)], env=env, check=True)
+            for args in (["bind-key", "-n", "C-c", "kill-server"],
+                         ["set-option", "status-left", " ROOT | QM "],
+                         ["set-option", "status-right", "Ctrl-C cancels "]):
+                subprocess.run(mux + args, env=env, check=True)
+            viewer = subprocess.Popen(mux + ["attach-session", "-t", "qm"], env=env)
+            observe(10)
+            # Read a few links only. SELinux may legitimately deny inspection.
+            for proc in Path("/proc").glob("[0-9]*"):
+                try:
+                    if proc.joinpath("cmdline").read_bytes().split(b"\0", 1)[0] != b"/usr/bin/multimedia-service":
+                        continue
+                    show(f"Root $ ls -l {proc}/fd   (multimedia-service, excerpt)")
+                    for link in sorted((proc / "fd").iterdir(), key=lambda p: int(p.name))[:8]:
+                        show(f"  {link.name} -> {ascii(os.readlink(link))}")
+                    break
+                except (FileNotFoundError, ProcessLookupError):
+                    continue
+                except PermissionError:
+                    show("Access denied by host policy")
+                    break
+            else:
+                show("No visible multimedia-service descriptors")
+            observe(12)
+            if deadline-time.monotonic() < 12:
+                raise RuntimeError("Insufficient time for the QM process demonstration")
+            unit = "auto-apps-probe-" + uuid.uuid4().hex + ".service"
+            show("Root $ qmc exec systemd-run --collect --unit=" + unit + " /usr/bin/sleep 45")
+            command(["qmc", "exec", "systemd-run", "--quiet", "--collect", "--unit="+unit,
+                     "--property=Type=exec", "/usr/bin/sleep", "45"], timeout=8)
+            observe(9)
+            signal_probe(unit, show)
+            observe(max(0, deadline-time.monotonic()))
+        finally:
+            subprocess.run(mux + ["kill-server"], env=env, stderr=subprocess.DEVNULL, timeout=5)
+            if viewer is not None:
+                try:
+                    viewer.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    stop_process(viewer)
+
+
 def run_tail(tail, trace=lambda *args: None, *, guided=False, audio=None):
     """Root continuation with optional narration gates at safe boundaries."""
     origin = time.monotonic() - tail[0][0] / 1000
@@ -207,6 +321,7 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False, audio=None):
                 print("\n=== QM containers ===", flush=True)
                 command(["qmc", "exec", "podman", "ps"])
                 sync_gate("QM", "QM list visible. Start audio QM and press Enter.", at)
+                qm_panes(max(origin + tail[2][0] / 1000, time.monotonic() + 40))
             elif key == "HOST:DRIVE":
                 # New client, explicit departure from confirmed Park, no D or
                 # Controller PIN required for this bounded driving-only phase.
@@ -489,7 +604,7 @@ def run_main(file, tail, *, guided=False, audio=None, run_id=None):
         return subprocess.run(args, timeout=None if guided else tail[0][0]/1000 + 240).returncode
     # The only purpose of these untrusted QM notifications is to select a
     # known audio clip. They never authorize or execute a Root host action.
-    pos = args.index("systemd-multimedia")
+    pos = args.index("systemd-multimedia-client")
     args[pos:pos] = ["--env", f"AUTO_APPS_PRESENTATION_RUN_ID={run_id}"]
     reader = EventReader(QM_DUMP[:-1] + ["tail", "-n", "+1", "-F", "-s", "0.1", "--", event_path(run_id, qm=True)])
     child = None
@@ -629,6 +744,8 @@ def main():
     if args.check:
         print(f"{args.file}: {len(root)} matching Root/QM cues, including {len(tail)} host cues")
         return 0
+    if not shutil.which("tmux") or not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
+        raise RuntimeError("The Root demonstration requires tmux and Python pidfd support")
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         raise RuntimeError("Full presentation needs an interactive terminal")
     # Local, Root-owned lock; do not allow concurrent fault demonstrations.

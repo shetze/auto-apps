@@ -5,4 +5,4 @@ if [ "${1:-}" = "--presentation" ]; then
     exec /usr/libexec/auto-apps/auto-apps-presentation "$@"
 fi
 # Run the interactive radio client inside its QM application container.
-exec qmc exec -i -t podman exec -i -t systemd-multimedia multimedia-client "$@"
+exec qmc exec -i -t podman exec -i -t systemd-multimedia-client multimedia-client "$@"

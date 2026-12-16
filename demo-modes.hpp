@@ -146,7 +146,7 @@ public:
     unsigned current() const {
         if (reverse_auto_)
             return 30;
-        return std::min(100u, base_ + (mode_ == EngineMode::Fast ? 10u : 0u));
+        return base_;
     }
     unsigned base() const { return base_; }
     EngineMode mode() const { return mode_; }
@@ -157,13 +157,10 @@ private:
     bool reverse_auto_ = false;
 };
 
-// Video is allowed only outside Fast, and camera is allowed only in Reverse.
-inline bool fast_warning(EngineMode mode, bool video_view_open) {
-    return mode == EngineMode::Fast && video_view_open;
-}
-inline bool media_load(bool local_video_playing, bool camera_frame_visible,
-                       EngineMode mode) {
-    return mode != EngineMode::Fast && (local_video_playing || camera_frame_visible);
+// Compare signed mm/s before rounding the dashboard value to whole km/h.
+inline bool video_blocked(std::int32_t speed_mm_s) {
+    const auto scaled = std::int64_t(speed_mm_s) * 36;
+    return scaled >= 300000 || scaled <= -300000;
 }
 
 } // namespace demo_modes

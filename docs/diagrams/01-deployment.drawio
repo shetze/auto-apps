@@ -78,7 +78,7 @@
         <mxCell id="20" value="profile storage (Root only)" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
           <mxGeometry x="218.23" y="485.07" width="203.54000000000002" height="19.86" as="geometry" />
         </mxCell>
-        <mxCell id="21" value="«container» qm_container_ipc_t&lt;br&gt;multimedia.service / Podman&lt;br&gt;Multimedia 0x1000&lt;br&gt;multimedia-client 0x1002" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#21665A;fontSize=15;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+        <mxCell id="21" value="«container» qm_container_ipc_t&lt;br&gt;Two separate Quadlets&lt;br&gt;multimedia.service 0x1000&lt;br&gt;multimedia-client.service 0x1002" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#21665A;fontSize=15;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
           <mxGeometry x="730" y="140" width="285" height="130" as="geometry" />
         </mxCell>
         <mxCell id="22" value="«container» qm_container_ipc_t&lt;br&gt;routingmanagerd 0x0101&lt;br&gt;sole routing host" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#21665A;fontSize=15;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">

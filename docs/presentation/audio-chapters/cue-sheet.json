@@ -217,14 +217,14 @@
           "pause_after_seconds": 2.44
         },
         {
-          "text": "Watch what happens when I accelerate. In FAST mode the client replaces the video with a warning. This application rule follows the actual Engine state.",
+          "text": "Watch what happens when I accelerate. At thirty kilometers per hour, the client replaces the video with a warning. Watch the actual speed.",
           "offset_seconds_in_chapter": 244.46,
           "source_start_seconds": 415.12,
           "measured_speech_seconds": 9.44,
           "pause_after_seconds": 7.56
         },
         {
-          "text": "When the vehicle returns to SLOW, playback resumes. Infotainment reacts to telemetry rather than controlling the vehicle. Next, let us see a more interesting form of cooperation.",
+          "text": "When the speed drops below thirty, playback resumes. Infotainment reacts to telemetry rather than controlling the vehicle. Next, let us see a more interesting form of cooperation.",
           "offset_seconds_in_chapter": 261.46,
           "source_start_seconds": 429.15,
           "measured_speech_seconds": 11.9,
@@ -823,14 +823,14 @@
       "prepared_audio_duration_seconds": 52,
       "paragraphs": [
         {
-          "text": "And here are the containers inside QM, including the multimedia service and routing manager. The two native resource agents mediate allowed systemd operations and enforce target and value restrictions. This is a configurable deployment. The next experiment tests a particular failure, rather than claiming that every possible failure is covered.",
+          "text": "And here are the containers inside QM. The multimedia client and server now run separately. Above, Root can see their processes and security labels. Below, we can inspect the files and sockets the server has open. Now I’ll start a temporary process inside QM. Watch for sleep in the process tree.",
           "offset_seconds_in_chapter": 0.46,
           "source_start_seconds": 1487.22,
           "measured_speech_seconds": 22.13,
           "pause_after_seconds": 6.87
         },
         {
-          "text": "So the Engine and the router run in different partitions. We can lose the route to the Engine while the Engine itself is still running. That gives us a way to test the local watchdog.",
+          "text": "From Root, I send that process a termination signal. Its entry disappears. The router and multimedia server keep running. What if we lose the entire route to the Engine?",
           "offset_seconds_in_chapter": 29.46,
           "source_start_seconds": 1512.94,
           "measured_speech_seconds": 11.46,

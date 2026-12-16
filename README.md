@@ -24,7 +24,9 @@ It is a demonstration, not a certified functional-safety platform.
 
 ## Quick start on the deployed image
 
-Run `radio` on Root. Use `?` for keyboard help, Right/Left to step
+Run `radio` on Root. The interactive client runs in its own QM Quadlet.
+The radio starts off. Press Escape to turn it on. Fast leaves volume unchanged.
+Video pauses at 30 km/h and resumes below that speed. Use `?` for keyboard help, Right/Left to step
 through the driving modes, `C` to start the automatic journey from Park,
 `s` for a normal stop, or `S` (Shift+s) / `sss` for emergency Park and local
 monitor counter reset. The status shows applied mode and actual signed km/h;
@@ -35,6 +37,8 @@ For the full sequence including deliberate QM shutdown on an isolated test insta
 use `radio --presentation presentation.md --allow-qm-stop` after
 `radio --presentation presentation.md --check`. The full presentation starts and
 continues automatically (including both PIN challenges and Root actions).
+After the parked handoff, tmux shows the live Root process tree alongside
+QM inspection and termination of a disposable test process.
 Use the [external slides](docs/presentation/external-slides.html) and [calibrated audio chapters](docs/presentation/audio-chapters.md). After preparing the clips, run
 `python3 tools/auto-apps-presentation presentation.md --remote root@TARGET --audio-dir ./prepared-audio --allow-qm-stop`.
 `D` starts a client-only `--demo`; `--demo-guided` or full `--guided` explicitly

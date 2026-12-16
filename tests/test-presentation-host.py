@@ -5,6 +5,7 @@ import importlib.machinery
 import importlib.util
 import pathlib
 import unittest
+import tempfile
 from unittest.mock import patch, Mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -150,6 +151,7 @@ class PresentationHostTests(unittest.TestCase):
             clock[0] += 25  # operator/audio delays must not consume later slots
         tail = [(0, key) for key in host.HOST_ACTIONS]
         with patch.object(host.time, "monotonic", side_effect=lambda: clock[0]), patch.object(host.time, "sleep", side_effect=sleep), \
+             patch.object(host, "qm_panes") as panes, \
              patch.object(host, "command", side_effect=command), patch.object(host, "journal", side_effect=journal), \
              patch.object(host, "active", side_effect=active), patch.object(host, "qm_cleanly_stopped", return_value=clean_stop), \
              patch.object(host, "engine_identity", side_effect=lambda: "b"*32 if engine_restarted and stop_time[0] is not None else "a"*32), \
@@ -157,6 +159,7 @@ class PresentationHostTests(unittest.TestCase):
              patch.object(host.sys.stdin, "isatty", return_value=False):
             if moving and not exited and clean_stop and lease and not engine_restarted:
                 host.run_tail(tail, guided=guided)
+                panes.assert_called_once()
                 self.assertEqual(calls, [("podman", "ps"), ("qmc", "exec", "podman", "ps"), ("systemctl", "stop", "qm.service")])
                 self.assertEqual(gates, ["ROOT", "QM", "DRIVE"] if guided else [])
                 self.assertGreaterEqual(stop_time[0], 100 + host.MIN_MOVING_SECONDS)
@@ -166,6 +169,57 @@ class PresentationHostTests(unittest.TestCase):
                 if not moving or exited:
                     self.assertNotIn(("systemctl", "stop", "qm.service"), calls)
                 self.assertNotIn("EVIDENCE", gates)
+
+    def test_probe_identity_and_pid_reuse(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = pathlib.Path(tmp) / "123"
+            proc.mkdir()
+            (proc / "cmdline").write_bytes(b"/usr/bin/sleep\x0045\x00")
+            (proc / "cgroup").write_text("0::/qm.slice/probe.service\n")
+            self.assertTrue(host.proc_matches(proc, "probe.service"))
+            self.assertFalse(host.proc_matches(proc, "other.service"))
+            with patch.object(host.Path, "glob", return_value=[proc]), \
+                 patch.object(host.os, "pidfd_open", create=True, return_value=42) as acquire, \
+                 patch.object(host.os, "close") as close, \
+                 patch.object(host.signal, "pidfd_send_signal", create=True) as send, \
+                 patch.object(host.select, "select", return_value=([42], [], [])):
+                host.signal_probe("probe.service", Mock())
+                acquire.assert_called_once_with(123)
+                send.assert_called_once_with(42, host.signal.SIGTERM)
+                close.assert_called_once_with(42)
+                send.reset_mock()
+                acquire.side_effect = lambda pid: (proc / "cmdline").write_bytes(b"other")
+                with self.assertRaises(RuntimeError):
+                    host.signal_probe("probe.service", Mock())
+                send.assert_not_called()
+
+    def test_private_tmux_cleanup_and_early_detach(self):
+        for early in (True, False):
+            with tempfile.TemporaryDirectory() as tmp:
+                viewer = Mock()
+                if not early:
+                    viewer.wait.side_effect = [host.subprocess.TimeoutExpired("tmux", 1)]*4 + [0]
+                with patch.object(host.tempfile, "TemporaryDirectory") as directory, \
+                     patch.object(host.Path, "glob", return_value=[]), \
+                     patch.object(host.subprocess, "Popen", return_value=viewer), \
+                     patch.object(host.subprocess, "run") as run, \
+                     patch.object(host, "command") as command, \
+                     patch.object(host, "signal_probe") as terminate:
+                    directory.return_value.__enter__.return_value = tmp
+                    if early:
+                        with self.assertRaises(RuntimeError):
+                            host.qm_panes(host.time.monotonic()+52)
+                        command.assert_not_called()
+                        terminate.assert_not_called()
+                    else:
+                        host.qm_panes(host.time.monotonic()+52)
+                        args = command.call_args.args[0]
+                        self.assertEqual(args[:3], ["qmc", "exec", "systemd-run"])
+                        self.assertEqual(args[-2:], ["/usr/bin/sleep", "45"])
+                        self.assertIn("--unit="+terminate.call_args.args[0], args)
+                    self.assertIn("split-window", run.call_args_list[1].args[0])
+                    self.assertEqual(run.call_args.args[0][-1], "kill-server")
+                    self.assertIn(tmp+"/socket", run.call_args.args[0])
 
     def test_fixed_host_actions(self):
         self.exercise()

@@ -122,10 +122,11 @@ radio
 ```
 
 The RPM installs `/usr/bin/radio`, which invokes `qmc exec -i -t podman exec
--i -t systemd-multimedia multimedia-client` and forwards its arguments. Run
+-i -t systemd-multimedia-client multimedia-client` and forwards its arguments. Run
 `radio --set-controller-password` to replace the demo credential in the
-running Multimedia container. Inside QM, use `podman exec -it
-systemd-multimedia multimedia-client` directly.
+running client container. The client Quadlet starts at boot with an idle process.
+Each interactive session starts with the radio off. Press Escape to turn it on. Inside QM, use `podman exec -it
+systemd-multimedia-client multimedia-client` directly.
 
 For an independent process-local CPU and RAM interference experiment, use
 `Shift+Up/Down` and `Ctrl+Up/Down`. This intentionally bypasses the service
@@ -216,10 +217,8 @@ This is a service that emulates a radio, regularly publishing
 information about the current song, radio station and volume. It
 accepts requests to turn on/off, switch channel, and change volume.
 If the engine service is available it subscribes to the direction events:
-Reverse temporarily lowers volume to 30%, and Fast increases the normal
-volume by **10 percentage points** (capped at 100%). Automatic changes do
-not accumulate; outside Reverse and Fast the base volume is restored. A missing mode
-heartbeat also retires the volume boost after four seconds. Manual volume
+Reverse temporarily lowers volume to 30%. Fast leaves the base volume unchanged.
+After four seconds without a mode heartbeat the service restores base volume. Manual volume
 changes during Reverse become the new base volume.
 
 `multimedia.cpu_ms` sets the full CPU-time budget per work cycle. Radio-only
@@ -227,7 +226,7 @@ playback uses half of this budget; an active, unpaused server video session or
 fresh rear-camera presentation uses the full budget. Only the camera uses the
 scalar lease `0x0006` (`RADIO_SET_CAMERA_ACTIVE_METHOD_ID`) renewed every second.
 Server video uses its own playback lease (method `0x0007`). Each lease expires
-after three seconds without renewal. Browsing the library, a Fast warning and
+after three seconds without renewal. Browsing the library, a speed warning and
 unavailable camera frames do not count as active playback. If neither radio nor
 moving media is active, no synthetic CPU workload is generated. A video session
 still works when the synthetic budget is zero.
@@ -263,14 +262,12 @@ library with a minimum terminal size of 100x31 characters (including the status 
 with the arrow keys and Enter. Playback loops until `X` returns to the video
 selection; `V` returns directly to radio, and `Q` quits. `ESC` returns to the
 selection while playing and to radio from the selection. With the parking camera active, it preempts the monitor or video library,
-but not the basic radio view. In **Fast**, an open video library or an active
-animation is replaced by a **static safety notice** (no moving images); the
-server-side playback clock pauses and resumes when a non-Fast mode returns.
-The producer also suppresses frames while its last known Engine mode is Fast.
-`X`, `V` or Escape can close the blocked video view. If no video view is open,
-the normal radio display remains visible and the automatic volume boost is
-applied by multimedia-service. The client keeps Fast video blocked if the
-last known Fast field becomes stale rather than assuming driving speed is low.
+but not the basic radio view. At **30 km/h or higher**, a static warning replaces
+the video library or player. Client and producer independently check the last
+accepted Engine speed in mm/s before rounding for display. A mode change or
+loss of telemetry cannot clear a high-speed warning. Below 30 km/h the
+previous view and playback resume unless another overlay is active. Close
+the video view with `X`, `V` or Escape. Radio-only views remain visible.
 
 `C` starts the automatic journey from Parking; lowercase `s` requests
 Parking at the next Halt. Right/Left step through the manual speed ladder
@@ -279,7 +276,7 @@ Right selects Slow and Left Reverse. In manual mode, `s` requests Halt, or
 Park if already halted. `S` (Shift+s) or three consecutive `s` presses within
 750 ms cancel the journey, request Parking directly and reset local monitor
 overrun baselines. The shared status line is present in radio, monitor, video,
-camera and Fast warning. Its second field is `WAIT`, `AUTO`, `STOP REQ` or
+camera and speed warning. Its second field is `WAIT`, `AUTO`, `STOP REQ` or
 `DEMO`; the vehicle mode itself remains an Engine field. Ordinary lease
 renewals are invisible. A separate `DRV:` warning indicates a late ACK or
 communication error. The radio footer shows radio controls and `?` help.
@@ -301,7 +298,7 @@ are needed for the first table rows; 70x24 displays the complete table and
 explanation. If engine mode updates stop for over four
 seconds, the last known mode remains visible marked `stale` rather than
 flashing `? DIR`. A stale Reverse state does not automatically activate a
-camera, and a stale Fast state does not unblock video.
+camera, and stale high-speed telemetry does not unblock video.
 
 ## Building
 
@@ -371,12 +368,12 @@ The multimedia-client uses the following display priority:
 | Vehicle / camera state | UI state | Visible content |
 | --- | --- | --- |
 | Any mode | Radio, monitor closed | Radio (no forced camera) |
-| Camera inactive, non-Fast | Monitor expanded (`M`) | Radio + interference monitor |
+| Camera inactive | Monitor expanded (`M`) | Radio + interference monitor |
 | Camera active (including assist stop and clearing) | Monitor expanded (`M`) | Full-screen simulated rear camera |
-| Camera inactive, non-Fast | Video library/player (`V`) | Remote animation / browser |
+| Camera inactive, below 30 km/h | Video library/player (`V`) | Remote animation / browser |
 | Camera active (including assist stop and clearing) | Video library/player (`V`) | Full-screen simulated rear camera |
-| Fast | Video library/player (`V`) | Static warning |
-| Fast | Radio, monitor closed or expanded | Radio or radio + monitor |
+| At least 30 km/h | Video library/player (`V`) | Static warning |
+| At least 30 km/h | Radio, monitor closed or expanded | Radio or radio + monitor |
 
 Local animation playback **pauses**, rather than restarting, while the camera
 has priority. When rear clearance reaches 5 m during forward departure, the selection and playback state are

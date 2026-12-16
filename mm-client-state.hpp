@@ -377,7 +377,9 @@ struct ClientState {
         ++generation;
     }
 
+    std::uint64_t radio_session = 0;
     void radio_availability(bool online) {
+        if (online && radio.availability != Availability::Available) ++radio_session;
         radio.on_availability(online);
         if (!online) {
             ram_warning = false;
@@ -506,6 +508,7 @@ struct ClientState {
         if (engine.availability==Availability::Unavailable ||
             (motion_seen && !drive::newer(value.sequence,motion.sequence))) return;
         const bool changed=!motion_seen || motion.kmh()!=value.kmh() ||
+            video_blocked()!=demo_modes::video_blocked(value.speed_mm_s) ||
             motion.stopped!=value.stopped || motion.emergency!=value.emergency ||
             motion.reversing()!=value.reversing() || !motion_fresh(now);
         motion=value; motion_at=now; motion_seen=true;
@@ -532,17 +535,14 @@ struct ClientState {
             now - mode_received_at > (motion_seen ? drive::kMotionFresh : std::chrono::milliseconds(4000))) {
             // Keep the last known mode visible (with STALE indication) instead
             // of displaying '? DIR' for seconds between phase changes. The
-            // Fast video interlock stays active while its state is unverified.
+            // speed interlock stays active while its state is unverified.
             mode_stale = true;
             ++generation;
         }
     }
 
-    bool fast_or_last_known_fast() const {
-        return direction == Direction::Fast ||
-               (direction == Direction::Unknown &&
-                last_known_direction == Direction::Fast);
-    }
+    // Retain the last accepted speed across stale telemetry or a disconnect.
+    bool video_blocked() const { return demo_modes::video_blocked(motion.speed_mm_s); }
 
 private:
     static void apply_health(ServiceStatus &service, const demo_health::Message &message) {

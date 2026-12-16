@@ -719,7 +719,8 @@ The guest checks, as root on the demo QEMU target:
   also receive the Engine mode `Parking=3` and parking hold `ON=1` after QM
   starts. It does not release the hold;
 - after the Controller probe exits, the video probe runs inside the actual QM
-  Multimedia container using the same fixed UI identity. It checks the remote
+  Multimedia client container using the same fixed UI identity. It checks that
+  the radio is off after boot and verifies the remote
   catalog, starts `city-traffic.ansi`, receives at least three distinct valid
   VFR1 frames (100×30, nominal 10 FPS) and confirms Stop. It does not read media
   files, release Engine Parking, or change tuning/resources.

@@ -60,6 +60,11 @@ class VsomeipIpcTests(unittest.TestCase):
             self.assertIn('Environment=SOCKET_PATH=/run/vsomeip/vsomeip-0',root_files[path])
             self.assertIn('Volume=/run/vsomeip/',root_files[path])
         multimedia = qm_files['/etc/containers/systemd/multimedia.container']
+        client = qm_files["/etc/containers/systemd/multimedia-client.container"]
+        self.assertEqual(client, (ROOT/"multimedia-client.container").read_text())
+        self.assertIn("ContainerName=systemd-multimedia-client", client)
+        self.assertIn("SecurityLabelType=qm_container_ipc_t", client)
+        self.assertNotIn("auto-apps-shared", client)
         self.assertIn('Environment=VSOMEIP_CONFIGURATION='+PATH,multimedia)
         self.assertIn('Environment=SOCKET_PATH=/run/vsomeip/vsomeip-0',multimedia)
         self.assertIn('Volume=/run/vsomeip/',multimedia)
@@ -99,7 +104,7 @@ class VsomeipIpcTests(unittest.TestCase):
         engine = root_files['/etc/containers/systemd/engine.container']
         controller = root_files['/etc/containers/systemd/controller.container']
         sensors = root_files['/etc/containers/systemd/sensors.container']
-        for config in (engine, controller, sensors, multimedia):
+        for config in (engine, controller, sensors, multimedia, client):
             self.assertIn('Volume=/run/auto-apps-config:/run/auto-apps-config:ro', config)
             self.assertNotRegex(config, r'(?m)^Environment=(?:AUTO_APPS_|ENGINE_DEMO_|RADIO_DEMO_|SENSORS_)')
             self.assertNotIn('AllowedCPUs=', config)
@@ -157,7 +162,7 @@ class VsomeipIpcTests(unittest.TestCase):
         self.assertIn('%{_bindir}/radio', spec)
         self.assertIn('for profile in config/profiles/*', spec)
         self.assertIn('%files -f %{_builddir}/auto-apps-profile-files.list', spec)
-        self.assertIn('qmc exec -i -t podman exec -i -t systemd-multimedia multimedia-client', (ROOT/'radio').read_text())
+        self.assertIn('qmc exec -i -t podman exec -i -t systemd-multimedia-client multimedia-client', (ROOT/'radio').read_text())
         self.assertTrue((ROOT/'radio').stat().st_mode & 0o111)
         ui = (ROOT/'mm-client.cpp').read_text()
         self.assertIn('if (controller_indicator_ != Indicator::Hidden)', ui)

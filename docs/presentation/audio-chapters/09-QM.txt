@@ -1,5 +1,5 @@
-And here are the containers inside QM, including the multimedia service and routing manager. The two native resource agents mediate allowed systemd operations and enforce target and value restrictions. This is a configurable deployment. The next experiment tests a particular failure, rather than claiming that every possible failure is covered.
+And here are the containers inside QM. The multimedia client and server now run separately. Above, Root can see their processes and security labels. Below, we can inspect the files and sockets the server has open. Now I’ll start a temporary process inside QM. Watch for sleep in the process tree.
 
-So the Engine and the router run in different partitions. We can lose the route to the Engine while the Engine itself is still running. That gives us a way to test the local watchdog.
+From Root, I send that process a termination signal. Its entry disappears. The router and multimedia server keep running. What if we lose the entire route to the Engine?
 
 So what happens if I completely shut down the QM partition while driving?

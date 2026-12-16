@@ -124,11 +124,11 @@ interference monitor are unaffected.
 
 For the AutoSD deployment, first enter QM from Root with `qmc exec -t bash`.
 Run the following in the QM environment, where the
-`systemd-multimedia` container is running:
+`systemd-multimedia-client` container is running:
 
 ```sh
-podman exec -ti systemd-multimedia multimedia-client --set-controller-password
-podman exec -ti systemd-multimedia multimedia-client
+podman exec -ti systemd-multimedia-client multimedia-client --set-controller-password
+podman exec -ti systemd-multimedia-client multimedia-client
 ```
 
 The first command works without a SOME/IP connection and asks twice for the
@@ -149,14 +149,14 @@ container replacement, keep a private copy outside the container in QM:
 ```sh
 umask 077
 mkdir -p "$HOME/.config/auto-apps"
-podman cp systemd-multimedia:/etc/auto-apps/controller-password.hash \
+podman cp systemd-multimedia-client:/etc/auto-apps/controller-password.hash \
     "$HOME/.config/auto-apps/controller-password.hash"
 chmod 600 "$HOME/.config/auto-apps/controller-password.hash"
 # After container recreation, before launching the client:
-podman exec systemd-multimedia mkdir -p /etc/auto-apps
+podman exec systemd-multimedia-client mkdir -p /etc/auto-apps
 podman cp "$HOME/.config/auto-apps/controller-password.hash" \
-    systemd-multimedia:/etc/auto-apps/controller-password.hash
-podman exec systemd-multimedia chmod 600 /etc/auto-apps/controller-password.hash
+    systemd-multimedia-client:/etc/auto-apps/controller-password.hash
+podman exec systemd-multimedia-client chmod 600 /etc/auto-apps/controller-password.hash
 ```
 
 The verifier path is fixed in each client filesystem. For native use,

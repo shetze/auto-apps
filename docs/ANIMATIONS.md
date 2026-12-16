@@ -64,10 +64,10 @@ The server uses a single leased stream for the fixed Multimedia client identity.
 Run/Pause renew the lease once per second; Stop and a three-second lease expiry
 end the stream. The worker releases decoded media when it next observes that
 state (a blocked worker may delay cleanup). Pause excludes time spent under
-Fast/camera/Controller overlays from the media clock; Resume requires frames
+speed warning/camera/Controller overlays from the media clock; Resume requires frames
 associated with the new control serial. The client hides video during those
 overlays, and the producer independently suppresses frames while its last
-known Engine mode is Fast. The camera itself remains a separate Sensors event
+known speed is at least 30 km/h. The camera itself remains a separate Sensors event
 stream with its own presentation lease. No real automotive safety guarantee
 is claimed.
 

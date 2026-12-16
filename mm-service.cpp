@@ -32,6 +32,7 @@ using namespace std::literals::chrono_literals;
 #include "radio-stations.hpp"
 #include "mm-demo-health.hpp"
 #include "demo-modes.hpp"
+#include "drive-protocol.hpp"
 #include "demo-tuning.hpp"
 #include "demo-profiles.hpp"
 #include "demo-cpu.hpp"
@@ -444,6 +445,20 @@ public:
                            std::set<vsomeip::eventgroup_t>{ENGINE_MODE_EVENTGROUP_ID},
                            vsomeip::event_type_e::ET_FIELD);
         app->subscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MODE_EVENTGROUP_ID);
+        app->register_message_handler(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MOTION_EVENT_ID,
+            [this](const std::shared_ptr<vsomeip::message> &event) {
+                const auto payload = event->get_payload();
+                drive::Motion motion;
+                if (!payload || !drive::decode_motion(payload->get_data(), payload->get_length(), motion)) return;
+                std::lock_guard<std::mutex> lock(main_mutex);
+                if (motion_sequence_ && !drive::newer(motion.sequence, motion_sequence_)) return;
+                motion_sequence_ = motion.sequence;
+                video_blocked_.store(demo_modes::video_blocked(motion.speed_mm_s));
+            });
+        app->request_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MOTION_EVENT_ID,
+                           std::set<vsomeip::eventgroup_t>{ENGINE_MOTION_EVENTGROUP_ID},
+                           vsomeip::event_type_e::ET_FIELD);
+        app->subscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MOTION_EVENTGROUP_ID);
         app->register_message_handler(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID,
                                       ENGINE_MODE_EVENT_ID,
                 std::bind(&radio_service::on_engine_mode_event, this,
@@ -460,7 +475,6 @@ public:
     }
 
     void start() {
-        set_playing(true);
         app->start();
     }
 
@@ -470,6 +484,8 @@ public:
         slide_server_.stop();
         app->release_service(CONTROLLER_SERVICE_ID,CONTROLLER_INSTANCE_ID);
         app->clear_all_handler();
+        app->unsubscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MOTION_EVENTGROUP_ID);
+        app->release_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MOTION_EVENT_ID);
         app->unsubscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MODE_EVENTGROUP_ID);
         app->release_event(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_MODE_EVENT_ID);
         app->unsubscribe(ENGINE_SERVICE_ID, ENGINE_INSTANCE_ID, ENGINE_EVENTGROUP_ID);
@@ -527,14 +543,14 @@ public:
 
     bool moving_video(demo_cpu::Time now) const {
         return (camera_active_ && now-camera_reported_at_ < std::chrono::seconds(3)) ||
-               (!video_fast_.load() && video_server_.active(now));
+               (!video_blocked_.load() && video_server_.active(now));
     }
     void publish_video(bool allow_frame) {
-        // Fast interlock is enforced by the client as before and independently
-        // at the producer for the last known Fast mode. Never take main_mutex
+        // The client and producer independently gate video
+        // using the last accepted speed. Never take main_mutex
         // here: the synthetic worker can itself own it during CPU work.
-        auto bytes=video_server_.tick(demo_cpu::Clock::now(),allow_frame && !video_fast_.load());
-        if (bytes.empty() || !main_running || video_fast_.load()) return;
+        auto bytes=video_server_.tick(demo_cpu::Clock::now(),allow_frame && !video_blocked_.load());
+        if (bytes.empty() || !main_running || video_blocked_.load()) return;
         auto payload=vsomeip::runtime::get()->create_payload();
         payload->set_data(bytes);
         app->notify(RADIO_SERVICE_ID,RADIO_INSTANCE_ID,RADIO_VIDEO_FRAME_EVENT_ID,payload);
@@ -701,7 +717,7 @@ public:
             }
             bool display = false;
             bool station_changed = false;
-            // An orphaned Fast heartbeat must not hold the boosted volume
+            // An orphaned Reverse heartbeat must not hold the lowered volume
             // forever if an engine connection becomes silent.
             if (engine_mode_seen_ &&
                 std::chrono::steady_clock::now() - engine_mode_received_at_ >
@@ -1038,7 +1054,7 @@ public:
         if (!demo_modes::decode_mode(payload_get_arg(payload), mode))
             return;
         std::lock_guard<std::mutex> lock(main_mutex);
-        video_fast_.store(mode==demo_modes::EngineMode::Fast);
+
         engine_mode_seen_ = true;
         engine_mode_received_at_ = std::chrono::steady_clock::now();
         volume_policy_.set_mode(mode);
@@ -1062,6 +1078,7 @@ public:
         std::lock_guard<std::mutex> its_lock(main_mutex);
         engine_available = _is_available;
         if (!_is_available) {
+            motion_sequence_ = 0; // keep last speed decision until new telemetry
             engine_mode_seen_ = false;
             volume_policy_.set_mode(demo_modes::EngineMode::Slow);
             main_condition.notify_one();
@@ -1139,7 +1156,8 @@ private:
     demo_mutex::Lock shared_mutex_;
     mm_slide::Server slide_server_{mm_slide::slide_directory()};
     mm_stream::Server video_server_{mm_video::media_directory()};
-    std::atomic<bool> video_fast_{false};
+    std::uint32_t motion_sequence_ = 0;
+    std::atomic<bool> video_blocked_{false};
     std::mutex cpu_sleep_mutex_,cpu_metrics_mutex_;
     std::condition_variable cpu_condition_;
     demo_cpu::Window cpu_window_;

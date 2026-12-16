@@ -340,7 +340,7 @@ restart_qm_for_validation() {
         rc=1
     else
         deadline=$((SECONDS + 120))
-        for unit in routingmanagerd.service multimedia.service controller-qm-agent.service \
+        for unit in routingmanagerd.service multimedia.service multimedia-client.service controller-qm-agent.service \
                     auto-apps-qm-resource-agent.service auto-apps-qm-resource-agent.socket; do
             until timeout 15 qmc exec systemctl is-active --quiet "$unit"; do
                 if ! systemctl is-active --quiet qm.service || (( SECONDS >= deadline )); then
@@ -558,7 +558,7 @@ target_failure_diagnostics() {
         echo 'CI: QM-local application journal'
         timeout 15 qmc exec journalctl -b --no-pager -o short-monotonic -n 50 \
             -u routingmanagerd.service -u controller-qm-agent.service \
-            -u auto-apps-qm-resource-agent.service -u multimedia.service || :
+            -u auto-apps-qm-resource-agent.service -u multimedia.service -u multimedia-client.service || :
     else
         echo 'CI: QM-local journal unavailable: outer QM is not active'
     fi
@@ -658,10 +658,12 @@ profile_hash=$(sha256sum /run/auto-apps-config/defaults)
 for name in engine sensors controller; do
     [[ $(podman exec "systemd-$name" sha256sum /run/auto-apps-config/defaults) == "$profile_hash" ]]
 done
-for unit in multimedia.service routingmanagerd.service controller-qm-agent.service auto-apps-qm-resource-agent.service auto-apps-qm-resource-agent.socket; do
+for unit in multimedia.service multimedia-client.service routingmanagerd.service controller-qm-agent.service auto-apps-qm-resource-agent.service auto-apps-qm-resource-agent.socket; do
     wait_active timeout 15 qmc exec systemctl is-active --quiet "$unit"
 done
 [[ $(qmc exec podman exec systemd-multimedia sha256sum /run/auto-apps-config/defaults) == "$profile_hash" ]]
+[[ $(qmc exec podman exec systemd-multimedia-client sha256sum /run/auto-apps-config/defaults) == "$profile_hash" ]]
+timeout 20 qmc exec podman exec systemd-multimedia-client multimedia-client --check-demo presentation.demo
 # MAP_SHARED must refer to the same device/inode in both containers.
 shared=/run/auto-apps-shared/mutex
 [[ -f $shared && $(stat -c %a "$shared") == 660 ]]
@@ -681,7 +683,7 @@ for binding in 'engine engine-service' 'sensors sensors-service' 'controller con
     check_hash "/usr/bin/$binary" podman exec "systemd-$name"
     check_hash /usr/share/auto-apps/vsomeip-ipc.json podman exec "systemd-$name"
 done
-for binding in 'multimedia multimedia-service' 'controller-qm-agent controller-qm-agent'; do
+for binding in 'multimedia multimedia-service' 'multimedia-client multimedia-client' 'controller-qm-agent controller-qm-agent'; do
     read -r name binary <<<"$binding"
     verify_package_version "$app" auto-apps qmc exec podman exec "systemd-$name"
     check_hash "/usr/bin/$binary" qmc exec podman exec "systemd-$name"
@@ -710,7 +712,7 @@ timeout 180 podman run --rm --pull=never --network none \
     --entrypoint /usr/local/bin/auto-apps-ci-controller-probe localhost/auto-apps
 # The controller probe has exited and released the fixed UI identity. Test
 # the real playback interface in the same QM container as the production UI.
-timeout 40 qmc exec podman exec systemd-multimedia /usr/local/bin/auto-apps-ci-video-probe
+timeout 40 qmc exec podman exec systemd-multimedia-client /usr/local/bin/auto-apps-ci-video-probe
 # The actual protocol exchange above must have been reached by the same
 # Root clients that started without a router, not by replacement processes.
 for unit in engine.service sensors.service controller.service; do

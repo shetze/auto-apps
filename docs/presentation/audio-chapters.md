@@ -2,6 +2,11 @@
 
 The MP3 has 132 speech groups including the opening welcome. The spoken production instruction before the journal paragraph has been removed. The 13 clips run for 34:18 in total. Runner commands and three 30-second measurement requests retain their original timing.
 
+The revised CLIENT_START and QM scripts describe the measured 30 km/h
+threshold and the live tmux inspection. The December 15 recording predates
+these changes. The cue sheet retains its original timing slots. Re-record
+these passages and check alignment before using the revised narration with audio.
+
 ## Before the session
 
 Use the [setup instructions](../DEMO-RUNNER.md) on an isolated AutoSD test target with factory settings. Check for retained configuration files or `.rpmnew` after upgrades. Run `radio --presentation presentation.md --check` to compare Root and QM. This does not exercise the live services. A full run with `--allow-qm-stop` stops QM and leaves it stopped. Restore the demo target from Root after the session.
