@@ -11,7 +11,7 @@ enabled=1
 EOD
 
 dnf install epel-release -y
-dnf install auto-apps vsomeip3-routingmanager vsomeip3-tools dlt-daemon dlt-tools socat -y
+dnf install auto-apps ncurses-term vsomeip3-routingmanager vsomeip3-tools dlt-daemon dlt-tools socat -y
 
 # missing dirs
 mkdir -p /tmp/log && mkdir -p /run/dlt && mkdir -p /run/vsomeip

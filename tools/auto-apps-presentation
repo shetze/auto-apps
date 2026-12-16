@@ -2,7 +2,7 @@
 """Root-owned continuation of a full Auto Apps presentation.
 
 The QM client cannot execute host commands. A Root operator explicitly opts in
-and supplies a trusted, validated timeline. Only these five fixed host actions
+and selects a validated timeline or a built-in section. Only five fixed host actions
 are supported. The planned QM shutdown is never triggered by client stdout.
 """
 import argparse
@@ -283,6 +283,123 @@ def qm_panes(deadline):
                     stop_process(viewer)
 
 
+# The local radio follows a real qmc process in a private tmux pane. Only
+# the supervisor can request the stop. Pane contents never supply evidence.
+DRIVE_SECONDS = 32
+DRIVE_TMP = "/run"
+PREVIEW_SECONDS = 3
+RESULT_SECONDS = 8
+
+
+def host_plan(section):
+    steps = list(zip((0, 12000, 53500, 53500 + DRIVE_SECONDS * 1000,
+                      54500 + DRIVE_SECONDS * 1000), HOST_ACTIONS))
+    if section == "inspect":
+        return steps[:2]
+    if section == "fault":
+        return [(at - steps[2][0], key) for at, key in steps[2:]]
+    return steps
+
+
+def drive_command():
+    # The outer tmux and qmc environments are not guaranteed to reach Podman.
+    pos = QM_CLIENT.index("systemd-multimedia-client")
+    return QM_CLIENT[:pos] + ["--env", "TERM=tmux-256color"] + QM_CLIENT[pos:] + ["--presentation-drive"]
+
+
+class DrivePanes:
+    def __init__(self):
+        self.viewer = None
+        self.tmp = None
+        self.env = os.environ.copy()
+        self.env.pop("TMUX", None)
+
+    def mux(self, *args):
+        return subprocess.run(self.base + list(args), env=self.env, check=True,
+                              stdout=subprocess.PIPE, text=True, timeout=5).stdout.strip()
+
+    def start(self):
+        cols, rows = shutil.get_terminal_size()
+        if cols < 90 or rows < 30:
+            raise RuntimeError("The live fault view needs at least 90 columns and 30 rows")
+        self.tmp = tempfile.TemporaryDirectory(prefix="auto-apps-drive-", dir=DRIVE_TMP)
+        self.base = ["tmux", "-2", "-S", self.tmp.name + "/socket", "-f", "/dev/null"]
+        self.log = Path(self.tmp.name) / "actions"
+        self.log.touch(mode=0o600)
+        self.mux("new-session", "-d", "-x", str(cols), "-y", str(rows),
+                 "-s", "drive", "sleep", "infinity")
+        for opt, value in [("status", "off"), ("prefix", "None"),
+                           ("default-terminal", "tmux-256color")]:
+            self.mux("set-option", "-g", opt, value)
+        self.mux("bind-key", "-n", "C-c", "kill-server")
+        self.mux("set-window-option", "remain-on-exit", "on")
+        self.mux("set-window-option", "pane-border-status", "top")
+        self.mux("set-window-option", "pane-border-format",
+                 "#{?#{==:#{pane_index},0},#[bg=blue fg=white bold] QM | Multimedia client ,"
+                 "#{?#{==:#{pane_index},1},#[bg=red fg=white bold] ROOT | Engine journal ,"
+                 "#[bg=red fg=white bold] ROOT | System administration   Ctrl-C cancels }}")
+        self.mux("split-window", "-d", "-v", "-l", "8", "-t", "drive:0.0",
+                 "tail", "-s", "0.1", "-n", "+1", "-f", str(self.log))
+        # Leave nine lines for radio, eight for administration, three borders.
+        self.mux("split-window", "-v", "-d", "-l", str(rows-20), "-t", "drive:0.0",
+                 "journalctl", "-q",
+                 "-b", "-u", "engine.service", "-n", "6", "-f", "--no-pager",
+                 "-o", "short-monotonic", "--no-hostname", "--grep=^ENGINE: (motion |drive lease expired; emergency braking)")
+        if not active("qm.service"):
+            raise RuntimeError("QM no longer active")
+        self.show("Root $ systemctl is-active qm.service\nactive")
+        self.mux("select-pane", "-t", "drive:0.0")
+        # Show disconnection immediately, even while systemctl is still waiting.
+        self.mux("set-option", "-pq", "-t", "drive:0.0", "remain-on-exit-format",
+                 "QM MULTIMEDIA CLIENT DISCONNECTED")
+        self.viewer = subprocess.Popen(self.base + ["attach-session", "-t", "drive"], env=self.env)
+        if current_motion(journal(), 0, time.monotonic()) != ("Parking", 0):
+            raise RuntimeError("PARK lost during pane setup")
+        self.mux("respawn-pane", "-k", "-t", "drive:0.0", *drive_command())
+
+    def show(self, text):
+        with self.log.open("a") as out:
+            print(text, file=out)
+
+    def poll(self):
+        if self.viewer.poll() is not None:
+            raise RuntimeError("Fault view closed")
+        panes = self.mux("list-panes", "-t", "drive:0", "-F",
+                         "#{pane_index} #{pane_dead} #{pane_dead_status}").splitlines()
+        state = {parts[0]: parts[1:] for parts in map(str.split, panes)}
+        if set(state) != {"0", "1", "2"} or any(state[i][0] != "0" for i in ("1", "2")):
+            raise RuntimeError("Lost live journal or administration pane")
+        if state["0"][0] == "0":
+            return None
+        return int(state["0"][1]) if len(state["0"]) > 1 else -1
+
+    def disconnected(self):
+        deadline = time.monotonic() + 10
+        while (rc := self.poll()) is None:
+            if time.monotonic() >= deadline:
+                raise RuntimeError("QM stopped but driving client did not exit")
+            time.sleep(0.1)
+        self.mux("respawn-pane", "-k", "-t", "drive:0.0", "sh", "-c",
+                 r"printf '\033[2J\033[H\033[1;33mQM MULTIMEDIA CLIENT DISCONNECTED\033[0m\n' && exec sleep infinity")
+        return rc
+
+    def close(self):
+        if self.tmp is None:
+            return
+        try:
+            subprocess.run(self.base + ["kill-server"], env=self.env, stderr=subprocess.DEVNULL, timeout=5)
+        finally:
+            try:
+                if self.viewer is not None:
+                    try:
+                        self.viewer.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        stop_process(self.viewer)
+            finally:
+                self.tmp.cleanup()
+                self.tmp = None
+
+
 def run_tail(tail, trace=lambda *args: None, *, guided=False, audio=None):
     """Root continuation with optional narration gates at safe boundaries."""
     origin = time.monotonic() - tail[0][0] / 1000
@@ -307,9 +424,18 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False, audio=None):
             trace("HOST_CHAPTER_READY", name, at, 0)
     terminal = termios.tcgetattr(sys.stdin) if sys.stdin.isatty() else None
     try:
-        for at, key in tail:
+        for index, (at, key) in enumerate(tail):
             due = origin + at / 1000
-            wait_until(due, child if stopped is None else None)
+            if key == "HOST:STOP_QM":
+                if child is None or moving_since is None:
+                    raise RuntimeError("Missing driving phase")
+                due = max(due, moving_since + MIN_MOVING_SECONDS)
+                wait_until(due - PREVIEW_SECONDS, child)
+                child.show("Pending final checks (3 s)   Ctrl-C cancels\nRoot $ systemctl stop qm.service")
+                trace("HOST_STOP_PREVIEW", key, at, time.monotonic() - due)
+                wait_until(max(due, time.monotonic() + PREVIEW_SECONDS), child)
+            else:
+                wait_until(due, child if stopped is None else None)
             trace("HOST_CUE", key, at, time.monotonic() - due)
             if key == "HOST:ROOT":
                 clear_presentation_screen()
@@ -321,21 +447,28 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False, audio=None):
                 print("\n=== QM containers ===", flush=True)
                 command(["qmc", "exec", "podman", "ps"])
                 sync_gate("QM", "QM list visible. Start audio QM and press Enter.", at)
-                qm_panes(max(origin + tail[2][0] / 1000, time.monotonic() + 40))
+                slot = (tail[index+1][0] - at)/1000 if index+1 < len(tail) else 41.5
+                qm_panes(max(origin + at/1000 + slot, time.monotonic() + 40))
             elif key == "HOST:DRIVE":
                 # New client, explicit departure from confirmed Park, no D or
                 # Controller PIN required for this bounded driving-only phase.
-                # This is the last interactive gate before the fault. The
-                # driving client owns the terminal until QM disappears.
+                # Guided mode needs the terminal before tmux attaches.
+                # Automatic narration starts once the drive is visible.
                 if current_motion(journal(), 0, time.monotonic()) != ("Parking", 0):
                     raise RuntimeError("No fresh stationary PARK at driving launch")
-                sync_gate("DRIVE", "Start audio DRIVE and press Enter. The fault follows automatically; do not press D. Any key in the driving client cancels.", at)
+                if guided:
+                    sync_gate("DRIVE", "Press Enter to launch the driving client. The fault follows automatically. Ctrl-C cancels.", at)
                 if current_motion(journal(), 0, time.monotonic()) != ("Parking", 0):
                     raise RuntimeError("PARK lost while waiting at the DRIVE gate")
+                child = DrivePanes()
+                child.start()
                 started = time.monotonic()
-                child = subprocess.Popen(QM_CLIENT + ["--presentation-drive"])
                 wait_for_motion(started, lambda m: m[0] == "Slow" and m[1] > 0, child=child)
                 moving_since = time.monotonic()
+                if guided:
+                    origin = moving_since - at/1000
+                else:
+                    sync_gate("DRIVE", "", at)
                 trace("HOST_MOVING_CONFIRMED", key, at, moving_since - due)
             elif key == "HOST:STOP_QM":
                 if child is None or started is None or moving_since is None or child.poll() is not None:
@@ -359,25 +492,15 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False, audio=None):
                 if motion is None or motion[0] != "Slow" or motion[1] <= 0 or child.poll() is not None:
                     raise RuntimeError("Moving evidence became stale before the fault")
                 before_fault = max((stamp, msg) for stamp, msg in records if MOTION.match(msg))
+                child.show("Requesting QM shutdown ...")
                 stopped = time.monotonic()
                 trace("HOST_FAULT_REQUEST", before_fault[1], at, stopped - due)
                 command(["systemctl", "stop", "qm.service"], timeout=200)
                 if not qm_cleanly_stopped():
                     raise RuntimeError("QM did not reach inactive / Result=success after stop")
-                if child.poll() is None:
-                    try:
-                        child.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        child.terminate()
-                        child.wait(timeout=5)
-                if terminal is not None:
-                    termios.tcsetattr(sys.stdin, termios.TCSADRAIN, terminal)
-                trace("HOST_CHILD_EXIT", f"driving client exit={child.poll()}", at, time.monotonic()-due)
-                clear_presentation_screen()
-                print("=== QM stopped cleanly; checking independent Engine fallback ===", flush=True)
-                print("Loss of the driving client is expected after confirmed QM shutdown.", flush=True)
-                print("Before fault: " + before_fault[1], flush=True)
-                print("QM: inactive / Result=success; waiting for lease expiry and PARK evidence ...", flush=True)
+                child.show("QM: inactive / Result=success")
+                rc = child.disconnected()
+                trace("HOST_CHILD_EXIT", f"driving client exit={rc}", at, time.monotonic()-due)
                 wait_for_motion(stopped, lambda m: m == ("Parking", 0), timeout=30)
                 # Preserve the short-lived expiry evidence before the spoken
                 # explanation, even if the journal is very busy.
@@ -392,6 +515,13 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False, audio=None):
                     raise RuntimeError("Missing ordered post-fault lease expiry and fresh stationary PARK evidence")
                 if not qm_cleanly_stopped() or not active("engine.service") or engine_identity() != engine_before:
                     raise RuntimeError("Expected clean QM stop and the same active Engine service invocation")
+                child.show("Engine: active / same invocation   Drive lease: expired\n"
+                           "Vehicle: PARK / 0 km/h\nFALLBACK VERIFIED")
+                wait_until(time.monotonic() + RESULT_SECONDS, child)
+                child.close()
+                child = None
+                if terminal is not None:
+                    termios.tcsetattr(sys.stdin, termios.TCSADRAIN, terminal)
                 clear_presentation_screen()
                 print("=== Verified Root evidence ===", flush=True)
                 print("Before fault: " + before_fault[1], flush=True)
@@ -416,17 +546,12 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False, audio=None):
             # Nominal slots already include time for observation. Shift only
             # if a prior action overran the next scheduled cue.
             trace("HOST_COMPLETE", key, at, time.monotonic() - due)
-            next_index = HOST_ACTIONS.index(key) + 1
+            next_index = index + 1
             if next_index < len(tail):
                 origin += max(0.0, time.monotonic() - (origin + tail[next_index][0] / 1000))
     finally:
-        if child is not None and child.poll() is None:
-            child.terminate()
-            try:
-                child.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
+        if child is not None:
+            child.close()
         if terminal is not None:
             termios.tcsetattr(sys.stdin, termios.TCSADRAIN, terminal)
         if stopped is not None:
@@ -469,7 +594,14 @@ def check_audio_timeline(cues, clips):
             offsets[key[5:]] = at
     chapter_keys = (*CLIENT_CHAPTERS[:-1], "ROOT", "QM", "DRIVE", "STOP_QM")
     for left, right in zip(chapter_keys, chapter_keys[1:]):
-        if offsets.get(right, -1) != offsets.get(left, -2) + round(clips[left][1] * 1000):
+        # v2-02 has 17 s of DRIVE audio. The live view reserves another
+        # 15 s for observation. Also accept the original unextended script.
+        slot = round(clips[left][1] * 1000)
+        if left == "DRIVE" and offsets.get(right, -1) - offsets.get(left, -2) == DRIVE_SECONDS*1000:
+            if slot > DRIVE_SECONDS*1000:
+                raise ValueError("Driving clip exceeds live view")
+            slot = DRIVE_SECONDS*1000
+        if offsets.get(right, -1) != offsets.get(left, -2) + slot:
             raise ValueError(f"Audio calibration differs from timeline at {left}/{right}")
     if offsets.get("ROOT_HANDOFF") != offsets.get("ROOT") or tuple(k[5:] for _, k in cues if k.startswith("SYNC:")) != CLIENT_CHAPTERS[1:]:
         raise ValueError("Audio calibration differs from client chapter order")
@@ -712,7 +844,11 @@ def run_remote(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("file", help="Root and QM presentation basename")
+    parser.add_argument("--host-only", action="store_true", help="run the Root part without the main demo")
+    section = parser.add_mutually_exclusive_group()
+    section.add_argument("--inspect", action="store_true", help="only inspect Root and QM, no shutdown")
+    section.add_argument("--fault", action="store_true", help="only run the supervised driving and shutdown test")
+    parser.add_argument("file", nargs="?", help="Root and QM presentation basename")
     parser.add_argument("--allow-qm-stop", action="store_true", help="explicitly permit the planned shutdown of qm.service on an isolated demo target")
     parser.add_argument("--check", action="store_true", help="compare Root and QM cue streams, do not execute")
     mode=parser.add_mutually_exclusive_group()
@@ -723,7 +859,14 @@ def main():
     audio_mode.add_argument("--audio-events", help=argparse.SUPPRESS)
     parser.add_argument("--remote", help="run the installed Root presentation over SSH; play audio locally")
     args = parser.parse_args()
-    if not args.check and not args.allow_qm_stop:
+    if args.host_only:
+        if args.file or args.remote or args.audio_dir or args.audio_events:
+            parser.error("standalone Root sections use the built-in plan on the target without audio or a script")
+        if args.inspect and args.allow_qm_stop:
+            parser.error("--inspect never stops QM, omit --allow-qm-stop")
+    elif not args.file or args.inspect or args.fault:
+        parser.error("supply a presentation file or use radio --presentation-host [--inspect | --fault]")
+    if not args.check and not args.inspect and not args.allow_qm_stop:
         parser.error("full presentation stops qm.service; explicitly pass --allow-qm-stop")
     if args.guided and (args.audio_dir or args.audio_events):
         parser.error("automatic audio cannot be combined with --guided")
@@ -731,30 +874,47 @@ def main():
         if args.audio_events:
             parser.error("--audio-events is Root-side only")
         return run_remote(args)
+    if args.host_only:
+        label = "inspect" if args.inspect else "fault" if args.fault else "both"
+        tail = host_plan(label)
+        if args.check:
+            for at, key in tail:
+                print(f"{at/1000:6.1f}s  {key}")
+            return 0
     if os.geteuid() != 0:
         parser.error("run on the isolated AutoSD Root host as root")
     os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
-    trusted_file(args.file)
-    root_dump = command(["multimedia-client", "--dump-demo", args.file], capture=True)
-    qm_dump = command(QM_DUMP + ["--dump-demo", args.file], capture=True)
-    root, tail = parse_dump(root_dump)
-    qm, _ = parse_dump(qm_dump)
-    if root_dump != qm_dump or root != qm:
-        raise RuntimeError("Root and QM presentation files differ; deploy matching RPM and image")
-    if args.check:
-        print(f"{args.file}: {len(root)} matching Root/QM cues, including {len(tail)} host cues")
-        return 0
-    if not shutil.which("tmux") or not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
-        raise RuntimeError("The Root demonstration requires tmux and Python pidfd support")
+    if not args.host_only:
+        trusted_file(args.file)
+        root_dump = command(["multimedia-client", "--dump-demo", args.file], capture=True)
+        qm_dump = command(QM_DUMP + ["--dump-demo", args.file], capture=True)
+        root, tail = parse_dump(root_dump)
+        qm, _ = parse_dump(qm_dump)
+        if root_dump != qm_dump or root != qm:
+            raise RuntimeError("Root and QM presentation files differ; deploy matching RPM and image")
+        if args.check:
+            print(f"{args.file}: {len(root)} matching Root/QM cues, including {len(tail)} host cues")
+            return 0
+    if not shutil.which("tmux"):
+        raise RuntimeError("The Root demonstration requires tmux")
+    if not args.fault and (not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal")):
+        raise RuntimeError("The inspection requires Python pidfd support")
     if not sys.stdin.isatty() or not sys.stdout.isatty():
-        raise RuntimeError("Full presentation needs an interactive terminal")
+        raise RuntimeError("Presentation needs an interactive terminal")
+    cols, rows = shutil.get_terminal_size()
+    if not args.inspect and (cols < 90 or rows < 30):
+        raise RuntimeError("The live fault view needs at least 90 columns and 30 rows")
     # Local, Root-owned lock; do not allow concurrent fault demonstrations.
     fd = os.open("/run/auto-apps-presentation.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if not all(active(unit) for unit in ("qm.service", "engine.service", "controller.service", "sensors.service")):
             raise RuntimeError("Required Root/QM services are not active")
-        if args.guided:
+        if args.host_only and current_motion(journal(), 0, time.monotonic()) != ("Parking", 0):
+            raise RuntimeError("Standalone Root run requires fresh stationary PARK")
+        if args.host_only:
+            print("Root section: " + label + (" (no shutdown)" if args.inspect else " (will stop QM)"), flush=True)
+        elif args.guided:
             print("Guided troubleshooting: D starts/resumes client chapters; Enter resumes Root chapters.", flush=True)
         else:
             print("Fully automatic presentation; no D, PIN or Enter required. Any key during the client phase cancels; Ctrl-C cancels Root.", flush=True)
@@ -770,15 +930,16 @@ def main():
             if audio is not None:
                 render_root_slide("architecture")
                 play_stationary_chapter(audio, clips, "INTRO")
-            terminal = termios.tcgetattr(sys.stdin)
-            try:
-                first = run_main(args.file, tail, guided=args.guided, audio=audio, run_id=run_id)
-            finally:
-                termios.tcsetattr(sys.stdin, termios.TCSADRAIN, terminal)
-            # Neither a QM chapter event nor a client exit by itself authorizes
-            # fault injection. Require the exact handoff code and fresh PARK.
-            if first != 42 or current_motion(journal(), 0, time.monotonic()) != ("Parking", 0):
-                raise RuntimeError("Client did not complete the planned Park handoff; no host actions executed")
+            if not args.host_only:
+                terminal = termios.tcgetattr(sys.stdin)
+                try:
+                    first = run_main(args.file, tail, guided=args.guided, audio=audio, run_id=run_id)
+                finally:
+                    termios.tcsetattr(sys.stdin, termios.TCSADRAIN, terminal)
+                # Neither a QM chapter event nor a client exit by itself authorizes
+                # fault injection. Require the exact handoff code and fresh PARK.
+                if first != 42 or current_motion(journal(), 0, time.monotonic()) != ("Parking", 0):
+                    raise RuntimeError("Client did not complete the planned Park handoff; no host actions executed")
             trace_fd = os.open("/run/auto-apps-presentation.trace", os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
             try:
                 if not stat.S_ISREG(os.fstat(trace_fd).st_mode) or os.fstat(trace_fd).st_uid != 0:
@@ -786,7 +947,10 @@ def main():
                 os.fchmod(trace_fd, 0o600)
                 def trace(event, key, planned_ms, delay):
                     os.write(trace_fd, (f"PRESENTATION TRACE monotonic_ms={int(time.monotonic()*1000)} {event} planned_ms={planned_ms} delay_s={delay:.3f} {key}\n").encode())
-                trace("HOST_HANDOFF", args.file, tail[0][0], 0)
+                if args.host_only:
+                    trace("HOST_STANDALONE", label, tail[0][0], 0)
+                else:
+                    trace("HOST_HANDOFF", args.file, tail[0][0], 0)
                 run_tail(tail, trace, guided=args.guided, audio=audio)
                 if audio is not None:
                     play_stationary_chapter(audio, clips, "EVIDENCE")

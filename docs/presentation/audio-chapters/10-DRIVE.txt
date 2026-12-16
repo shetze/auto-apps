@@ -1,3 +1,5 @@
-We start a fresh driving client from confirmed PARK. The supervisor must observe a recent positive speed in the Root journal before it can stop QM.
+At the top, you can see our radio again. This is a new client in QM. Watch the speed increase in SLOW mode.
 
-Watch the speed. When the client disappears, we’ll check the Engine’s own account of what happened.
+In the middle, we’re following the Engine journal on Root. Every second the Engine reports the driving mode, speed and position.
+
+At the bottom, you’ll see the command to stop the entire QM partition. Keep an eye on the radio and the Engine journal as the command takes effect.

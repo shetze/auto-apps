@@ -1927,7 +1927,8 @@ int main(int argc, char **argv) {
         };
         bool last_media_active = false;
         auto last_media_report = std::chrono::steady_clock::time_point{};
-        bool off_requested = true;
+        // The supervised driving pane should show the station and song immediately.
+        bool off_requested = !presentation_drive;
         std::uint64_t radio_session = 0;
         mm_stream::Player video(video_inbox,send_video_command);
         std::uint64_t rendered_generation = static_cast<std::uint64_t>(-1);

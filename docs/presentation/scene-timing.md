@@ -143,5 +143,5 @@ Clock starts at CLIENT_START. See [audio chapters](audio-chapters.md).
 | 18:39 | `HOST:ROOT` |
 | 18:51 | `HOST:QM` |
 | 19:32.5 | `HOST:DRIVE` |
-| 19:49.5 | `HOST:STOP_QM` |
-| 19:50.5 | `HOST:JOURNAL` |
+| 20:04.5 | `HOST:STOP_QM` |
+| 20:05.5 | `HOST:JOURNAL` |

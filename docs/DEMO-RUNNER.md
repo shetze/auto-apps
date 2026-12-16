@@ -230,6 +230,52 @@ Use a terminal of at least 120 × 36 for readability. The target needs tmux,
 procps-ng, QM systemd-run and Python with pidfd support. The later drive
 starts in the original terminal after a fresh PARK check.
 
+### Standalone Root tests
+
+Use an interactive Root terminal on an isolated AutoSD test instance. Start
+with the four services active and a fresh stationary PARK report. Close
+other driving clients first. No main presentation, profile changes, media
+files or controller PIN are needed. Standalone runs use fixed local actions
+and do not read a QM script. No audio is played in this mode.
+
+| Command | Result |
+|---|---|
+| `radio --presentation-host --inspect` | Root containers and QM inspection, including the disposable sleep process. Leaves QM running. |
+| `radio --presentation-host --fault --allow-qm-stop` | Only the driving test and verification. Stops QM. |
+| `radio --presentation-host --allow-qm-stop` | Inspection followed by the driving test. Stops QM. |
+| `radio --presentation-host --fault --check` | Print the selected built-in plan without executing actions or contacting services. |
+
+Add `--guided` for Enter gates before the timed sections. Once driving
+starts, leave the keyboard alone. Ctrl-C cancels the private session.
+After a stop run `systemctl start qm.service` on Root and wait for fresh
+PARK before repeating. The supervisor never restarts QM automatically.
+
+### Three-pane driving view
+
+Use 120 columns by 36 rows if possible (minimum 90 by 30 for the fault view).
+The outer terminal must support color. The image includes ncurses-term and
+the supervisor passes TERM=tmux-256color explicitly into Podman. Check the
+layout on a workstation with `python3 tests/smoke-drive-panes.py` from the
+repository. This interactive test uses real tmux and simulated processes.
+
+- Top, blue QM label. A new driving client turns on the radio and selects
+  SLOW. The client pane stays in place when QM disappears.
+- Middle, red Root label. A filtered live journal shows Engine motion and
+  drive lease expiry. The supervisor queries the journal independently.
+- Bottom, red Root label. A read-only action log shows QM status and a
+  three-second preview of the stop request. No shell accepts input here.
+  The supervisor performs final checks after the preview. It reports success
+  only after confirming the clean stop, ordered expiry and stationary PARK,
+  and the original Engine invocation.
+
+The 32-second drive slot starts with confirmed positive speed in SLOW. Startup or telemetry delays can
+extend it. The verified result remains visible for eight seconds before
+the supervisor returns to the terminal and prints the journal excerpt.
+The standalone fault run skips the full client handoff. A fresh PARK check
+and the shutdown checks remain mandatory. Inspect
+`/run/auto-apps-presentation.trace` for HOST_STANDALONE or HOST_HANDOFF,
+HOST_MOVING_CONFIRMED, HOST_STOP_PREVIEW, HOST_FAULT_REQUEST and HOST_PASS.
+
 ### Root handoff and trace
 
 The Root wrapper verifies the canonical cue sequence (including the v4 clock

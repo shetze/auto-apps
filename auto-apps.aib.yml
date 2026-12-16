@@ -37,6 +37,7 @@ content:
     - stress-ng
     - tcpdump
     - tmux
+    - ncurses-term
     - xauth
     - xterm
     - auto-apps

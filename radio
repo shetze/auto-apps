@@ -1,5 +1,9 @@
 #!/bin/sh
 # Full presentation is explicitly opt-in on Root; the client never runs host commands.
+if [ "${1:-}" = "--presentation-host" ]; then
+    shift
+    exec /usr/libexec/auto-apps/auto-apps-presentation --host-only "$@"
+fi
 if [ "${1:-}" = "--presentation" ]; then
     shift
     exec /usr/libexec/auto-apps/auto-apps-presentation "$@"

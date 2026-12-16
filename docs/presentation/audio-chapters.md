@@ -1,6 +1,6 @@
 # Four-part presentation · ElevenLabs v2-02
 
-The voice recording determines the timing of the 139 cues. The 132 paragraph slots use the measured pacing of the v2-02 recording. There is one extra pause of seven seconds during measurement A. The 13 clips total 29:10.436. Runtime also includes authentication, chapter handoffs and live checks.
+The 139 cues use the recording as a timing reference. The 132 paragraph slots use the measured pacing of the v2-02 recording. There is one extra pause of seven seconds during measurement A. The 13 clips total 29:10.436. Runtime also includes authentication, chapter handoffs and live checks.
 
 ## Editing the presentation
 
@@ -78,6 +78,13 @@ B starts during the explanation of the relative weight, after the requested conf
 The previous OBS capture used a different script. Use a fresh run for this schedule. [Paragraph offsets](narration-timing.md) are measured from the MP3 and include the edited timing for each chapter. [Runner cues](scene-timing.md) start after the external introduction.
 
 ## Live playback
+
+The new three-pane DRIVE view runs for 32 seconds from confirmed movement.
+The original 17-second v2-02 clip leaves 15 seconds for live observation.
+The stop preview occupies the final three seconds of the slot. The updated
+DRIVE and EVIDENCE texts need new recordings for a verbatim match.
+The verified result stays on screen for eight seconds before the EVIDENCE
+event. Never cue that narration on a fixed timer.
 
 | Clip | Start from client | Slot |
 |---|---|---|

@@ -39,6 +39,12 @@ use `radio --presentation presentation.md --allow-qm-stop` after
 continues automatically (including both PIN challenges and Root actions).
 After the parked handoff, tmux shows the live Root process tree alongside
 QM inspection and termination of a disposable test process.
+For [standalone Root tests](docs/DEMO-RUNNER.md#standalone-root-tests),
+use `radio --presentation-host --inspect` to leave QM running or
+`radio --presentation-host --fault --allow-qm-stop` to show the radio,
+Engine journal and supervised shutdown together. The latter stops QM.
+Restore it with `systemctl start qm.service` before repeating the test.
+
 Edit the [presentation source](docs/presentation/presentation-source.md) and run
 `python3 tools/generate-presentation.py` from the repository root.
 Run `python3 tools/generate-presentation.py --check` to detect stale copies.

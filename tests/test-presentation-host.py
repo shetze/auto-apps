@@ -50,7 +50,7 @@ class PresentationHostTests(unittest.TestCase):
         for action, sync in (("VIEW:CPU", "SYNC:CONTROLLER_PIN"), ("TUNE", "SYNC:TUNING_PIN")):
             i = next(i for i, (_, k) in enumerate(cues) if k == sync)
             self.assertEqual(cues[i-1], (cues[i][0], action))
-        self.assertAlmostEqual(by_key["HOST:STOP_QM"], by_key["HOST:DRIVE"] + chapters[-1]["nominal_slot_seconds"])
+        self.assertAlmostEqual(by_key["HOST:STOP_QM"], by_key["HOST:DRIVE"] + host.DRIVE_SECONDS)
         self.assertEqual(by_key["HOST:JOURNAL"], by_key["HOST:STOP_QM"] + 1)
         for t, action in cues:
             if action.startswith("MEASURE:"):
@@ -137,7 +137,7 @@ class PresentationHostTests(unittest.TestCase):
             self.assertIsNone(host.fallback_evidence(records, 10, 13))
         self.assertIsNone(host.fallback_evidence([(11, expiry), (12, park)], 10, 16))
 
-    def exercise(self, moving=True, exited=False, clean_stop=True, lease=True, guided=False, engine_restarted=False):
+    def exercise(self, moving=True, exited=False, clean_stop=True, lease=True, guided=False, engine_restarted=False, standalone=False):
         clock = [100.0]
         calls = []
         child = Mock()
@@ -163,23 +163,33 @@ class PresentationHostTests(unittest.TestCase):
             if exited:
                 child.poll.return_value = 1
             return child
+        def disconnected():
+            child.poll.return_value = None
+            return 0
+        child.start.side_effect = launched
+        child.disconnected.side_effect = disconnected
         def active(unit):
             return not (unit == "qm.service" and ("systemctl", "stop", "qm.service") in calls)
         def gate(name, instructions):
             gates.append(name)
             clock[0] += 25  # operator/audio delays must not consume later slots
-        tail = [(0, key) for key in host.HOST_ACTIONS]
+        tail = host.host_plan("fault" if standalone else "both")
         with patch.object(host.time, "monotonic", side_effect=lambda: clock[0]), patch.object(host.time, "sleep", side_effect=sleep), \
              patch.object(host, "qm_panes") as panes, \
              patch.object(host, "command", side_effect=command), patch.object(host, "journal", side_effect=journal), \
              patch.object(host, "active", side_effect=active), patch.object(host, "qm_cleanly_stopped", return_value=clean_stop), \
              patch.object(host, "engine_identity", side_effect=lambda: "b"*32 if engine_restarted and stop_time[0] is not None else "a"*32), \
-             patch.object(host, "operator_gate", side_effect=gate), patch.object(host.subprocess, "Popen", side_effect=launched), \
+             patch.object(host, "operator_gate", side_effect=gate), patch.object(host, "DrivePanes", return_value=child), \
              patch.object(host.sys.stdin, "isatty", return_value=False):
             if moving and not exited and clean_stop and lease and not engine_restarted:
                 host.run_tail(tail, guided=guided)
-                panes.assert_called_once()
-                self.assertEqual(calls, [("podman", "ps"), ("qmc", "exec", "podman", "ps"), ("systemctl", "stop", "qm.service")])
+                self.assertEqual(panes.call_count, 0 if standalone else 1)
+                expected = [] if standalone else [("podman", "ps"), ("qmc", "exec", "podman", "ps")]
+                self.assertEqual(calls, expected + [("systemctl", "stop", "qm.service")])
+                self.assertEqual(child.close.call_count, 1)
+                self.assertIn("FALLBACK VERIFIED",child.show.call_args.args[0])
+                self.assertGreaterEqual(clock[0]-stop_time[0],host.RESULT_SECONDS)
+                self.assertIn("systemctl stop qm.service",child.show.call_args_list[0].args[0])
                 self.assertEqual(gates, ["ROOT", "QM", "DRIVE"] if guided else [])
                 self.assertGreaterEqual(stop_time[0], 100 + host.MIN_MOVING_SECONDS)
             else:
@@ -188,6 +198,8 @@ class PresentationHostTests(unittest.TestCase):
                 if not moving or exited:
                     self.assertNotIn(("systemctl", "stop", "qm.service"), calls)
                 self.assertNotIn("EVIDENCE", gates)
+                child.close.assert_called_once()
+                self.assertFalse(any("FALLBACK VERIFIED" in c.args[0] for c in child.show.call_args_list))
 
     def test_probe_identity_and_pid_reuse(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -239,6 +251,75 @@ class PresentationHostTests(unittest.TestCase):
                     self.assertIn("split-window", run.call_args_list[1].args[0])
                     self.assertEqual(run.call_args.args[0][-1], "kill-server")
                     self.assertIn(tmp+"/socket", run.call_args.args[0])
+
+    def test_standalone(self):
+        self.exercise(standalone=True)
+        self.exercise(standalone=True, exited=True)
+        lines = (ROOT / "docs/presentation/presentation.demo").read_text().splitlines()
+        cues = [(round(float(t)*1000), k) for _, t, k in
+                (l.split() for l in lines if " HOST:" in l)]
+        self.assertEqual(host.host_plan("both"), [(at-cues[0][0],key) for at,key in cues])
+        self.assertEqual(host.host_plan("inspect"), host.host_plan("both")[:2])
+        with patch.object(host, "qm_panes") as panes, patch.object(host,"wait_until"), \
+             patch.object(host, "command") as command, patch.object(host, "DrivePanes") as drive:
+            host.run_tail(host.host_plan("inspect"))
+            panes.assert_called_once()
+            drive.assert_not_called()
+            self.assertEqual([c.args[0][-2:] for c in command.call_args_list], [["podman","ps"]]*2)
+
+    def test_host_cli(self):
+        import io
+        for args in (["--fault"], [], ["--inspect","--fault"], ["--inspect","--allow-qm-stop"],
+                     ["--fault","--allow-qm-stop","stray.demo"]):
+            with patch.object(host.sys, "argv", ["tool","--host-only", *args]), \
+                 patch.object(host.sys,"stderr",io.StringIO()), self.assertRaises(SystemExit) as exc:
+                host.main()
+            self.assertEqual(exc.exception.code, 2)
+        for option in ([],["--inspect"],["--fault"]):
+            with patch.object(host.sys,"argv",["tool","--host-only","--check",*option]), \
+                 patch.object(host,"run_main") as client, patch.object(host,"run_tail") as tail:
+                self.assertEqual(host.main(),0)
+                client.assert_not_called()
+                tail.assert_not_called()
+
+    def test_drive_setup_and_cleanup(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(host, "DRIVE_TMP", d), \
+             patch.object(host.shutil, "get_terminal_size", return_value=(120,36)), \
+             patch.object(host,"active",return_value=True), patch.object(host,"journal",return_value=[]), \
+             patch.object(host,"current_motion",return_value=("Parking",0)), \
+             patch.object(host.subprocess,"Popen") as attach, patch.object(host.subprocess,"run") as run:
+            panes = host.DrivePanes()
+            panes.mux = Mock()
+            try:
+                panes.start()
+                commands = [c.args for c in panes.mux.call_args_list]
+                self.assertEqual(sum(cmd[0]=="split-window" for cmd in commands),2)
+                self.assertTrue(any("journalctl" in c and "engine.service" in c and "-f" in c for c in commands))
+                self.assertEqual(commands[-1][-len(host.drive_command()):], tuple(host.drive_command()))
+                self.assertFalse(any("systemctl" in c for c in commands))
+                attach.assert_called_once()
+                self.assertIn("active",panes.log.read_text())
+            finally:
+                panes.close()
+            self.assertEqual(run.call_args.args[0][-1],"kill-server")
+            self.assertFalse(panes.log.exists())
+
+    def test_drive_pane_monitor(self):
+        p = host.DrivePanes()
+        p.viewer = Mock()
+        p.viewer.poll.return_value = None
+        p.mux = Mock(return_value="0 0 \n1 0 \n2 0")
+        self.assertIsNone(p.poll())
+        p.mux.return_value = "0 1 7\n1 0\n2 0"
+        self.assertEqual(p.poll(),7)
+        for data in ("0 0\n1 1 1\n2 0", "0 0\n2 0", "0 0\n1 0\n2 1 0"):
+            p.mux.return_value = data
+            with self.assertRaises(RuntimeError):
+                p.poll()
+        p.viewer.poll.return_value = 0
+        with self.assertRaises(RuntimeError):
+            p.poll()
+        self.assertIn("TERM=tmux-256color",host.drive_command())
 
     def test_fixed_host_actions(self):
         self.exercise()
