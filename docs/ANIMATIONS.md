@@ -71,6 +71,10 @@ known speed is at least 30 km/h. The camera itself remains a separate Sensors ev
 stream with its own presentation lease. No real automotive safety guarantee
 is claimed.
 
+The warning starts with the first ATV1 sample at or above 30 km/h and
+clears below it. Test acceleration and deceleration separately. Use the
+[vehicle model](VEHICLE-DYNAMICS.md) to interpret the rounded speed.
+
 To observe interference, hold the Engine in Parking and play a bundled video.
 Keep automatic load adjustment off, then compare the same playback with
 Multimedia CPU contention and both shared mutex modes enabled. Observe gaps

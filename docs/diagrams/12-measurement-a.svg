@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="610" viewBox="0 0 1200 610"><title>Why measurement A needs seven extra seconds</title><defs><marker id="tip" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8Z" fill="#455C70"/></marker></defs><g font-family="DejaVu Sans, sans-serif">
+<rect x="0" y="0" width="1200" height="610" fill="#F5F8FB"/>
+<text x="40" y="58" font-size="32" fill="#16324A" font-weight="700">Why measurement A needs seven extra seconds</text>
+<text x="40" y="96" font-size="18" fill="#455C70" font-weight="400">Times follow the v2-02 client clock. The Controller validates the data independently of the audio player.</text>
+<rect x="40" y="130" width="340" height="166" fill="#FFFFFF"/>
+<rect x="40" y="130" width="340" height="5" fill="#195C92"/>
+<text x="56" y="162" font-size="15" fill="#195C92" font-weight="700">10:26.50   •   CELL 0</text>
+<text x="56" y="197" font-size="21" fill="#16324A" font-weight="700">Start measurement A</text>
+<text x="56" y="230" font-size="16" fill="#455C70" font-weight="400">QM uses idle scheduling.</text>
+<text x="56" y="253" font-size="16" fill="#455C70" font-weight="400">The Controller records a</text>
+<text x="56" y="276" font-size="16" fill="#455C70" font-weight="400">30 s window on the shared CPU.</text>
+<path d="M386 213 H423" stroke="#455C70" stroke-width="2" marker-end="url(#tip)"/>
+<rect x="430" y="130" width="340" height="166" fill="#FFFFFF"/>
+<rect x="430" y="130" width="340" height="5" fill="#006C63"/>
+<text x="446" y="162" font-size="15" fill="#006C63" font-weight="700">10:58.50   •   CHECK</text>
+<text x="446" y="197" font-size="21" fill="#16324A" font-weight="700">Wait for VALID</text>
+<text x="446" y="230" font-size="16" fill="#455C70" font-weight="400">Check cell 0 and its generation.</text>
+<text x="446" y="253" font-size="16" fill="#455C70" font-weight="400">At 10:59.50 request the table</text>
+<text x="446" y="276" font-size="16" fill="#455C70" font-weight="400">from the Multimedia server.</text>
+<path d="M776 213 H813" stroke="#455C70" stroke-width="2" marker-end="url(#tip)"/>
+<rect x="820" y="130" width="340" height="166" fill="#FFFFFF"/>
+<rect x="820" y="130" width="340" height="5" fill="#006C63"/>
+<text x="836" y="162" font-size="15" fill="#006C63" font-weight="700">11:00.90   •   DISPLAY</text>
+<text x="836" y="197" font-size="21" fill="#16324A" font-weight="700">Show the first table</text>
+<text x="836" y="230" font-size="16" fill="#455C70" font-weight="400">The comparison uses cell 0.</text>
+<text x="836" y="253" font-size="16" fill="#455C70" font-weight="400">The first results paragraph is</text>
+<text x="836" y="276" font-size="16" fill="#455C70" font-weight="400">scheduled 0.39 s later.</text>
+<text x="40" y="336" font-size="20" fill="#16324A" font-weight="700">When would the speaker start discussing the figures?</text>
+<rect x="40" y="357" width="340" height="166" fill="#FFFFFF"/>
+<rect x="40" y="357" width="340" height="5" fill="#98421C"/>
+<text x="56" y="389" font-size="15" fill="#98421C" font-weight="700">10:54.29   •   ORIGINAL</text>
+<text x="56" y="424" font-size="21" fill="#16324A" font-weight="700">Only 27.79 s elapsed</text>
+<text x="56" y="457" font-size="16" fill="#455C70" font-weight="400">The speaker would reach the</text>
+<text x="56" y="480" font-size="16" fill="#455C70" font-weight="400">baseline before the 30 s sample</text>
+<text x="56" y="503" font-size="16" fill="#455C70" font-weight="400">window could finish.</text>
+<path d="M386 440 H423" stroke="#455C70" stroke-width="2" marker-end="url(#tip)"/>
+<rect x="430" y="357" width="340" height="166" fill="#FFFFFF"/>
+<rect x="430" y="357" width="340" height="5" fill="#195C92"/>
+<text x="446" y="389" font-size="15" fill="#195C92" font-weight="700">CPU CHAPTER   •   AUDIO</text>
+<text x="446" y="424" font-size="21" fill="#16324A" font-weight="700">Add 7 s once</text>
+<text x="446" y="457" font-size="16" fill="#455C70" font-weight="400">Keep the original 0.67 s gap.</text>
+<text x="446" y="480" font-size="16" fill="#455C70" font-weight="400">Add silence before the cue</text>
+<text x="446" y="503" font-size="16" fill="#455C70" font-weight="400">to show the figures.</text>
+<path d="M776 440 H813" stroke="#455C70" stroke-width="2" marker-end="url(#tip)"/>
+<rect x="820" y="357" width="340" height="166" fill="#FFFFFF"/>
+<rect x="820" y="357" width="340" height="5" fill="#006C63"/>
+<text x="836" y="389" font-size="15" fill="#006C63" font-weight="700">11:01.29   •   REVISED</text>
+<text x="836" y="424" font-size="21" fill="#16324A" font-weight="700">34.79 s elapsed</text>
+<text x="836" y="457" font-size="16" fill="#455C70" font-weight="400">The speaker reaches the</text>
+<text x="836" y="480" font-size="16" fill="#455C70" font-weight="400">baseline after the planned</text>
+<text x="836" y="503" font-size="16" fill="#455C70" font-weight="400">display time.</text>
+<rect x="40" y="540" width="1120" height="48" fill="#16324A"/>
+<text x="56" y="568" font-size="17" fill="#FFFFFF" font-weight="700">These are planned times. A late response can consume the margin. A failed data check aborts the run.</text>
+</g></svg>

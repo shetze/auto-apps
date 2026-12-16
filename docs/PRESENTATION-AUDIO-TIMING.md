@@ -1,5 +1,38 @@
 # Presentation audio timing
 
-Use the [recording guide](presentation/audio-chapters.md), [paragraph timing](presentation/narration-timing.md) and [runner cues](presentation/scene-timing.md). The measured source is ElevenLabs_Auto_Apps_Demo_v2-01.mp3. The video clock includes startup and host delays. Never start the unedited MP3 together with the runner.
+The [speaker text](presentation/presentation-narration.txt) contains the
+spoken paragraphs and one deliberate instruction, `[PAUSE 7s]`. When reading
+live, pause after “as the counters rise” before asking to see the figures.
+The prepared CPU clip already includes this pause. Do not add a runner
+`HOLD` or press a key to create a second gap.
 
-The runner retains its v4 schedule. The chapter clock restarts on the corresponding view or host event. Only pauses change inside the speech track. Keep chapter-transition delays separate from the pause values. A successful performance has 34:18 of prepared chapter slots plus variable setup, authentication and verification time. The recorded run ended without verified fallback.
+![First measurement and audio alignment](diagrams/12-measurement-a.svg)
+
+[Edit the measurement diagram in draw.io](diagrams/12-measurement-a.drawio)
+
+## Which file controls what?
+
+| File | Responsibility |
+|---|---|
+| [Narration](presentation/presentation-narration.txt) | Spoken text and additional pauses only |
+| [Manuscript](presentation/presentation.md) | Presenter directions, chapter headings and embedded runner cues |
+| [Runner script](presentation/presentation.demo) | The same 138 cues, including the five guarded Root actions |
+| [Cue sheet](presentation/audio-chapters/cue-sheet.json) | Paragraph offsets, recorded gaps and added silence |
+| [Audio cuts](presentation/audio-chapters/recording-cuts.json) | Source digest, intervals and target offsets for FFmpeg |
+| [Scene timing](presentation/scene-timing.md) | Planned client clock for each action |
+
+## Rehearsal
+
+Use the [recording guide](presentation/audio-chapters.md) for v2-02 and
+the two chapters with revised wording. The [paragraph offsets](presentation/narration-timing.md)
+exclude time spent waiting for chapter transitions. Compare the client
+and Root traces with the planned offsets after each rehearsal.
+
+For A, confirm that cell 0 is VALID and that the table is visible before
+“Here’s our baseline”. The 390 ms margin is a plan, not a latency bound.
+The client checks the cell generation and validity. The player follows
+chapter events and does not wait on individual table rows. If the table
+appears late, check the trace before adjusting the speech or cue times.
+
+After the planned QM shutdown, wait for `PRESENTATION:PASS` before playing
+EVIDENCE or SUMMARY. On failure use the [alternative ending](presentation/audio-chapters/13-NOT_VERIFIED.txt).

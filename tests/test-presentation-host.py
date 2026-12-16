@@ -37,11 +37,11 @@ class PresentationHostTests(unittest.TestCase):
     def test_calibrated_chapters_and_evidence_tail(self):
         data = json.loads((ROOT / "docs/presentation/audio-chapters/cue-sheet.json").read_text())
         plain = (ROOT / "docs/presentation/presentation.demo").read_text().splitlines()
-        cues = [(int(t), k) for _, t, k in map(str.split, (l for l in plain if l.startswith("at ")))]
+        cues = [(float(t), k) for _, t, k in map(str.split, (l for l in plain if l.startswith("at ")))]
         by_key = {k: t for t, k in cues}
         chapters = [c for c in data["chapters"] if c["nominal_start_seconds_from_D"] is not None]
         for left, right in zip(chapters, chapters[1:]):
-            self.assertEqual(left["nominal_start_seconds_from_D"] + left["nominal_slot_seconds"], right["nominal_start_seconds_from_D"])
+            self.assertAlmostEqual(left["nominal_start_seconds_from_D"] + left["nominal_slot_seconds"], right["nominal_start_seconds_from_D"])
         for c in chapters:
             self.assertEqual(c["prepared_audio_duration_seconds"], c["nominal_slot_seconds"])
             if c["chapter"] != "CLIENT_START":
@@ -50,7 +50,7 @@ class PresentationHostTests(unittest.TestCase):
         for action, sync in (("VIEW:CPU", "SYNC:CONTROLLER_PIN"), ("TUNE", "SYNC:TUNING_PIN")):
             i = next(i for i, (_, k) in enumerate(cues) if k == sync)
             self.assertEqual(cues[i-1], (cues[i][0], action))
-        self.assertEqual(by_key["HOST:STOP_QM"], by_key["HOST:DRIVE"] + chapters[-1]["nominal_slot_seconds"])
+        self.assertAlmostEqual(by_key["HOST:STOP_QM"], by_key["HOST:DRIVE"] + chapters[-1]["nominal_slot_seconds"])
         self.assertEqual(by_key["HOST:JOURNAL"], by_key["HOST:STOP_QM"] + 1)
         for t, action in cues:
             if action.startswith("MEASURE:"):
@@ -59,10 +59,29 @@ class PresentationHostTests(unittest.TestCase):
         evidence = next(c for c in data["chapters"] if c["chapter"] == "EVIDENCE")
         self.assertIsNone(evidence["nominal_start_seconds_from_D"])
 
+    def test_natural_speech_measurement_timing(self):
+        directory = ROOT / "docs/presentation"
+        cues = [(float(t), k) for _, t, k in map(str.split, (
+            line for line in (directory / "presentation.demo").read_text().splitlines()
+            if line.startswith("at ")))]
+        for (start, action), (end, _) in zip(cues, cues[1:]):
+            if action.startswith("HOLD:"):
+                self.assertGreater(end - start, int(action.split(":")[1]))
+        cpu = next(c for c in json.loads((directory / "audio-chapters/cue-sheet.json").read_text())["chapters"]
+                   if c["chapter"] == "CPU")
+        for i, words in enumerate(("Here’s our baseline", "Compare CPU share", "Compare all three")):
+            start = next(t for t, key in cues if key.startswith(f"MEASURE:{i}:"))
+            table = next(t for t, key in cues if key == "SLIDE:cpu-comparison:" +
+                         ",".join(str(k) for k in range(i+1)))
+            voice = cpu["nominal_start_seconds_from_D"] + next(
+                p["offset_seconds_in_chapter"] for p in cpu["paragraphs"] if p["text"].startswith(words))
+            self.assertGreaterEqual(table - start, 34)
+            self.assertTrue(0 <= voice - table < 1)
+
     def test_automatic_audio_manifest_and_event_order(self):
         clips = host.audio_manifest()
         self.assertEqual(len(clips), 13)
-        cues = [(int(t)*1000, k) for _, t, k in map(str.split,
+        cues = [(round(float(t)*1000), k) for _, t, k in map(str.split,
                 (l for l in (ROOT / "docs/presentation/presentation.demo").read_text().splitlines() if l.startswith("at ")))]
         host.check_audio_timeline(cues, clips)
         with self.assertRaises(ValueError):

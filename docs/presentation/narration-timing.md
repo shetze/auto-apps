@@ -1,138 +1,138 @@
-# Measured narration and edited pauses
+# ElevenLabs v2-02 · Speech alignment
 
-All times in seconds. MP3 refers to the original ElevenLabs file. Offsets restart at each confirmed chapter. Pauses run from the end of speech to the next start or the chapter boundary. The leading silence of each new clip is listed in its first offset.
+First words identify the current script. The [recording guide](audio-chapters.md) lists the revised passages. Source and chapter offsets use minutes and seconds. Client time excludes authentication, host latency and other event waits. The source gap includes the recorded silence to the next paragraph or chapter cut. Added silence is separate. Only the added column generates a PAUSE marker. The spoken instruction between DRIVE and EVIDENCE is excluded.
 
-| Chapter | Offset | MP3 | Speech | Pause | Opening words |
-|---|---:|---:|---:|---:|---|
-| INTRO | 0.06 | 0.06 | 2.47 | 4.83 | Welcome to the Auto Apps demo… |
-| INTRO | 7.36 | 7.36 | 16.49 | 1.52 | Embedded systems are now powerful enough… |
-| INTRO | 25.37 | 25.37 | 24.29 | 1.73 | This changes the technical challenges. We… |
-| INTRO | 51.39 | 51.39 | 4.74 | 1.91 | “Auto Apps” is a small-scale model… |
-| INTRO | 58.04 | 58.04 | 4.25 | 1.55 | We have divided the presentation of… |
-| INTRO | 63.84 | 63.84 | 9.09 | 1.62 | First, I will demonstrate the user… |
-| INTRO | 74.55 | 74.55 | 13.20 | 1.62 | In the second part, I’ll introduce… |
-| INTRO | 89.37 | 89.37 | 6.78 | 1.95 | In the third part, I’ll highlight… |
-| INTRO | 98.10 | 98.10 | 6.68 | 1.68 | Finally, I’ll place the Auto Apps… |
-| INTRO | 106.46 | 106.46 | 1.06 | 4.15 | Next slide, please.… |
-| INTRO | 111.67 | 111.67 | 5.89 | 1.96 | Before we begin the program, I’d… |
-| INTRO | 119.52 | 119.52 | 29.81 | 1.71 | The platform on which the Auto… |
-| INTRO | 151.04 | 151.04 | 6.53 | 1.82 | To separate safety-critical and non-critical applications,… |
-| INTRO | 159.39 | 159.39 | 26.79 | 1.68 | “Root,” shown in red on the… |
-| INTRO | 187.86 | 187.86 | 1.86 | 3.28 | I’ll now switch to the live… |
-| CLIENT_START | 0.46 | 193.71 | 6.48 | 3.70 | The Root supervisor now launches the… |
-| CLIENT_START | 10.64 | 202.06 | 14.17 | 4.03 | For most of this session, I’ll… |
-| CLIENT_START | 28.84 | 218.23 | 15.27 | 3.19 | Some of you will recognize the… |
-| CLIENT_START | 47.30 | 235.17 | 33.11 | 3.05 | Below the station, title and volume… |
-| CLIENT_START | 83.46 | 269.90 | 7.52 | 6.48 | I start with the vehicle parked… |
-| CLIENT_START | 97.46 | 282.24 | 14.18 | 7.82 | Now I switch to FAST mode.… |
-| CLIENT_START | 119.46 | 300.08 | 14.07 | 2.24 | Using the Interference Monitor, we can… |
-| CLIENT_START | 135.77 | 316.20 | 11.08 | 4.13 | Look at CPU share in the… |
-| CLIENT_START | 150.98 | 330.89 | 9.33 | 2.15 | In FAST mode, the Engine requests… |
-| CLIENT_START | 162.46 | 342.19 | 13.46 | 6.54 | If decoding takes too long, the… |
-| CLIENT_START | 182.46 | 360.27 | 6.84 | 5.16 | I’ve also implemented video playback in… |
-| CLIENT_START | 194.46 | 371.87 | 21.42 | 8.20 | What at first glance appears to… |
-| CLIENT_START | 224.08 | 395.05 | 17.94 | 2.44 | With the radio, we saw how… |
-| CLIENT_START | 244.46 | 415.12 | 9.44 | 7.56 | Watch what happens when I accelerate.… |
-| CLIENT_START | 261.46 | 429.15 | 11.90 | 3.10 | When the speed drops below thirty,… |
-| CLIENT_START | 276.46 | 444.93 | 7.52 | 4.98 | I stop and park, establishing a… |
-| CLIENT_START | 288.96 | 455.08 | 3.93 | 2.57 | Let’s look at a slide showing… |
-| CLIENT_START | 295.46 | 460.46 | 24.49 | 2.60 | The diagram shows three roles. The… |
-| CLIENT_START | 322.55 | 486.55 | 13.54 | 2.66 | The video frames came from Multimedia.… |
-| CLIENT_START | 338.75 | 501.72 | 1.36 | 5.35 | Let’s return to the demo.… |
-| CLIENT_START | 345.46 | 505.96 | 3.81 | 2.22 | I request reverse. Watch the speed… |
-| CLIENT_START | 351.49 | 512.60 | 6.54 | 1.43 | The Controller limits reverse speed. The… |
-| CLIENT_START | 359.46 | 520.94 | 7.52 | 5.48 | PA STOP is latched. The vehicle… |
-| CLIENT_START | 372.46 | 534.40 | 11.05 | 4.95 | I am trying to reverse again.… |
-| CLIENT_START | 388.46 | 549.32 | 3.51 | 5.49 | I acknowledge standstill, then request forward… |
-| CLIENT_START | 397.46 | 557.89 | 15.99 | 8.99 | As we move away, the inhibit… |
-| CLIENT_START | 422.44 | 577.33 | 21.80 | 2.22 | That concludes the first part. In… |
-| CLIENT_START | 446.46 | 600.77 | 15.12 | 3.99 | The parking example leaves us with… |
-| CLIENT_START | 465.57 | 617.47 | 16.89 | 3.43 | Back to the systems engineer’s perspective.… |
-| CLIENT_START | 485.89 | 635.79 | 4.69 | 3.88 | Let’s look at a slide that… |
-| CLIENT_START | 494.46 | 642.44 | 24.51 | 2.95 | Consider a periodic job requiring forty… |
-| CLIENT_START | 521.92 | 669.63 | 3.81 | 2.21 | Let’s return to the demo and… |
-| CLIENT_START | 527.94 | 675.49 | 3.85 | 2.21 | The demo now authenticates automatically to… |
-| CONTROLLER_PIN | 0.46 | 681.39 | 20.56 | 4.58 | Here is the detailed Controller CPU… |
-| CONTROLLER_PIN | 25.60 | 705.61 | 7.11 | 1.75 | Let’s look at a slide that… |
-| CONTROLLER_PIN | 34.46 | 714.28 | 33.70 | 2.36 | The parking example illustrates a more… |
-| CONTROLLER_PIN | 70.52 | 749.78 | 4.97 | 1.97 | Next slide, please. Let’s see which… |
-| CONTROLLER_PIN | 77.46 | 756.69 | 20.51 | 2.71 | That brings us to the Resource… |
-| CONTROLLER_PIN | 100.68 | 778.83 | 3.24 | 2.54 | Let’s return to the demo and… |
-| CONTROLLER_PIN | 106.46 | 783.93 | 9.93 | 3.61 | The Resource Guard is initially read-only.… |
-| TUNING_PIN | 0.46 | 798.43 | 14.06 | 1.42 | Tuning is now unlocked. The local… |
-| TUNING_PIN | 15.94 | 813.99 | 7.23 | 1.29 | So we can vary the workload… |
-| TUNING_PIN | 24.46 | 822.59 | 8.08 | 4.92 | This is our presentation baseline. The… |
-| TUNING_PIN | 37.46 | 834.41 | 18.77 | 4.84 | I raise Multimedia’s peak CPU budget… |
-| TUNING_PIN | 61.07 | 856.83 | 8.22 | 1.27 | We’re five milliseconds short in every… |
-| TUNING_PIN | 70.56 | 866.21 | 2.60 | 1.84 | Let’s put the three configurations on… |
-| CPU | 0.46 | 870.91 | 27.55 | 1.60 | Here is the experiment. A uses… |
-| CPU | 29.61 | 899.69 | 2.66 | 2.19 | Let’s return to the demo for… |
-| CPU | 34.46 | 905.18 | 7.38 | 1.57 | The live monitor is back. We… |
-| CPU | 43.41 | 913.81 | 16.67 | 12.44 | Idle is a scheduling mode. It… |
-| CPU | 72.52 | 936.15 | 1.86 | 2.08 | Let’s see the figures on a… |
-| CPU | 76.46 | 939.57 | 4.51 | 6.88 | Here’s our baseline. Look at the… |
-| CPU | 87.85 | 949.98 | 0.98 | 1.63 | Back to the demo.… |
-| CPU | 90.46 | 952.40 | 7.64 | 3.18 | In the monitor, I change QM… |
-| CPU | 101.28 | 963.69 | 8.14 | 1.04 | Thirty-one is a relative scheduling weight.… |
-| CPU | 110.46 | 973.04 | 18.79 | 8.51 | The second window holds workload and… |
-| CPU | 137.76 | 997.29 | 2.66 | 2.04 | Let’s compare the two runs on… |
-| CPU | 142.46 | 1002.86 | 9.44 | 4.80 | Compare CPU share, work misses and… |
-| CPU | 156.70 | 1018.09 | 3.46 | 1.30 | Let’s return to the demo and… |
-| CPU | 161.46 | 1023.07 | 14.19 | 2.81 | For the third experiment I change… |
-| CPU | 178.46 | 1041.95 | 8.45 | 1.40 | The workload stays the same. Direct… |
-| CPU | 188.31 | 1051.96 | 25.74 | 5.20 | Containers alone do not provide temporal… |
-| CPU | 219.25 | 1083.35 | 3.82 | 1.39 | Let’s look at the results of… |
-| CPU | 224.46 | 1088.72 | 11.34 | 7.40 | Compare all three windows: work misses,… |
-| CPU | 243.20 | 1105.75 | 15.27 | 1.41 | The comparison between A and B… |
-| CPU | 259.88 | 1122.30 | 1.35 | 1.77 | Let’s return to the demo.… |
-| MUTEX | 0.46 | 1125.64 | 9.39 | 4.83 | We slow down and park with… |
-| MUTEX | 14.68 | 1137.61 | 4.23 | 2.55 | Let’s look at a slide showing… |
-| MUTEX | 21.46 | 1143.39 | 24.88 | 2.39 | Imagine two people with separate computers… |
-| MUTEX | 48.73 | 1169.70 | 3.05 | 2.68 | Let’s return to the demo and… |
-| MUTEX | 54.46 | 1174.39 | 6.60 | 4.40 | Here’s the Shared Mutex view. Both… |
-| MUTEX | 65.46 | 1184.87 | 25.96 | 6.04 | I enable blocking mode for both… |
-| MUTEX | 97.46 | 1216.50 | 24.04 | 5.96 | I switch Engine to timed mode… |
-| MUTEX | 127.46 | 1246.51 | 13.67 | 9.81 | I remove both lock dependencies and… |
-| MUTEX | 150.94 | 1263.76 | 14.40 | 2.59 | Think back to the off-CPU time… |
-| MUTEX | 167.93 | 1279.69 | 6.44 | 2.63 | If a colleague wanted to reproduce… |
-| PROFILES | 0.46 | 1287.91 | 16.57 | 4.43 | The resource settings are confirmed. I… |
-| PROFILES | 21.46 | 1308.25 | 20.99 | 4.01 | I reload the original baseline. The… |
-| PROFILES | 46.46 | 1334.13 | 18.59 | 9.87 | Finally I reload the isolated profile.… |
-| PROFILES | 74.92 | 1356.45 | 20.65 | 3.00 | That concludes the second part. We… |
-| PROFILES | 98.57 | 1378.56 | 8.31 | 2.07 | For the third part I’d like… |
-| PROFILES | 108.95 | 1387.99 | 3.78 | 3.27 | Let’s look at a slide showing… |
-| DEPLOYMENT | 0.46 | 1393.94 | 34.12 | 0.99 | Under the hood, Engine, Sensors and… |
-| DEPLOYMENT | 35.57 | 1429.43 | 5.79 | 1.10 | Next slide, please. What happens to… |
-| DEPLOYMENT | 42.46 | 1436.56 | 26.68 | 1.70 | One dependency deserves particular attention: the… |
-| DEPLOYMENT | 70.84 | 1464.35 | 4.55 | 2.61 | Let’s return to the demo. This… |
-| ROOT | 0.46 | 1471.11 | 10.61 | 4.93 | Here are the containers running in… |
-| QM | 0.46 | 1487.22 | 22.13 | 6.87 | And here are the containers inside… |
-| QM | 29.46 | 1512.94 | 11.46 | 2.61 | From Root, I send that process… |
-| QM | 43.53 | 1526.01 | 4.59 | 3.88 | So what happens if I completely… |
-| DRIVE | 0.46 | 1532.80 | 9.56 | 1.19 | We start a fresh driving client… |
-| DRIVE | 11.21 | 1543.59 | 5.57 | 7.22 | Watch the speed. When the client… |
-| EVIDENCE | 0.59 | 1562.59 | 17.91 | 5.09 | The Root journal now supplies the… |
-| EVIDENCE | 23.59 | 1585.59 | 16.78 | 1.24 | That concludes the third part. The… |
-| EVIDENCE | 41.61 | 1603.61 | 3.82 | 3.57 | Let’s bring the three parts of… |
-| SUMMARY | 1.01 | 1612.01 | 20.56 | 1.48 | We have seen three related aspects… |
-| SUMMARY | 23.05 | 1634.05 | 25.07 | 1.47 | The practical aim of Auto Apps… |
-| SUMMARY | 49.59 | 1660.59 | 6.21 | 3.68 | Next slide, please. Which of these… |
-| SUMMARY | 59.48 | 1670.48 | 16.64 | 1.28 | Consider, for example, AI-supported assistance systems… |
-| SUMMARY | 77.40 | 1688.40 | 18.38 | 1.46 | Imagine an AI agent organizing the… |
-| SUMMARY | 97.24 | 1708.24 | 5.75 | 1.39 | Does that sound familiar? That’s exactly… |
-| SUMMARY | 104.38 | 1715.38 | 14.99 | 1.18 | For the robot, I’d want a… |
-| SUMMARY | 120.55 | 1731.55 | 22.36 | 1.57 | You can ask similar questions about… |
-| SUMMARY | 144.48 | 1755.48 | 18.25 | 1.50 | That’s where I see an opportunity… |
-| SUMMARY | 164.23 | 1775.23 | 7.00 | 3.55 | Next slide, please. I’d like to… |
-| SUMMARY | 174.78 | 1785.78 | 15.79 | 1.21 | Imagine that tomorrow we change the… |
-| SUMMARY | 191.78 | 1802.78 | 16.93 | 1.54 | The project includes application source code,… |
-| SUMMARY | 210.25 | 1821.25 | 23.17 | 1.31 | Earlier, I derived a configuration from… |
-| SUMMARY | 234.73 | 1845.73 | 8.74 | 1.59 | In our second demo, we’ll open… |
-| SUMMARY | 245.06 | 1856.06 | 10.95 | 1.55 | The useful outcome of today’s experiment… |
-| SUMMARY | 257.56 | 1868.56 | 3.97 | 3.62 | Next slide, please. Let me finish… |
-| SUMMARY | 265.15 | 1876.15 | 17.04 | 1.62 | With these examples, I’ve shown you… |
-| SUMMARY | 283.81 | 1894.81 | 11.72 | 1.54 | Because practical experience and collaborative development… |
-| SUMMARY | 297.07 | 1908.07 | 24.49 | 1.51 | For example, you can also have… |
-| SUMMARY | 323.07 | 1934.07 | 18.79 | 1.64 | Here’s where I’d start. Leave the… |
-| SUMMARY | 343.50 | 1954.50 | 14.42 | 1.19 | Try Auto Apps for yourself. Pick… |
-| SUMMARY | 359.11 | 1970.11 | 0.65 | 1.24 | Thank you.… |
+| Chapter | MP3 | In clip | Client clock | Source gap (s) | Added (s) | First words |
+|---|---:|---:|---:|---:|---:|---|
+| INTRO | 00:00.06 | 00:00.06 | — | 2.830 | 0 | Welcome to the Auto Apps demo… |
+| INTRO | 00:05.36 | 00:05.36 | — | 0.520 | 0 | Embedded systems are now powerful enough… |
+| INTRO | 00:22.37 | 00:22.37 | — | 0.730 | 0 | This changes the technical challenges. We… |
+| INTRO | 00:47.39 | 00:47.39 | — | 0.910 | 0 | “Auto Apps” is a small-scale model… |
+| INTRO | 00:53.04 | 00:53.04 | — | 0.550 | 0 | We have divided the presentation of… |
+| INTRO | 00:57.84 | 00:57.84 | — | 0.620 | 0 | First, I will demonstrate the user… |
+| INTRO | 01:07.55 | 01:07.55 | — | 0.620 | 0 | In the second part, I’ll introduce… |
+| INTRO | 01:21.37 | 01:21.37 | — | 0.950 | 0 | In the third part, I’ll highlight… |
+| INTRO | 01:29.1 | 01:29.1 | — | 0.680 | 0 | Finally, I’ll place the Auto Apps… |
+| INTRO | 01:36.46 | 01:36.46 | — | 4.150 | 0 | Next slide, please.… |
+| INTRO | 01:41.67 | 01:41.67 | — | 0.960 | 0 | Before we begin the program, I’d… |
+| INTRO | 01:48.52 | 01:48.52 | — | 0.710 | 0 | The platform on which the Auto… |
+| INTRO | 02:19.04 | 02:19.04 | — | 0.820 | 0 | To separate safety-critical and non-critical applications,… |
+| INTRO | 02:26.39 | 02:26.39 | — | 0.680 | 0 | “Root,” shown in red on the… |
+| INTRO | 02:53.86 | 02:53.86 | — | 3.380 | 0 | I’ll now switch to the live… |
+| CLIENT_START | 02:59.71 | 00:00.61 | 00:00.61 | 0.870 | 0 | The Root supervisor now launches the… |
+| CLIENT_START | 03:07.06 | 00:07.96 | 00:07.96 | 1.000 | 0 | For most of this session, I’ll… |
+| CLIENT_START | 03:22.23 | 00:23.13 | 00:23.13 | 0.670 | 0 | Some of you will recognize the… |
+| CLIENT_START | 03:38.17 | 00:39.07 | 00:39.07 | 0.620 | 0 | Below the station, title and volume… |
+| CLIENT_START | 04:11.9 | 01:12.8 | 01:12.8 | 0.820 | 0 | I start with the vehicle parked… |
+| CLIENT_START | 04:20.24 | 01:21.14 | 01:21.14 | 0.660 | 0 | Now I switch to FAST mode.… |
+| CLIENT_START | 04:35.08 | 01:35.98 | 01:35.98 | 1.050 | 0 | Using the Interference Monitor, we can… |
+| CLIENT_START | 04:50.2 | 01:51.1 | 01:51.1 | 0.610 | 0 | Look at CPU share in the… |
+| CLIENT_START | 05:01.89 | 02:02.79 | 02:02.79 | 0.970 | 0 | In FAST mode, the Engine requests… |
+| CLIENT_START | 05:12.19 | 02:13.09 | 02:13.09 | 0.620 | 0 | If decoding takes too long, the… |
+| CLIENT_START | 05:26.27 | 02:27.17 | 02:27.17 | 0.760 | 0 | I’ve also implemented video playback in… |
+| CLIENT_START | 05:33.87 | 02:34.77 | 02:34.77 | 0.760 | 0 | What at first glance appears to… |
+| CLIENT_START | 05:56.05 | 02:56.95 | 02:56.95 | 1.130 | 0 | With the radio, we saw how… |
+| CLIENT_START | 06:15.12 | 03:16.02 | 03:16.02 | 0.590 | 0 | Watch what happens when I accelerate.… |
+| CLIENT_START | 06:25.15 | 03:26.05 | 03:26.05 | 0.880 | 0 | When the speed drops below thirty,… |
+| CLIENT_START | 06:37.93 | 03:38.83 | 03:38.83 | 0.630 | 0 | I stop and park, establishing a… |
+| CLIENT_START | 06:46.08 | 03:46.98 | 03:46.98 | 0.450 | 0 | Let’s look at a slide showing… |
+| CLIENT_START | 06:50.46 | 03:51.36 | 03:51.36 | 0.600 | 0 | The diagram shows three roles. The… |
+| CLIENT_START | 07:15.55 | 04:16.45 | 04:16.45 | 0.630 | 0 | The video frames came from Multimedia.… |
+| CLIENT_START | 07:29.72 | 04:30.62 | 04:30.62 | 3.880 | 0 | Let’s return to the demo.… |
+| CLIENT_START | 07:34.96 | 04:35.86 | 04:35.86 | 0.830 | 0 | I request reverse. Watch the speed… |
+| CLIENT_START | 07:39.6 | 04:40.5 | 04:40.5 | 0.800 | 0 | The Controller limits reverse speed. The… |
+| CLIENT_START | 07:46.94 | 04:47.84 | 04:47.84 | 0.940 | 0 | PA STOP is latched. The vehicle… |
+| CLIENT_START | 07:55.4 | 04:56.3 | 04:56.3 | 0.870 | 0 | I am trying to reverse again.… |
+| CLIENT_START | 08:07.32 | 05:08.22 | 05:08.22 | 1.060 | 0 | I acknowledge standstill, then request forward… |
+| CLIENT_START | 08:11.89 | 05:12.79 | 05:12.79 | 0.450 | 0 | As we move away, the inhibit… |
+| CLIENT_START | 08:28.33 | 05:29.23 | 05:29.23 | 0.640 | 0 | That concludes the first part. In… |
+| CLIENT_START | 08:50.77 | 05:51.67 | 05:51.67 | 0.580 | 0 | The parking example leaves us with… |
+| CLIENT_START | 09:06.47 | 06:07.37 | 06:07.37 | 0.430 | 0 | Back to the systems engineer’s perspective.… |
+| CLIENT_START | 09:23.79 | 06:24.69 | 06:24.69 | 0.960 | 0 | Let’s look at a slide that… |
+| CLIENT_START | 09:29.44 | 06:30.34 | 06:30.34 | 0.680 | 0 | Consider a periodic job requiring forty… |
+| CLIENT_START | 09:54.63 | 06:55.53 | 06:55.53 | 1.050 | 0 | Let’s return to the demo and… |
+| CLIENT_START | 09:59.49 | 07:00.39 | 07:00.39 | 0.560 | 0 | The demo now authenticates automatically to… |
+| CONTROLLER_PIN | 10:04.39 | 00:00.49 | 07:05.29 | 0.660 | 0 | Here is the detailed Controller CPU… |
+| CONTROLLER_PIN | 10:25.61 | 00:21.71 | 07:26.51 | 0.560 | 0 | Let’s look at a slide that… |
+| CONTROLLER_PIN | 10:33.28 | 00:29.38 | 07:34.18 | 0.800 | 0 | The parking example illustrates a more… |
+| CONTROLLER_PIN | 11:07.78 | 01:03.88 | 08:08.68 | 0.940 | 0 | Next slide, please. Let’s see which… |
+| CONTROLLER_PIN | 11:13.69 | 01:09.79 | 08:14.59 | 0.630 | 0 | That brings us to the Resource… |
+| CONTROLLER_PIN | 11:34.83 | 01:30.93 | 08:35.73 | 0.860 | 0 | Let’s return to the demo and… |
+| CONTROLLER_PIN | 11:38.93 | 01:35.03 | 08:39.83 | 0.240 | 0 | The Resource Guard is initially read-only.… |
+| TUNING_PIN | 11:49.43 | 00:00.33 | 08:50.33 | 0.920 | 0 | Tuning is now unlocked. The local… |
+| TUNING_PIN | 12:04.41 | 00:15.31 | 09:05.31 | 0.770 | 0 | So we can vary the workload… |
+| TUNING_PIN | 12:12.41 | 00:23.31 | 09:13.31 | 0.740 | 0 | This is our presentation baseline. The… |
+| TUNING_PIN | 12:21.23 | 00:32.13 | 09:22.13 | 0.650 | 0 | I raise Multimedia’s peak CPU budget… |
+| TUNING_PIN | 12:40.65 | 00:51.55 | 09:41.55 | 0.610 | 0 | We’re five milliseconds short in every… |
+| TUNING_PIN | 12:49.48 | 01:00.38 | 09:50.38 | 0.820 | 0 | Let’s put the three configurations on… |
+| CPU | 12:53.57 | 00:00.67 | 09:54.47 | 0.630 | 0 | Here is the experiment. A uses… |
+| CPU | 13:21.75 | 00:28.85 | 10:22.65 | 0.830 | 0 | Let’s return to the demo for… |
+| CPU | 13:25.24 | 00:32.34 | 10:26.14 | 0.620 | 0 | The live monitor is back. We… |
+| CPU | 13:33.24 | 00:40.34 | 10:34.14 | 0.670 | 7 | Idle is a scheduling mode. It… |
+| CPU | 13:50.58 | 01:04.68 | 10:58.48 | 0.950 | 0 | Let’s see the figures on a… |
+| CPU | 13:53.39 | 01:07.49 | 11:01.29 | 0.900 | 0 | Here’s our baseline. Look at the… |
+| CPU | 13:58.8 | 01:12.9 | 11:06.7 | 0.810 | 0 | Back to the demo.… |
+| CPU | 14:00.59 | 01:14.69 | 11:08.49 | 0.650 | 0 | In the monitor, I change QM… |
+| CPU | 14:08.88 | 01:22.98 | 11:16.78 | 0.690 | 0 | Thirty-one is a relative scheduling weight.… |
+| CPU | 14:17.71 | 01:31.81 | 11:25.61 | 0.460 | 0 | The second window holds workload and… |
+| CPU | 14:36.96 | 01:51.06 | 11:44.86 | 0.910 | 0 | Let’s compare the two runs on… |
+| CPU | 14:40.53 | 01:54.63 | 11:48.43 | 0.790 | 0 | Compare CPU share, work misses and… |
+| CPU | 14:50.76 | 02:04.86 | 11:58.66 | 0.910 | 0 | Let’s return to the demo and… |
+| CPU | 14:55.13 | 02:09.23 | 12:03.03 | 0.690 | 0 | For the third experiment I change… |
+| CPU | 15:10.01 | 02:24.11 | 12:17.91 | 0.960 | 0 | The workload stays the same. Direct… |
+| CPU | 15:19.42 | 02:33.52 | 12:27.32 | 0.650 | 0 | Containers alone do not provide temporal… |
+| CPU | 15:45.81 | 02:59.91 | 12:53.71 | 1.050 | 0 | Let’s look at the results of… |
+| CPU | 15:50.68 | 03:04.78 | 12:58.58 | 0.690 | 0 | Compare all three windows: work misses,… |
+| CPU | 16:02.71 | 03:16.81 | 13:10.61 | 0.650 | 0 | The comparison between A and B… |
+| CPU | 16:18.63 | 03:32.73 | 13:26.53 | 0.920 | 0 | Let’s return to the demo.… |
+| MUTEX | 16:21.42 | 00:00.52 | 13:29.32 | 0.580 | 0 | We slow down and park with… |
+| MUTEX | 16:31.39 | 00:10.49 | 13:39.29 | 0.920 | 0 | Let’s look at a slide showing… |
+| MUTEX | 16:36.54 | 00:15.64 | 13:44.44 | 0.750 | 0 | Imagine two people with separate computers… |
+| MUTEX | 17:02.17 | 00:41.27 | 14:10.07 | 1.090 | 0 | Let’s return to the demo and… |
+| MUTEX | 17:06.31 | 00:45.41 | 14:14.21 | 0.880 | 0 | Here’s the Shared Mutex view. Both… |
+| MUTEX | 17:13.79 | 00:52.89 | 14:21.69 | 0.660 | 0 | I enable blocking mode for both… |
+| MUTEX | 17:40.41 | 01:19.51 | 14:48.31 | 0.970 | 0 | I switch Engine to timed mode… |
+| MUTEX | 18:05.42 | 01:44.52 | 15:13.32 | 0.590 | 0 | I remove both lock dependencies and… |
+| MUTEX | 18:19.68 | 01:58.78 | 15:27.58 | 1.000 | 0 | Think back to the off-CPU time… |
+| MUTEX | 18:35.08 | 02:14.18 | 15:42.98 | 0.580 | 0 | If a colleague wanted to reproduce… |
+| PROFILES | 18:42.72 | 00:00.62 | 15:50.62 | 0.770 | 0 | The resource settings are confirmed. I… |
+| PROFILES | 19:00.06 | 00:17.96 | 16:07.96 | 0.890 | 0 | I reload the original baseline. The… |
+| PROFILES | 19:21.94 | 00:39.84 | 16:29.84 | 0.730 | 0 | Finally I reload the isolated profile.… |
+| PROFILES | 19:41.26 | 00:59.16 | 16:49.16 | 0.910 | 0 | That concludes the second part. We… |
+| PROFILES | 20:02.82 | 01:20.72 | 17:10.72 | 0.510 | 0 | For the third part I’d like… |
+| PROFILES | 20:11.64 | 01:29.54 | 17:19.54 | 0.680 | 0 | Let’s look at a slide showing… |
+| DEPLOYMENT | 20:17.02 | 00:00.92 | 17:24.92 | 0.740 | 0 | Under the hood, Engine, Sensors and… |
+| DEPLOYMENT | 20:51.88 | 00:35.78 | 17:59.78 | 0.710 | 0 | Next slide, please. What happens to… |
+| DEPLOYMENT | 20:58.38 | 00:42.28 | 18:06.28 | 0.580 | 0 | One dependency deserves particular attention: the… |
+| DEPLOYMENT | 21:25.64 | 01:09.54 | 18:33.54 | 0.910 | 0 | Let’s return to the demo. This… |
+| ROOT | 21:31.8 | 00:00.7 | 18:39.7 | 0.690 | 0 | Here are the containers running in… |
+| QM | 21:43.91 | 00:00.81 | 18:51.81 | 0.590 | 0 | And here are the containers inside… |
+| QM | 22:06.63 | 00:23.53 | 19:14.53 | 0.980 | 0 | From Root, I can target just… |
+| QM | 22:19.07 | 00:35.97 | 19:26.97 | 0.940 | 0 | So what happens if I completely… |
+| DRIVE | 22:25.3 | 00:00.7 | 19:33.2 | 0.580 | 0 | We start a fresh driving client… |
+| DRIVE | 22:35.44 | 00:10.84 | 19:43.34 | 0.590 | 0 | Watch the speed. When the client… |
+| EVIDENCE | 22:51.44 | 00:00.34 | — | 1.090 | 0 | The Root journal now supplies the… |
+| EVIDENCE | 23:10.44 | 00:19.34 | — | 0.610 | 0 | That concludes the third part. The… |
+| EVIDENCE | 23:27.83 | 00:36.73 | — | 0.850 | 0 | Let’s bring the three parts of… |
+| SUMMARY | 23:33.23 | 00:00.73 | — | 0.900 | 0 | We have seen three related aspects… |
+| SUMMARY | 23:54.69 | 00:22.19 | — | 0.920 | 0 | The practical aim of Auto Apps… |
+| SUMMARY | 24:20.68 | 00:48.18 | — | 0.680 | 0 | Next slide, please. Which of these… |
+| SUMMARY | 24:27.57 | 00:55.07 | — | 0.650 | 0 | Consider, for example, AI-supported assistance systems… |
+| SUMMARY | 24:44.86 | 01:12.36 | — | 0.930 | 0 | Imagine an AI agent organizing the… |
+| SUMMARY | 25:04.17 | 01:31.67 | — | 0.840 | 0 | Does that sound familiar? That’s exactly… |
+| SUMMARY | 25:10.76 | 01:38.26 | — | 0.600 | 0 | For the robot, I’d want a… |
+| SUMMARY | 25:26.35 | 01:53.85 | — | 0.890 | 0 | You can ask similar questions about… |
+| SUMMARY | 25:49.6 | 02:17.1 | — | 0.920 | 0 | That’s where I see an opportunity… |
+| SUMMARY | 26:08.77 | 02:36.27 | — | 0.550 | 0 | Next slide, please. I’d like to… |
+| SUMMARY | 26:16.32 | 02:43.82 | — | 0.580 | 0 | Imagine that tomorrow we change the… |
+| SUMMARY | 26:32.69 | 03:00.19 | — | 0.940 | 0 | The project includes application source code,… |
+| SUMMARY | 26:50.56 | 03:18.06 | — | 0.760 | 0 | Earlier, I derived a configuration from… |
+| SUMMARY | 27:14.49 | 03:41.99 | — | 0.960 | 0 | In our second demo, we’ll open… |
+| SUMMARY | 27:24.19 | 03:51.69 | — | 0.970 | 0 | The useful outcome of today’s experiment… |
+| SUMMARY | 27:36.11 | 04:03.61 | — | 0.620 | 0 | Next slide, please. Let me finish… |
+| SUMMARY | 27:40.7 | 04:08.2 | — | 0.990 | 0 | With these examples, I’ve shown you… |
+| SUMMARY | 27:58.73 | 04:26.23 | — | 0.910 | 0 | Because practical experience and collaborative development… |
+| SUMMARY | 28:11.36 | 04:38.86 | — | 0.960 | 0 | For example, you can also have… |
+| SUMMARY | 28:36.81 | 05:04.31 | — | 1.030 | 0 | Here’s where I’d start. Leave the… |
+| SUMMARY | 28:56.63 | 05:24.13 | — | 0.640 | 0 | Try Auto Apps for yourself. Pick… |
+| SUMMARY | 29:11.69 | 05:39.19 | — | 0.596 | 0 | Thank you.… |

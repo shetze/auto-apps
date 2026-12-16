@@ -74,7 +74,7 @@
             <mxPoint x="374" y="229" as="targetPoint" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="18" value="A: SET AutoLoad = 1" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+        <mxCell id="18" value="U: SET AutoLoad = 1" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
           <mxGeometry x="168.31" y="206.07" width="147.38" height="19.86" as="geometry" />
         </mxCell>
         <mxCell id="19" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=1;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">

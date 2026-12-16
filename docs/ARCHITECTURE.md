@@ -39,6 +39,11 @@ Freedom from Interference (FFI), worst-case timing guarantees, an ASIL/SIL
 classification or a certified safety architecture. Root and QM refer to
 runtime placement, not to the certification status of these applications.
 
+For product scope, see the [Red Hat In-Vehicle OS overview](https://www.redhat.com/en/resources/in-vehicle-operating-system-detail).
+It describes a noncontainerized ASIL execution space. The AutoSD demo
+runs Engine, Sensors and Controller in Root containers, so their placement
+cannot be used as evidence of that product configuration.
+
 ## 2. Deployment: Root and QM execution domains
 
 ![UML deployment diagram](diagrams/01-deployment.svg)
@@ -127,16 +132,17 @@ separate physical connections.
 
 | Service / client | Service or client ID | Methods / events relevant to the demo |
 | --- | --- | --- |
-| Multimedia (Radio) | `0x1000` | Radio play, volume and station methods `0x0001`–`0x0005`; camera-active lease `0x0006`; video catalog/control `0x0007`, frames `0x8006` / `0x400a`; metadata group `0x4001`; health `0x8005` / `0x4004` |
+| Multimedia (Radio) | `0x1000` | Slide requests `0x0009`, radio play, volume and station methods `0x0001`–`0x0005`; camera-active lease `0x0006`; video catalog/control `0x0007`, frames `0x8006` / `0x400a`; metadata group `0x4001`; health `0x8005` / `0x4004` |
 | Engine | `0x1001` | Reverse GET `0x0001`; mode SET `0x0003` (Controller only); motion `0x8005` / `0x400b`; reverse `0x8001` / `0x4002`; mode `0x8003` and hold `0x8004` / `0x4008`; health `0x8002` / `0x4003` |
-| Multimedia client | client `0x1002` | Radio requests, drive requests via Controller; mode, metadata, health, video, camera and Controller subscriptions |
+| Multimedia client | client `0x1002` | Radio requests, drive requests via Controller; ATV1 motion, metadata, health, video, camera and Controller subscriptions |
 | Sensors | `0x1003` | Camera `0x8001` / `0x4005`; ultrasonic `0x8002` / `0x4006`; camera status `0x8003` / `0x4007`; health `0x8004` / `0x4009` |
-| Controller | `0x1004` | SET `0x0001`; profile `0x0002`; drive `0x0003`; status FIELD `0x8010` / `0x4010` |
+| Controller | `0x1004` | SET `0x0001`; profile `0x0002`; drive `0x0003`, measurements `0x0004`, PAS1 `0x8011` / `0x4011`; status FIELD `0x8010` / `0x4010` |
 | QM resource proxy | `0x1005` | Apply / resource query `0x0001` |
 
 Engine, Multimedia and Sensors also implement `DEMO_TUNE_METHOD_ID=0x0008`
 for workload GET/SET. Health is separate from application data so a
 subscriber to reverse state does not implicitly consume CPU diagnostics.
+The client and server both receive ATV1. The server still uses mode for reverse volume.
 Camera frames use the reliable event interface defined by the Sensors
 protocol; in this deployment middleware uses its local IPC configuration.
 
@@ -199,6 +205,10 @@ for the exact message layouts.
 
 ## 4. Client journey state machine and Engine workload model
 
+The [supervision diagram](VEHICLE-DYNAMICS.md#startup-and-departure) shows
+who can request movement, which component authorizes it and where lease
+expiry is enforced. The journey diagram below describes the UI timer only.
+
 ![UML state machine for the automatic client journey](diagrams/05-engine-state.svg)
 
 [Editable draw.io client journey state machine](diagrams/05-engine-state.drawio)
@@ -251,16 +261,16 @@ OFF for both Engine and Multimedia. RT defaults to SCHED_OTHER (priority 0),
 with bounded Engine priority 1–5 only when permitted and with CAP_SYS_NICE.
 
 The interactive client can additionally act as an uncontrolled process in the
-same Multimedia container. Its optional CPU workers run as ordinary process
+separate QM client container. Its optional CPU workers run as ordinary process
 threads; a separate RAM worker faults in anonymous private pages with no
 synthetic headroom check or total allocation ceiling. Neither worker changes
 service budgets, cgroup settings, scheduling policy or saved profiles.
 The requested CPU steps are bounded by the client's allowed CPUs at each
 increase, while actual process CPU is measured independently. The memory
 rate is bounded, but total memory is not. Service-local safety/headroom checks
-cannot prevent memory pressure created by this other process. The common
-container and ancestor QM limits still govern both client and service;
-which processes die under OOM depends on actual kernel and runtime policy.
+cannot prevent memory pressure created by this other process. Each container has its own unit limits.
+Both share the ancestor QM limits and compete for its resources. The kernel may
+select a victim in either container under QM-wide memory pressure.
 See [CLIENT-LOAD.md](CLIENT-LOAD.md).
 
 ### 4.2 Cross-partition synchronization: shared mutex

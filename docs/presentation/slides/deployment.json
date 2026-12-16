@@ -15,7 +15,7 @@
     {
       "title": "QM (qmc / crun)",
       "lines": [
-        "Podman: Multimedia",
+        "Separate client and server",
         "vSomeIP router in QM",
         "Native QM resource agent"
       ]

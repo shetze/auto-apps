@@ -1,5 +1,5 @@
 {
-  "schema_version": 4,
+  "schema_version": 5,
   "chapters": [
     {
       "chapter": "INTRO",
@@ -7,112 +7,142 @@
       "audio_file": "00-INTRO.m4a",
       "nominal_start_seconds_from_D": null,
       "nominal_slot_seconds": null,
-      "prepared_audio_duration_seconds": 193,
+      "prepared_audio_duration_seconds": 179.1,
       "paragraphs": [
         {
           "text": "Welcome to the Auto Apps demo session!",
           "offset_seconds_in_chapter": 0.06,
           "source_start_seconds": 0.06,
           "measured_speech_seconds": 2.47,
-          "pause_after_seconds": 4.83
+          "pause_after_seconds": 2.83,
+          "source_gap_seconds": 2.83,
+          "added_pause_seconds": 0
         },
         {
           "text": "Embedded systems are now powerful enough to run intelligent assistance and increasingly autonomous applications. At the same time, functions that used to require dedicated control units are being shifted to shared, high-performance computing platforms.",
-          "offset_seconds_in_chapter": 7.36,
-          "source_start_seconds": 7.36,
+          "offset_seconds_in_chapter": 5.36,
+          "source_start_seconds": 5.36,
           "measured_speech_seconds": 16.49,
-          "pause_after_seconds": 1.52
+          "pause_after_seconds": 0.52,
+          "source_gap_seconds": 0.52,
+          "added_pause_seconds": 0
         },
         {
           "text": "This changes the technical challenges. We aim for close collaboration between functions, but must not allow one function to interfere with another to the point that its requirements are no longer met. In a software-defined vehicle, infotainment and driving functions require access to the same computing platform, yet their requirements regarding timing and reliability can vary greatly.",
-          "offset_seconds_in_chapter": 25.37,
-          "source_start_seconds": 25.37,
+          "offset_seconds_in_chapter": 22.37,
+          "source_start_seconds": 22.37,
           "measured_speech_seconds": 24.29,
-          "pause_after_seconds": 1.73
+          "pause_after_seconds": 0.73,
+          "source_gap_seconds": 0.73,
+          "added_pause_seconds": 0
         },
         {
           "text": "“Auto Apps” is a small-scale model for the practical investigation of this problem.",
-          "offset_seconds_in_chapter": 51.39,
-          "source_start_seconds": 51.39,
+          "offset_seconds_in_chapter": 47.39,
+          "source_start_seconds": 47.39,
           "measured_speech_seconds": 4.74,
-          "pause_after_seconds": 1.91
+          "pause_after_seconds": 0.91,
+          "source_gap_seconds": 0.91,
+          "added_pause_seconds": 0
         },
         {
           "text": "We have divided the presentation of Auto Apps into four parts:",
-          "offset_seconds_in_chapter": 58.04,
-          "source_start_seconds": 58.04,
+          "offset_seconds_in_chapter": 53.04,
+          "source_start_seconds": 53.04,
           "measured_speech_seconds": 4.25,
-          "pause_after_seconds": 1.55
+          "pause_after_seconds": 0.55,
+          "source_gap_seconds": 0.55,
+          "added_pause_seconds": 0
         },
         {
           "text": "First, I will demonstrate the user interface and the Interference Monitor. We’ll also learn about the communication and command flows between the components.",
-          "offset_seconds_in_chapter": 63.84,
-          "source_start_seconds": 63.84,
+          "offset_seconds_in_chapter": 57.84,
+          "source_start_seconds": 57.84,
           "measured_speech_seconds": 9.09,
-          "pause_after_seconds": 1.62
+          "pause_after_seconds": 0.62,
+          "source_gap_seconds": 0.62,
+          "added_pause_seconds": 0
         },
         {
           "text": "In the second part, I’ll introduce the controller, which can be used to examine and modify the details of the system configuration. I’ll conduct three experiments that illustrate how these configuration settings interact.",
-          "offset_seconds_in_chapter": 74.55,
-          "source_start_seconds": 74.55,
+          "offset_seconds_in_chapter": 67.55,
+          "source_start_seconds": 67.55,
           "measured_speech_seconds": 13.2,
-          "pause_after_seconds": 1.62
+          "pause_after_seconds": 0.62,
+          "source_gap_seconds": 0.62,
+          "added_pause_seconds": 0
         },
         {
           "text": "In the third part, I’ll highlight a few details at the system level and conduct one final radical experiment.",
-          "offset_seconds_in_chapter": 89.37,
-          "source_start_seconds": 89.37,
+          "offset_seconds_in_chapter": 81.37,
+          "source_start_seconds": 81.37,
           "measured_speech_seconds": 6.78,
-          "pause_after_seconds": 1.95
+          "pause_after_seconds": 0.95,
+          "source_gap_seconds": 0.95,
+          "added_pause_seconds": 0
         },
         {
           "text": "Finally, I’ll place the Auto Apps demo in a broader context and provide an outlook on possible next steps.",
-          "offset_seconds_in_chapter": 98.1,
-          "source_start_seconds": 98.1,
+          "offset_seconds_in_chapter": 89.1,
+          "source_start_seconds": 89.1,
           "measured_speech_seconds": 6.68,
-          "pause_after_seconds": 1.68
+          "pause_after_seconds": 0.68,
+          "source_gap_seconds": 0.68,
+          "added_pause_seconds": 0
         },
         {
           "text": "Next slide, please.",
-          "offset_seconds_in_chapter": 106.46,
-          "source_start_seconds": 106.46,
+          "offset_seconds_in_chapter": 96.46,
+          "source_start_seconds": 96.46,
           "measured_speech_seconds": 1.06,
-          "pause_after_seconds": 4.15
+          "pause_after_seconds": 4.15,
+          "source_gap_seconds": 4.15,
+          "added_pause_seconds": 0
         },
         {
           "text": "Before we begin the program, I’d like to briefly introduce the architecture of our Auto Apps demo.",
-          "offset_seconds_in_chapter": 111.67,
-          "source_start_seconds": 111.67,
+          "offset_seconds_in_chapter": 101.67,
+          "source_start_seconds": 101.67,
           "measured_speech_seconds": 5.89,
-          "pause_after_seconds": 1.96
+          "pause_after_seconds": 0.96,
+          "source_gap_seconds": 0.96,
+          "added_pause_seconds": 0
         },
         {
           "text": "The platform on which the Auto Apps demo runs is AutoSD from the CentOS Automotive SIG. AutoSD is the upstream project for the Red Hat In-Vehicle Operating System. Built on Red Hat Enterprise Linux, the In-Vehicle Operating System is certified as a Safety Element out of Context under ISO 26262 to support ASIL B applications on specified hardware. That certification does not extend to our AutoSD demo.",
-          "offset_seconds_in_chapter": 119.52,
-          "source_start_seconds": 119.52,
+          "offset_seconds_in_chapter": 108.52,
+          "source_start_seconds": 108.52,
           "measured_speech_seconds": 29.81,
-          "pause_after_seconds": 1.71
+          "pause_after_seconds": 0.71,
+          "source_gap_seconds": 0.71,
+          "added_pause_seconds": 0
         },
         {
           "text": "To separate safety-critical and non-critical applications, the system is divided into two partitions.",
-          "offset_seconds_in_chapter": 151.04,
-          "source_start_seconds": 151.04,
+          "offset_seconds_in_chapter": 139.04,
+          "source_start_seconds": 139.04,
           "measured_speech_seconds": 6.53,
-          "pause_after_seconds": 1.82
+          "pause_after_seconds": 0.82,
+          "source_gap_seconds": 0.82,
+          "added_pause_seconds": 0
         },
         {
           "text": "“Root,” shown in red on the left, contains the engine, sensors, and control systems. “QM,” shown in blue on the right, encompasses the infotainment system and the shared SOME/IP router. Both domains share a Linux kernel and the hardware. We will examine cooperation, resource conflicts, and local fallback behavior. This is a technical experiment, not a certified vehicle control system.",
-          "offset_seconds_in_chapter": 159.39,
-          "source_start_seconds": 159.39,
+          "offset_seconds_in_chapter": 146.39,
+          "source_start_seconds": 146.39,
           "measured_speech_seconds": 26.79,
-          "pause_after_seconds": 1.68
+          "pause_after_seconds": 0.68,
+          "source_gap_seconds": 0.68,
+          "added_pause_seconds": 0
         },
         {
           "text": "I’ll now switch to the live demo.",
-          "offset_seconds_in_chapter": 187.86,
-          "source_start_seconds": 187.86,
+          "offset_seconds_in_chapter": 173.86,
+          "source_start_seconds": 173.86,
           "measured_speech_seconds": 1.86,
-          "pause_after_seconds": 3.28
+          "pause_after_seconds": 3.38,
+          "source_gap_seconds": 3.38,
+          "added_pause_seconds": 0
         }
       ],
       "leading_silence_seconds": 0.06
@@ -121,755 +151,943 @@
       "chapter": "CLIENT_START",
       "file": "01-CLIENT_START.txt",
       "audio_file": "01-CLIENT_START.m4a",
-      "nominal_start_seconds_from_D": 0,
-      "nominal_slot_seconds": 534,
-      "prepared_audio_duration_seconds": 534,
+      "nominal_start_seconds_from_D": 0.0,
+      "nominal_slot_seconds": 424.8,
+      "prepared_audio_duration_seconds": 424.8,
       "paragraphs": [
         {
           "text": "The Root supervisor now launches the multimedia client in QM. The demo starts automatically.",
-          "offset_seconds_in_chapter": 0.46,
-          "source_start_seconds": 193.71,
+          "offset_seconds_in_chapter": 0.61,
+          "source_start_seconds": 179.71,
           "measured_speech_seconds": 6.48,
-          "pause_after_seconds": 3.7
+          "pause_after_seconds": 0.87,
+          "source_gap_seconds": 0.87,
+          "added_pause_seconds": 0
         },
         {
           "text": "For most of this session, I’ll be navigating within the user interface of this multimedia client. We deliberately chose not to include a polished graphical user interface. This demo is about technology, not aesthetics.",
-          "offset_seconds_in_chapter": 10.64,
-          "source_start_seconds": 202.06,
+          "offset_seconds_in_chapter": 7.96,
+          "source_start_seconds": 187.06,
           "measured_speech_seconds": 14.17,
-          "pause_after_seconds": 4.03
+          "pause_after_seconds": 1.0,
+          "source_gap_seconds": 1.0,
+          "added_pause_seconds": 0
         },
         {
           "text": "Some of you will recognize the look and feel of this simple radio simulation. It comes from Alexander Larsson’s demo for vSomeIP communication between Root and QM. The Auto Apps demo is a further development of that original idea.",
-          "offset_seconds_in_chapter": 28.84,
-          "source_start_seconds": 218.23,
+          "offset_seconds_in_chapter": 23.13,
+          "source_start_seconds": 202.23,
           "measured_speech_seconds": 15.27,
-          "pause_after_seconds": 3.19
+          "pause_after_seconds": 0.67,
+          "source_gap_seconds": 0.67,
+          "added_pause_seconds": 0
         },
         {
           "text": "Below the station, title and volume is the status bar. On the far left we see the driving mode and actual speed. I can request slow or fast forward motion, halt, park, or reverse. The Engine calculates the speed using a physical model. Next comes the command. Normally I enter it on the keyboard. Today the commands come from a script. You can follow its progress on the right. In between, we see the status of the Engine, Sensors and radio.",
-          "offset_seconds_in_chapter": 47.3,
-          "source_start_seconds": 235.17,
+          "offset_seconds_in_chapter": 39.07,
+          "source_start_seconds": 218.17,
           "measured_speech_seconds": 33.11,
-          "pause_after_seconds": 3.05
+          "pause_after_seconds": 0.62,
+          "source_gap_seconds": 0.62,
+          "added_pause_seconds": 0
         },
         {
           "text": "I start with the vehicle parked and drive off in SLOW mode. Watch the speed increase as the vehicle accelerates.",
-          "offset_seconds_in_chapter": 83.46,
-          "source_start_seconds": 269.9,
+          "offset_seconds_in_chapter": 72.8,
+          "source_start_seconds": 251.9,
           "measured_speech_seconds": 7.52,
-          "pause_after_seconds": 6.48
+          "pause_after_seconds": 0.82,
+          "source_gap_seconds": 0.82,
+          "added_pause_seconds": 0
         },
         {
           "text": "Now I switch to FAST mode. The Engine worker requires twice as much processor time. It shares a core with the Multimedia worker. If the simulated radio decoder takes too long, the letters in the song title start to get jumbled.",
-          "offset_seconds_in_chapter": 97.46,
-          "source_start_seconds": 282.24,
+          "offset_seconds_in_chapter": 81.14,
+          "source_start_seconds": 260.24,
           "measured_speech_seconds": 14.18,
-          "pause_after_seconds": 7.82
+          "pause_after_seconds": 0.66,
+          "source_gap_seconds": 0.66,
+          "added_pause_seconds": 0
         },
         {
           "text": "Using the Interference Monitor, we can check what happened. This monitor is the first major extension of the simple radio application. For now, let’s focus on the first column, Engine, and the last column, Multimedia.",
-          "offset_seconds_in_chapter": 119.46,
-          "source_start_seconds": 300.08,
+          "offset_seconds_in_chapter": 95.98,
+          "source_start_seconds": 275.08,
           "measured_speech_seconds": 14.07,
-          "pause_after_seconds": 2.24
+          "pause_after_seconds": 1.05,
+          "source_gap_seconds": 1.05,
+          "added_pause_seconds": 0
         },
         {
           "text": "Look at CPU share in the fifth data row and Overrun events in the seventh. Near the bottom you’ll find CPUWeight, Allowed CPUs and Memory max.",
-          "offset_seconds_in_chapter": 135.77,
-          "source_start_seconds": 316.2,
+          "offset_seconds_in_chapter": 111.1,
+          "source_start_seconds": 290.2,
           "measured_speech_seconds": 11.08,
-          "pause_after_seconds": 4.13
+          "pause_after_seconds": 0.61,
+          "source_gap_seconds": 0.61,
+          "added_pause_seconds": 0
         },
         {
           "text": "In FAST mode, the Engine requests eighty milliseconds of CPU time every hundred milliseconds. Compare that with the measured CPU share.",
-          "offset_seconds_in_chapter": 150.98,
-          "source_start_seconds": 330.89,
+          "offset_seconds_in_chapter": 122.79,
+          "source_start_seconds": 301.89,
           "measured_speech_seconds": 9.33,
-          "pause_after_seconds": 2.15
+          "pause_after_seconds": 0.97,
+          "source_gap_seconds": 0.97,
+          "added_pause_seconds": 0
         },
         {
           "text": "If decoding takes too long, the radio may show garbled characters and a CPU warning. Let’s slow down. The Engine now requests forty milliseconds per period. Watch whether the radio recovers.",
-          "offset_seconds_in_chapter": 162.46,
-          "source_start_seconds": 342.19,
+          "offset_seconds_in_chapter": 133.09,
+          "source_start_seconds": 312.19,
           "measured_speech_seconds": 13.46,
-          "pause_after_seconds": 6.54
+          "pause_after_seconds": 0.62,
+          "source_gap_seconds": 0.62,
+          "added_pause_seconds": 0
         },
         {
           "text": "I’ve also implemented video playback in the Auto Apps multimedia system. Here’s the catalog. I’ll select a clip.",
-          "offset_seconds_in_chapter": 182.46,
-          "source_start_seconds": 360.27,
+          "offset_seconds_in_chapter": 147.17,
+          "source_start_seconds": 326.27,
           "measured_speech_seconds": 6.84,
-          "pause_after_seconds": 5.16
+          "pause_after_seconds": 0.76,
+          "source_gap_seconds": 0.76,
+          "added_pause_seconds": 0
         },
         {
           "text": "What at first glance appears to be a superfluous gimmick proves to be a valuable architectural decision as our demo progresses. The video frames are generated individually in the multimedia server and transmitted to the client via vSomeIP. The client handles input and displays the frames. The server does the decoding.",
-          "offset_seconds_in_chapter": 194.46,
-          "source_start_seconds": 371.87,
+          "offset_seconds_in_chapter": 154.77,
+          "source_start_seconds": 333.87,
           "measured_speech_seconds": 21.42,
-          "pause_after_seconds": 8.2
+          "pause_after_seconds": 0.76,
+          "source_gap_seconds": 0.76,
+          "added_pause_seconds": 0
         },
         {
           "text": "With the radio, we saw how the load on one component can affect another. Now I’d like to show you two examples where we deliberately want one component to influence the behavior of another. In each case, pay attention to who supplies the information and who makes the decision.",
-          "offset_seconds_in_chapter": 224.08,
-          "source_start_seconds": 395.05,
+          "offset_seconds_in_chapter": 176.95,
+          "source_start_seconds": 356.05,
           "measured_speech_seconds": 17.94,
-          "pause_after_seconds": 2.44
+          "pause_after_seconds": 1.13,
+          "source_gap_seconds": 1.13,
+          "added_pause_seconds": 0
         },
         {
-          "text": "Watch what happens when I accelerate. At thirty kilometers per hour, the client replaces the video with a warning. Watch the actual speed.",
-          "offset_seconds_in_chapter": 244.46,
-          "source_start_seconds": 415.12,
+          "recorded_text": "Watch what happens when I accelerate. In FAST mode the client replaces the video with a warning. This application rule follows the actual Engine state.",
+          "text": "Watch what happens when I accelerate. FAST appears first. The client replaces the video with a warning when we reach thirty kilometers per hour.",
+          "offset_seconds_in_chapter": 196.02,
+          "source_start_seconds": 375.12,
           "measured_speech_seconds": 9.44,
-          "pause_after_seconds": 7.56
+          "pause_after_seconds": 0.59,
+          "source_gap_seconds": 0.59,
+          "added_pause_seconds": 0
         },
         {
+          "recorded_text": "When the vehicle returns to SLOW, playback resumes. Infotainment reacts to telemetry rather than controlling the vehicle. Next, let us see a more interesting form of cooperation.",
           "text": "When the speed drops below thirty, playback resumes. Infotainment reacts to telemetry rather than controlling the vehicle. Next, let us see a more interesting form of cooperation.",
-          "offset_seconds_in_chapter": 261.46,
-          "source_start_seconds": 429.15,
+          "offset_seconds_in_chapter": 206.05,
+          "source_start_seconds": 385.15,
           "measured_speech_seconds": 11.9,
-          "pause_after_seconds": 3.1
+          "pause_after_seconds": 0.88,
+          "source_gap_seconds": 0.88,
+          "added_pause_seconds": 0
         },
         {
           "text": "I stop and park, establishing a new virtual parking scene. The model now has a fixed obstacle behind the vehicle.",
-          "offset_seconds_in_chapter": 276.46,
-          "source_start_seconds": 444.93,
+          "offset_seconds_in_chapter": 218.83,
+          "source_start_seconds": 397.93,
           "measured_speech_seconds": 7.52,
-          "pause_after_seconds": 4.98
+          "pause_after_seconds": 0.63,
+          "source_gap_seconds": 0.63,
+          "added_pause_seconds": 0
         },
         {
           "text": "Let’s look at a slide showing who controls the next move.",
-          "offset_seconds_in_chapter": 288.96,
-          "source_start_seconds": 455.08,
+          "offset_seconds_in_chapter": 226.98,
+          "source_start_seconds": 406.08,
           "measured_speech_seconds": 3.93,
-          "pause_after_seconds": 2.57
+          "pause_after_seconds": 0.45,
+          "source_gap_seconds": 0.45,
+          "added_pause_seconds": 0
         },
         {
           "text": "The diagram shows three roles. The QM client requests a driving mode and displays the camera. Root Sensors provide four rear clearance measurements. The Root Controller limits reverse speed; Engine enforces that limit. When we reverse, watch speed and distance fall. This is the distinction between an application request and authority over motion.",
-          "offset_seconds_in_chapter": 295.46,
-          "source_start_seconds": 460.46,
+          "offset_seconds_in_chapter": 231.36,
+          "source_start_seconds": 410.46,
           "measured_speech_seconds": 24.49,
-          "pause_after_seconds": 2.6
+          "pause_after_seconds": 0.6,
+          "source_gap_seconds": 0.6,
+          "added_pause_seconds": 0
         },
         {
           "text": "The video frames came from Multimedia. The rear camera images come from Sensors. We can display both in the same client. But would you want the car’s ability to stop to depend on that client displaying the next frame?",
-          "offset_seconds_in_chapter": 322.55,
-          "source_start_seconds": 486.55,
+          "offset_seconds_in_chapter": 256.45,
+          "source_start_seconds": 435.55,
           "measured_speech_seconds": 13.54,
-          "pause_after_seconds": 2.66
+          "pause_after_seconds": 0.63,
+          "source_gap_seconds": 0.63,
+          "added_pause_seconds": 0
         },
         {
           "text": "Let’s return to the demo.",
-          "offset_seconds_in_chapter": 338.75,
-          "source_start_seconds": 501.72,
+          "offset_seconds_in_chapter": 270.62,
+          "source_start_seconds": 449.72,
           "measured_speech_seconds": 1.36,
-          "pause_after_seconds": 5.35
+          "pause_after_seconds": 3.88,
+          "source_gap_seconds": 3.88,
+          "added_pause_seconds": 0
         },
         {
           "text": "I request reverse. Watch the speed and the clearance.",
-          "offset_seconds_in_chapter": 345.46,
-          "source_start_seconds": 505.96,
+          "offset_seconds_in_chapter": 275.86,
+          "source_start_seconds": 454.96,
           "measured_speech_seconds": 3.81,
-          "pause_after_seconds": 2.22
+          "pause_after_seconds": 0.83,
+          "source_gap_seconds": 0.83,
+          "added_pause_seconds": 0
         },
         {
           "text": "The Controller limits reverse speed. The Engine calculates the motion. Look at the remaining clearance.",
-          "offset_seconds_in_chapter": 351.49,
-          "source_start_seconds": 512.6,
+          "offset_seconds_in_chapter": 280.5,
+          "source_start_seconds": 459.6,
           "measured_speech_seconds": 6.54,
-          "pause_after_seconds": 1.43
+          "pause_after_seconds": 0.8,
+          "source_gap_seconds": 0.8,
+          "added_pause_seconds": 0
         },
         {
           "text": "PA STOP is latched. The vehicle is stationary. Another reverse request must not restart motion.",
-          "offset_seconds_in_chapter": 359.46,
-          "source_start_seconds": 520.94,
+          "offset_seconds_in_chapter": 287.84,
+          "source_start_seconds": 466.94,
           "measured_speech_seconds": 7.52,
-          "pause_after_seconds": 5.48
+          "pause_after_seconds": 0.94,
+          "source_gap_seconds": 0.94,
+          "added_pause_seconds": 0
         },
         {
           "text": "I am trying to reverse again. The camera and PA STOP indication remain visible. Neither the repeated input nor a new reverse lease may clear this protection.",
-          "offset_seconds_in_chapter": 372.46,
-          "source_start_seconds": 534.4,
+          "offset_seconds_in_chapter": 296.3,
+          "source_start_seconds": 475.4,
           "measured_speech_seconds": 11.05,
-          "pause_after_seconds": 4.95
+          "pause_after_seconds": 0.87,
+          "source_gap_seconds": 0.87,
+          "added_pause_seconds": 0
         },
         {
           "text": "I acknowledge standstill, then request forward motion.",
-          "offset_seconds_in_chapter": 388.46,
-          "source_start_seconds": 549.32,
+          "offset_seconds_in_chapter": 308.22,
+          "source_start_seconds": 487.32,
           "measured_speech_seconds": 3.51,
-          "pause_after_seconds": 5.49
+          "pause_after_seconds": 1.06,
+          "source_gap_seconds": 1.06,
+          "added_pause_seconds": 0
         },
         {
           "text": "As we move away, the inhibit releases with sufficient forward clearance. The camera stays visible until the clearance increases, then returns to the monitor. This is a simplified simulation, not a verified stopping-distance guarantee.",
-          "offset_seconds_in_chapter": 397.46,
-          "source_start_seconds": 557.89,
+          "offset_seconds_in_chapter": 312.79,
+          "source_start_seconds": 491.89,
           "measured_speech_seconds": 15.99,
-          "pause_after_seconds": 8.99
+          "pause_after_seconds": 0.45,
+          "source_gap_seconds": 0.45,
+          "added_pause_seconds": 0
         },
         {
           "text": "That concludes the first part. In the video example, the Engine tells the client what the vehicle is doing, and the client decides what to display. In the parking example, the client tells the Controller what I’d like the vehicle to do. The Controller can refuse that request. And the speed we see on the display tells us what the Engine actually did.",
-          "offset_seconds_in_chapter": 422.44,
-          "source_start_seconds": 577.33,
+          "offset_seconds_in_chapter": 329.23,
+          "source_start_seconds": 508.33,
           "measured_speech_seconds": 21.8,
-          "pause_after_seconds": 2.22
+          "pause_after_seconds": 0.64,
+          "source_gap_seconds": 0.64,
+          "added_pause_seconds": 0
         },
         {
           "text": "The parking example leaves us with a question. Even if the Controller makes the right decision, what if it makes that decision too late? In the second part, I’d like to examine what our platform can tell us about timing and what we can do about it.",
-          "offset_seconds_in_chapter": 446.46,
-          "source_start_seconds": 600.77,
+          "offset_seconds_in_chapter": 351.67,
+          "source_start_seconds": 530.77,
           "measured_speech_seconds": 15.12,
-          "pause_after_seconds": 3.99
+          "pause_after_seconds": 0.58,
+          "source_gap_seconds": 0.58,
+          "added_pause_seconds": 0
         },
         {
           "text": "Back to the systems engineer’s perspective. The monitor separates CPU and memory health, communication, and service availability. These are different dimensions. Healthy communication does not prove that a periodic job met its deadline.",
-          "offset_seconds_in_chapter": 465.57,
-          "source_start_seconds": 617.47,
+          "offset_seconds_in_chapter": 367.37,
+          "source_start_seconds": 546.47,
           "measured_speech_seconds": 16.89,
-          "pause_after_seconds": 3.43
+          "pause_after_seconds": 0.43,
+          "source_gap_seconds": 0.43,
+          "added_pause_seconds": 0
         },
         {
           "text": "Let’s look at a slide that explains why we need several different timing measurements.",
-          "offset_seconds_in_chapter": 485.89,
-          "source_start_seconds": 635.79,
+          "offset_seconds_in_chapter": 384.69,
+          "source_start_seconds": 563.79,
           "measured_speech_seconds": 4.69,
-          "pause_after_seconds": 3.88
+          "pause_after_seconds": 0.96,
+          "source_gap_seconds": 0.96,
+          "added_pause_seconds": 0
         },
         {
           "text": "Consider a periodic job requiring forty milliseconds of actual CPU time. Elapsed time can be longer because the worker was not scheduled, was blocked, or waited for a resource. Even job release can be late. Work threshold overruns, cycle deadline misses and skipped jobs are distinct worker-level measurements, not end-to-end parking response times.",
-          "offset_seconds_in_chapter": 494.46,
-          "source_start_seconds": 642.44,
+          "offset_seconds_in_chapter": 390.34,
+          "source_start_seconds": 569.44,
           "measured_speech_seconds": 24.51,
-          "pause_after_seconds": 2.95
+          "pause_after_seconds": 0.68,
+          "source_gap_seconds": 0.68,
+          "added_pause_seconds": 0
         },
         {
           "text": "Let’s return to the demo and see which of these measurements are available.",
-          "offset_seconds_in_chapter": 521.92,
-          "source_start_seconds": 669.63,
+          "offset_seconds_in_chapter": 415.53,
+          "source_start_seconds": 594.63,
           "measured_speech_seconds": 3.81,
-          "pause_after_seconds": 2.21
+          "pause_after_seconds": 1.05,
+          "source_gap_seconds": 1.05,
+          "added_pause_seconds": 0
         },
         {
           "text": "The demo now authenticates automatically to open the Controller.",
-          "offset_seconds_in_chapter": 527.94,
-          "source_start_seconds": 675.49,
+          "offset_seconds_in_chapter": 420.39,
+          "source_start_seconds": 599.49,
           "measured_speech_seconds": 3.85,
-          "pause_after_seconds": 2.21
+          "pause_after_seconds": 0.56,
+          "source_gap_seconds": 0.56,
+          "added_pause_seconds": 0
         }
       ],
-      "leading_silence_seconds": 0.46
+      "leading_silence_seconds": 0.61
     },
     {
       "chapter": "CONTROLLER_PIN",
       "file": "02-CONTROLLER_PIN.txt",
       "audio_file": "02-CONTROLLER_PIN.m4a",
-      "nominal_start_seconds_from_D": 534,
-      "nominal_slot_seconds": 120,
-      "prepared_audio_duration_seconds": 120,
+      "nominal_start_seconds_from_D": 424.8,
+      "nominal_slot_seconds": 105.2,
+      "prepared_audio_duration_seconds": 105.2,
       "paragraphs": [
         {
           "text": "Here is the detailed Controller CPU view. We can inspect job windows, CPU share, off-CPU time, runqueue data where supported, work misses and cycle misses. Missing data are not zero. Sensors report worker CPU but do not implement synthetic periodic jobs.",
-          "offset_seconds_in_chapter": 0.46,
-          "source_start_seconds": 681.39,
+          "offset_seconds_in_chapter": 0.49,
+          "source_start_seconds": 604.39,
           "measured_speech_seconds": 20.56,
-          "pause_after_seconds": 4.58
+          "pause_after_seconds": 0.66,
+          "source_gap_seconds": 0.66,
+          "added_pause_seconds": 0
         },
         {
           "text": "Let’s look at a slide that brings us back to the Parking Assistant. Which of these components do we particularly need to protect?",
-          "offset_seconds_in_chapter": 25.6,
-          "source_start_seconds": 705.61,
+          "offset_seconds_in_chapter": 21.71,
+          "source_start_seconds": 625.61,
           "measured_speech_seconds": 7.11,
-          "pause_after_seconds": 1.75
+          "pause_after_seconds": 0.56,
+          "source_gap_seconds": 0.56,
+          "added_pause_seconds": 0
         },
         {
           "text": "The parking example illustrates a more general architectural idea. As applications become more autonomous, their decisions can introduce new risks. We want an independent control authority to observe their behavior and constrain their actions. Root can monitor and restrict QM, but the control authority must itself be protected from interference. A partition boundary alone does not establish that protection. Engine also has a local lease watchdog that does not depend on continued communication.",
-          "offset_seconds_in_chapter": 34.46,
-          "source_start_seconds": 714.28,
+          "offset_seconds_in_chapter": 29.38,
+          "source_start_seconds": 633.28,
           "measured_speech_seconds": 33.7,
-          "pause_after_seconds": 2.36
+          "pause_after_seconds": 0.8,
+          "source_gap_seconds": 0.8,
+          "added_pause_seconds": 0
         },
         {
           "text": "Next slide, please. Let’s see which settings we can use to investigate that problem.",
-          "offset_seconds_in_chapter": 70.52,
-          "source_start_seconds": 749.78,
+          "offset_seconds_in_chapter": 63.88,
+          "source_start_seconds": 667.78,
           "measured_speech_seconds": 4.97,
-          "pause_after_seconds": 1.97
+          "pause_after_seconds": 0.94,
+          "source_gap_seconds": 0.94,
+          "added_pause_seconds": 0
         },
         {
           "text": "That brings us to the Resource Guard. There are two kinds of configuration: synthetic application demand, such as a work budget, and actual platform rules, such as CPU weight, CPU affinity and memory limits. The Controller exposes both. A requested workload is not an allocation.",
-          "offset_seconds_in_chapter": 77.46,
-          "source_start_seconds": 756.69,
+          "offset_seconds_in_chapter": 69.79,
+          "source_start_seconds": 673.69,
           "measured_speech_seconds": 20.51,
-          "pause_after_seconds": 2.71
+          "pause_after_seconds": 0.63,
+          "source_gap_seconds": 0.63,
+          "added_pause_seconds": 0
         },
         {
           "text": "Let’s return to the demo and take a look at those settings.",
-          "offset_seconds_in_chapter": 100.68,
-          "source_start_seconds": 778.83,
+          "offset_seconds_in_chapter": 90.93,
+          "source_start_seconds": 694.83,
           "measured_speech_seconds": 3.24,
-          "pause_after_seconds": 2.54
+          "pause_after_seconds": 0.86,
+          "source_gap_seconds": 0.86,
+          "added_pause_seconds": 0
         },
         {
           "text": "The Resource Guard is initially read-only. Changing settings requires a separate tuning grant. The demo handles this second authentication automatically.",
-          "offset_seconds_in_chapter": 106.46,
-          "source_start_seconds": 783.93,
+          "offset_seconds_in_chapter": 95.03,
+          "source_start_seconds": 698.93,
           "measured_speech_seconds": 9.93,
-          "pause_after_seconds": 3.61
+          "pause_after_seconds": 0.24,
+          "source_gap_seconds": 0.24,
+          "added_pause_seconds": 0
         }
       ],
-      "leading_silence_seconds": 0.46
+      "leading_silence_seconds": 0.49
     },
     {
       "chapter": "TUNING_PIN",
       "file": "03-TUNING_PIN.txt",
       "audio_file": "03-TUNING_PIN.m4a",
-      "nominal_start_seconds_from_D": 654,
-      "nominal_slot_seconds": 75,
-      "prepared_audio_duration_seconds": 75,
+      "nominal_start_seconds_from_D": 530.0,
+      "nominal_slot_seconds": 63.8,
+      "prepared_audio_duration_seconds": 63.8,
       "paragraphs": [
         {
           "text": "Tuning is now unlocked. The local PIN protects interactive operation; it is not server-side authentication for SOME/IP. The indicator also distinguishes a granted session from unsaved changes.",
-          "offset_seconds_in_chapter": 0.46,
-          "source_start_seconds": 798.43,
+          "offset_seconds_in_chapter": 0.33,
+          "source_start_seconds": 709.43,
           "measured_speech_seconds": 14.06,
-          "pause_after_seconds": 1.42
+          "pause_after_seconds": 0.92,
+          "source_gap_seconds": 0.92,
+          "added_pause_seconds": 0
         },
         {
           "text": "So we can vary the workload and the platform settings independently. I’ll start by saving our original configuration.",
-          "offset_seconds_in_chapter": 15.94,
-          "source_start_seconds": 813.99,
+          "offset_seconds_in_chapter": 15.31,
+          "source_start_seconds": 724.41,
           "measured_speech_seconds": 7.23,
-          "pause_after_seconds": 1.29
+          "pause_after_seconds": 0.77,
+          "source_gap_seconds": 0.77,
+          "added_pause_seconds": 0
         },
         {
           "text": "This is our presentation baseline. The profile stores settings, not measured counters or vehicle state. We will restore it later.",
-          "offset_seconds_in_chapter": 24.46,
-          "source_start_seconds": 822.59,
+          "offset_seconds_in_chapter": 23.31,
+          "source_start_seconds": 732.41,
           "measured_speech_seconds": 8.08,
-          "pause_after_seconds": 4.92
+          "pause_after_seconds": 0.74,
+          "source_gap_seconds": 0.74,
+          "added_pause_seconds": 0
         },
         {
           "text": "I raise Multimedia’s peak CPU budget to fifty milliseconds. With radio-only playback its nominal work is twenty-five milliseconds per period. Engine in FAST mode requests eighty. Together that is one hundred and five milliseconds per hundred-millisecond period, before overhead.",
-          "offset_seconds_in_chapter": 37.46,
-          "source_start_seconds": 834.41,
+          "offset_seconds_in_chapter": 32.13,
+          "source_start_seconds": 741.23,
           "measured_speech_seconds": 18.77,
-          "pause_after_seconds": 4.84
+          "pause_after_seconds": 0.65,
+          "source_gap_seconds": 0.65,
+          "added_pause_seconds": 0
         },
         {
           "text": "We’re five milliseconds short in every period. What can we achieve by changing the scheduling policy, and when do we need another core?",
-          "offset_seconds_in_chapter": 61.07,
-          "source_start_seconds": 856.83,
+          "offset_seconds_in_chapter": 51.55,
+          "source_start_seconds": 760.65,
           "measured_speech_seconds": 8.22,
-          "pause_after_seconds": 1.27
+          "pause_after_seconds": 0.61,
+          "source_gap_seconds": 0.61,
+          "added_pause_seconds": 0
         },
         {
           "text": "Let’s put the three configurations on a slide.",
-          "offset_seconds_in_chapter": 70.56,
-          "source_start_seconds": 866.21,
+          "offset_seconds_in_chapter": 60.38,
+          "source_start_seconds": 769.48,
           "measured_speech_seconds": 2.6,
-          "pause_after_seconds": 1.84
+          "pause_after_seconds": 0.82,
+          "source_gap_seconds": 0.82,
+          "added_pause_seconds": 0
         }
       ],
-      "leading_silence_seconds": 0.46
+      "leading_silence_seconds": 0.33
     },
     {
       "chapter": "CPU",
       "file": "04-CPU.txt",
       "audio_file": "04-CPU.m4a",
-      "nominal_start_seconds_from_D": 729,
-      "nominal_slot_seconds": 263,
-      "prepared_audio_duration_seconds": 263,
+      "nominal_start_seconds_from_D": 593.8,
+      "nominal_slot_seconds": 215.0,
+      "prepared_audio_duration_seconds": 215.0,
       "paragraphs": [
         {
           "text": "Here is the experiment. A uses QM idle scheduling on a shared core. B changes only QM CPU weight to thirty-one. C keeps that weight but moves Multimedia to CPU zero; Engine stays on CPU one. Driving mode and work budgets remain the same. We capture three thirty-second windows. The results are observations, not predetermined targets.",
-          "offset_seconds_in_chapter": 0.46,
-          "source_start_seconds": 870.91,
+          "offset_seconds_in_chapter": 0.67,
+          "source_start_seconds": 773.57,
           "measured_speech_seconds": 27.55,
-          "pause_after_seconds": 1.6
+          "pause_after_seconds": 0.63,
+          "source_gap_seconds": 0.63,
+          "added_pause_seconds": 0
         },
         {
           "text": "Let’s return to the demo for the first measurement.",
-          "offset_seconds_in_chapter": 29.61,
-          "source_start_seconds": 899.69,
+          "offset_seconds_in_chapter": 28.85,
+          "source_start_seconds": 801.75,
           "measured_speech_seconds": 2.66,
-          "pause_after_seconds": 2.19
+          "pause_after_seconds": 0.83,
+          "source_gap_seconds": 0.83,
+          "added_pause_seconds": 0
         },
         {
           "text": "The live monitor is back. We reset the local counters and begin the first measurement with QM in idle scheduling mode.",
-          "offset_seconds_in_chapter": 34.46,
-          "source_start_seconds": 905.18,
+          "offset_seconds_in_chapter": 32.34,
+          "source_start_seconds": 805.24,
           "measured_speech_seconds": 7.38,
-          "pause_after_seconds": 1.57
+          "pause_after_seconds": 0.62,
+          "source_gap_seconds": 0.62,
+          "added_pause_seconds": 0
         },
         {
           "text": "Idle is a scheduling mode. It gives the radio no fixed percentage of the CPU. The two workers compete for the same core. Watch the overrun counters while we collect thirty seconds of samples. Both services may still be delivering events as the counters rise.",
-          "offset_seconds_in_chapter": 43.41,
-          "source_start_seconds": 913.81,
+          "offset_seconds_in_chapter": 40.34,
+          "source_start_seconds": 813.24,
           "measured_speech_seconds": 16.67,
-          "pause_after_seconds": 12.44
+          "pause_after_seconds": 7.67,
+          "source_gap_seconds": 0.67,
+          "added_pause_seconds": 7
         },
         {
           "text": "Let’s see the figures on a slide.",
-          "offset_seconds_in_chapter": 72.52,
-          "source_start_seconds": 936.15,
+          "offset_seconds_in_chapter": 64.68,
+          "source_start_seconds": 830.58,
           "measured_speech_seconds": 1.86,
-          "pause_after_seconds": 2.08
+          "pause_after_seconds": 0.95,
+          "source_gap_seconds": 0.95,
+          "added_pause_seconds": 0
         },
         {
           "text": "Here’s our baseline. Look at the work misses for Engine and Multimedia.",
-          "offset_seconds_in_chapter": 76.46,
-          "source_start_seconds": 939.57,
+          "offset_seconds_in_chapter": 67.49,
+          "source_start_seconds": 833.39,
           "measured_speech_seconds": 4.51,
-          "pause_after_seconds": 6.88
+          "pause_after_seconds": 0.9,
+          "source_gap_seconds": 0.9,
+          "added_pause_seconds": 0
         },
         {
           "text": "Back to the demo.",
-          "offset_seconds_in_chapter": 87.85,
-          "source_start_seconds": 949.98,
+          "offset_seconds_in_chapter": 72.9,
+          "source_start_seconds": 838.8,
           "measured_speech_seconds": 0.98,
-          "pause_after_seconds": 1.63
+          "pause_after_seconds": 0.81,
+          "source_gap_seconds": 0.81,
+          "added_pause_seconds": 0
         },
         {
           "text": "In the monitor, I change QM CPU weight to thirty-one. Look at the request and its confirmed readback.",
-          "offset_seconds_in_chapter": 90.46,
-          "source_start_seconds": 952.4,
+          "offset_seconds_in_chapter": 74.69,
+          "source_start_seconds": 840.59,
           "measured_speech_seconds": 7.64,
-          "pause_after_seconds": 3.18
+          "pause_after_seconds": 0.65,
+          "source_gap_seconds": 0.65,
+          "added_pause_seconds": 0
         },
         {
           "text": "Thirty-one is a relative scheduling weight. Actual CPU time depends on other runnable tasks and the cgroup hierarchy.",
-          "offset_seconds_in_chapter": 101.28,
-          "source_start_seconds": 963.69,
+          "offset_seconds_in_chapter": 82.98,
+          "source_start_seconds": 848.88,
           "measured_speech_seconds": 8.14,
-          "pause_after_seconds": 1.04
+          "pause_after_seconds": 0.69,
+          "source_gap_seconds": 0.69,
+          "added_pause_seconds": 0
         },
         {
           "text": "The second window holds workload and driving state fixed. Watch whether the distribution of misses changes. Giving QM more opportunities may improve Multimedia’s timing, but can reduce the time available to Engine. A scheduling weight alone cannot remove contention.",
-          "offset_seconds_in_chapter": 110.46,
-          "source_start_seconds": 973.04,
+          "offset_seconds_in_chapter": 91.81,
+          "source_start_seconds": 857.71,
           "measured_speech_seconds": 18.79,
-          "pause_after_seconds": 8.51
+          "pause_after_seconds": 0.46,
+          "source_gap_seconds": 0.46,
+          "added_pause_seconds": 0
         },
         {
           "text": "Let’s compare the two runs on the next slide.",
-          "offset_seconds_in_chapter": 137.76,
-          "source_start_seconds": 997.29,
+          "offset_seconds_in_chapter": 111.06,
+          "source_start_seconds": 876.96,
           "measured_speech_seconds": 2.66,
-          "pause_after_seconds": 2.04
+          "pause_after_seconds": 0.91,
+          "source_gap_seconds": 0.91,
+          "added_pause_seconds": 0
         },
         {
           "text": "Compare CPU share, work misses and cycle misses. More CPU time alone does not guarantee timely execution.",
-          "offset_seconds_in_chapter": 142.46,
-          "source_start_seconds": 1002.86,
+          "offset_seconds_in_chapter": 114.63,
+          "source_start_seconds": 880.53,
           "measured_speech_seconds": 9.44,
-          "pause_after_seconds": 4.8
+          "pause_after_seconds": 0.79,
+          "source_gap_seconds": 0.79,
+          "added_pause_seconds": 0
         },
         {
           "text": "Let’s return to the demo and change the processor assignment.",
-          "offset_seconds_in_chapter": 156.7,
-          "source_start_seconds": 1018.09,
+          "offset_seconds_in_chapter": 124.86,
+          "source_start_seconds": 890.76,
           "measured_speech_seconds": 3.46,
-          "pause_after_seconds": 1.3
+          "pause_after_seconds": 0.91,
+          "source_gap_seconds": 0.91,
+          "added_pause_seconds": 0
         },
         {
           "text": "For the third experiment I change Multimedia’s CPU affinity. A bitmask of one selects CPU zero. Engine remains on CPU one, represented by mask two. Look for the confirmed value.",
-          "offset_seconds_in_chapter": 161.46,
-          "source_start_seconds": 1023.07,
+          "offset_seconds_in_chapter": 129.23,
+          "source_start_seconds": 895.13,
           "measured_speech_seconds": 14.19,
-          "pause_after_seconds": 2.81
+          "pause_after_seconds": 0.69,
+          "source_gap_seconds": 0.69,
+          "added_pause_seconds": 0
         },
         {
           "text": "The workload stays the same. Direct competition for a single logical CPU is reduced. Let’s watch the third measurement.",
-          "offset_seconds_in_chapter": 178.46,
-          "source_start_seconds": 1041.95,
+          "offset_seconds_in_chapter": 144.11,
+          "source_start_seconds": 910.01,
           "measured_speech_seconds": 8.45,
-          "pause_after_seconds": 1.4
+          "pause_after_seconds": 0.96,
+          "source_gap_seconds": 0.96,
+          "added_pause_seconds": 0
         },
         {
           "text": "Containers alone do not provide temporal isolation. CPU placement can reduce direct scheduling contention, but shared caches, memory, kernel paths and explicit application dependencies remain. CPU weight and affinity are real platform mechanisms. In a safety concept, the permissible configurations and their effects must be assessed, not merely assumed.",
-          "offset_seconds_in_chapter": 188.31,
-          "source_start_seconds": 1051.96,
+          "offset_seconds_in_chapter": 153.52,
+          "source_start_seconds": 919.42,
           "measured_speech_seconds": 25.74,
-          "pause_after_seconds": 5.2
+          "pause_after_seconds": 0.65,
+          "source_gap_seconds": 0.65,
+          "added_pause_seconds": 0
         },
         {
           "text": "Let’s look at the results of all three experiments on one slide.",
-          "offset_seconds_in_chapter": 219.25,
-          "source_start_seconds": 1083.35,
+          "offset_seconds_in_chapter": 179.91,
+          "source_start_seconds": 945.81,
           "measured_speech_seconds": 3.82,
-          "pause_after_seconds": 1.39
+          "pause_after_seconds": 1.05,
+          "source_gap_seconds": 1.05,
+          "added_pause_seconds": 0
         },
         {
           "text": "Compare all three windows: work misses, cycle misses and skipped jobs. These observations are evidence from this execution, not worst-case guarantees.",
-          "offset_seconds_in_chapter": 224.46,
-          "source_start_seconds": 1088.72,
+          "offset_seconds_in_chapter": 184.78,
+          "source_start_seconds": 950.68,
           "measured_speech_seconds": 11.34,
-          "pause_after_seconds": 7.4
+          "pause_after_seconds": 0.69,
+          "source_gap_seconds": 0.69,
+          "added_pause_seconds": 0
         },
         {
           "text": "The comparison between A and B tells us how the two workers shared a scarce resource. From B to C, we changed the amount of processing capacity they could use simultaneously. That’s why it matters which two columns we compare.",
-          "offset_seconds_in_chapter": 243.2,
-          "source_start_seconds": 1105.75,
+          "offset_seconds_in_chapter": 196.81,
+          "source_start_seconds": 962.71,
           "measured_speech_seconds": 15.27,
-          "pause_after_seconds": 1.41
+          "pause_after_seconds": 0.65,
+          "source_gap_seconds": 0.65,
+          "added_pause_seconds": 0
         },
         {
           "text": "Let’s return to the demo.",
-          "offset_seconds_in_chapter": 259.88,
-          "source_start_seconds": 1122.3,
+          "offset_seconds_in_chapter": 212.73,
+          "source_start_seconds": 978.63,
           "measured_speech_seconds": 1.35,
-          "pause_after_seconds": 1.77
+          "pause_after_seconds": 0.92,
+          "source_gap_seconds": 0.92,
+          "added_pause_seconds": 0
         }
       ],
-      "leading_silence_seconds": 0.46
+      "leading_silence_seconds": 0.67
     },
     {
       "chapter": "MUTEX",
       "file": "05-MUTEX.txt",
       "audio_file": "05-MUTEX.m4a",
-      "nominal_start_seconds_from_D": 992,
-      "nominal_slot_seconds": 177,
-      "prepared_audio_duration_seconds": 177,
+      "nominal_start_seconds_from_D": 808.8,
+      "nominal_slot_seconds": 141.2,
+      "prepared_audio_duration_seconds": 141.2,
       "paragraphs": [
         {
           "text": "We slow down and park with the workers still on separate cores. Have we achieved freedom from interference just by assigning separate cores?",
-          "offset_seconds_in_chapter": 0.46,
-          "source_start_seconds": 1125.64,
+          "offset_seconds_in_chapter": 0.52,
+          "source_start_seconds": 981.42,
           "measured_speech_seconds": 9.39,
-          "pause_after_seconds": 4.83
+          "pause_after_seconds": 0.58,
+          "source_gap_seconds": 0.58,
+          "added_pause_seconds": 0
         },
         {
           "text": "Let’s look at a slide showing why one worker might still have to wait.",
-          "offset_seconds_in_chapter": 14.68,
-          "source_start_seconds": 1137.61,
+          "offset_seconds_in_chapter": 10.49,
+          "source_start_seconds": 991.39,
           "measured_speech_seconds": 4.23,
-          "pause_after_seconds": 2.55
+          "pause_after_seconds": 0.92,
+          "source_gap_seconds": 0.92,
+          "added_pause_seconds": 0
         },
         {
           "text": "Imagine two people with separate computers who need the same tool. If one holds it, the other waits. Here we model that with a cross-partition mutex. Multimedia’s peak budget increases to one hundred milliseconds. In PARK, Engine requests forty milliseconds and radio-only Multimedia fifty. We introduce a lock dependency without changing CPU placement.",
-          "offset_seconds_in_chapter": 21.46,
-          "source_start_seconds": 1143.39,
+          "offset_seconds_in_chapter": 15.64,
+          "source_start_seconds": 996.54,
           "measured_speech_seconds": 24.88,
-          "pause_after_seconds": 2.39
+          "pause_after_seconds": 0.75,
+          "source_gap_seconds": 0.75,
+          "added_pause_seconds": 0
         },
         {
           "text": "Let’s return to the demo and look at the waiting times.",
-          "offset_seconds_in_chapter": 48.73,
-          "source_start_seconds": 1169.7,
+          "offset_seconds_in_chapter": 41.27,
+          "source_start_seconds": 1022.17,
           "measured_speech_seconds": 3.05,
-          "pause_after_seconds": 2.68
+          "pause_after_seconds": 1.09,
+          "source_gap_seconds": 1.09,
+          "added_pause_seconds": 0
         },
         {
           "text": "Here’s the Shared Mutex view. Both modes are off. The lock is available to both workers.",
-          "offset_seconds_in_chapter": 54.46,
-          "source_start_seconds": 1174.39,
+          "offset_seconds_in_chapter": 45.41,
+          "source_start_seconds": 1026.31,
           "measured_speech_seconds": 6.6,
-          "pause_after_seconds": 4.4
+          "pause_after_seconds": 0.88,
+          "source_gap_seconds": 0.88,
+          "added_pause_seconds": 0
         },
         {
           "text": "I enable blocking mode for both workers while the CPU cores remain separate. Look at the configured modes, current and maximum wait times, ownership and contention counters. A shared application resource can cause interference without CPU competition. Whether contention occurs depends on when the workers acquire the lock. The counters are source lifetime totals, not local monitor counters.",
-          "offset_seconds_in_chapter": 65.46,
-          "source_start_seconds": 1184.87,
+          "offset_seconds_in_chapter": 52.89,
+          "source_start_seconds": 1033.79,
           "measured_speech_seconds": 25.96,
-          "pause_after_seconds": 6.04
+          "pause_after_seconds": 0.66,
+          "source_gap_seconds": 0.66,
+          "added_pause_seconds": 0
         },
         {
           "text": "I switch Engine to timed mode with a fifty-millisecond wait budget. Multimedia stays blocking. If acquisition times out, Engine abandons the attempt and skips the synthetic job. Timeouts need not occur in every run. A bounded wait does not prove safe timing. The Guardian and motion control do not use this experimental lock directly.",
-          "offset_seconds_in_chapter": 97.46,
-          "source_start_seconds": 1216.5,
+          "offset_seconds_in_chapter": 79.51,
+          "source_start_seconds": 1060.41,
           "measured_speech_seconds": 24.04,
-          "pause_after_seconds": 5.96
+          "pause_after_seconds": 0.97,
+          "source_gap_seconds": 0.97,
+          "added_pause_seconds": 0
         },
         {
           "text": "I remove both lock dependencies and restore Multimedia’s earlier budget. CPU placement did not change. Freedom from interference requires looking at platform resources as well as application dependencies.",
-          "offset_seconds_in_chapter": 127.46,
-          "source_start_seconds": 1246.51,
+          "offset_seconds_in_chapter": 104.52,
+          "source_start_seconds": 1085.42,
           "measured_speech_seconds": 13.67,
-          "pause_after_seconds": 9.81
+          "pause_after_seconds": 0.59,
+          "source_gap_seconds": 0.59,
+          "added_pause_seconds": 0
         },
         {
           "text": "Think back to the off-CPU time in the Controller. If the Engine was waiting for this lock, giving it a higher scheduling priority wouldn’t release the lock. We need to know what it was waiting for before we decide which setting to change.",
-          "offset_seconds_in_chapter": 150.94,
-          "source_start_seconds": 1263.76,
+          "offset_seconds_in_chapter": 118.78,
+          "source_start_seconds": 1099.68,
           "measured_speech_seconds": 14.4,
-          "pause_after_seconds": 2.59
+          "pause_after_seconds": 1.0,
+          "source_gap_seconds": 1.0,
+          "added_pause_seconds": 0
         },
         {
           "text": "If a colleague wanted to reproduce what we’ve just seen, what would I need to send them? Let’s go back to the Resource Guard.",
-          "offset_seconds_in_chapter": 167.93,
-          "source_start_seconds": 1279.69,
+          "offset_seconds_in_chapter": 134.18,
+          "source_start_seconds": 1115.08,
           "measured_speech_seconds": 6.44,
-          "pause_after_seconds": 2.63
+          "pause_after_seconds": 0.58,
+          "source_gap_seconds": 0.58,
+          "added_pause_seconds": 0
         }
       ],
-      "leading_silence_seconds": 0.46
+      "leading_silence_seconds": 0.52
     },
     {
       "chapter": "PROFILES",
       "file": "06-PROFILES.txt",
       "audio_file": "06-PROFILES.m4a",
-      "nominal_start_seconds_from_D": 1169,
-      "nominal_slot_seconds": 116,
-      "prepared_audio_duration_seconds": 116,
+      "nominal_start_seconds_from_D": 950.0,
+      "nominal_slot_seconds": 94.0,
+      "prepared_audio_duration_seconds": 94.0,
       "paragraphs": [
         {
           "text": "The resource settings are confirmed. I save the isolated configuration under a new profile name, presentation isolated. Look for the confirmation. The original baseline is retained separately, so we can reproduce both setups without manually entering each setting again.",
-          "offset_seconds_in_chapter": 0.46,
-          "source_start_seconds": 1287.91,
+          "offset_seconds_in_chapter": 0.62,
+          "source_start_seconds": 1122.72,
           "measured_speech_seconds": 16.57,
-          "pause_after_seconds": 4.43
+          "pause_after_seconds": 0.77,
+          "source_gap_seconds": 0.77,
+          "added_pause_seconds": 0
         },
         {
           "text": "I reload the original baseline. The Controller applies the configuration through resource agents and confirms the individual changes. Observe how the requested settings and the effective values return to the original configuration. A profile reproduces a test setup, not its measurements. The vehicle remains parked.",
-          "offset_seconds_in_chapter": 21.46,
-          "source_start_seconds": 1308.25,
+          "offset_seconds_in_chapter": 17.96,
+          "source_start_seconds": 1140.06,
           "measured_speech_seconds": 20.99,
-          "pause_after_seconds": 4.01
+          "pause_after_seconds": 0.89,
+          "source_gap_seconds": 0.89,
+          "added_pause_seconds": 0
         },
         {
           "text": "Finally I reload the isolated profile. On Root these profiles are text files under /etc/auto-apps. They can be maintained with the application source, packaged into an image and reused in integration tests. The boot defaults are not overwritten.",
-          "offset_seconds_in_chapter": 46.46,
-          "source_start_seconds": 1334.13,
+          "offset_seconds_in_chapter": 39.84,
+          "source_start_seconds": 1161.94,
           "measured_speech_seconds": 18.59,
-          "pause_after_seconds": 9.87
+          "pause_after_seconds": 0.73,
+          "source_gap_seconds": 0.73,
+          "added_pause_seconds": 0
         },
         {
           "text": "That concludes the second part. We started with a garbled song title. We now have a way to investigate the timing of the workers, distinguish competition for a processor from waiting for a shared resource, and give a colleague the configuration needed to repeat a measurement. We’ll come back to those profiles in the final part.",
-          "offset_seconds_in_chapter": 74.92,
-          "source_start_seconds": 1356.45,
+          "offset_seconds_in_chapter": 59.16,
+          "source_start_seconds": 1181.26,
           "measured_speech_seconds": 20.65,
-          "pause_after_seconds": 3.0
+          "pause_after_seconds": 0.91,
+          "source_gap_seconds": 0.91,
+          "added_pause_seconds": 0
         },
         {
           "text": "For the third part I’d like to look at the system the client is running on. How would we know what the Engine was doing if the client disappeared?",
-          "offset_seconds_in_chapter": 98.57,
-          "source_start_seconds": 1378.56,
+          "offset_seconds_in_chapter": 80.72,
+          "source_start_seconds": 1202.82,
           "measured_speech_seconds": 8.31,
-          "pause_after_seconds": 2.07
+          "pause_after_seconds": 0.51,
+          "source_gap_seconds": 0.51,
+          "added_pause_seconds": 0
         },
         {
           "text": "Let’s look at a slide showing where the individual services run.",
-          "offset_seconds_in_chapter": 108.95,
-          "source_start_seconds": 1387.99,
+          "offset_seconds_in_chapter": 89.54,
+          "source_start_seconds": 1211.64,
           "measured_speech_seconds": 3.78,
-          "pause_after_seconds": 3.27
+          "pause_after_seconds": 0.68,
+          "source_gap_seconds": 0.68,
+          "added_pause_seconds": 0
         }
       ],
-      "leading_silence_seconds": 0.46
+      "leading_silence_seconds": 0.62
     },
     {
       "chapter": "DEPLOYMENT",
       "file": "07-DEPLOYMENT.txt",
       "audio_file": "07-DEPLOYMENT.m4a",
-      "nominal_start_seconds_from_D": 1285,
-      "nominal_slot_seconds": 78,
-      "prepared_audio_duration_seconds": 78,
+      "nominal_start_seconds_from_D": 1044.0,
+      "nominal_slot_seconds": 75.0,
+      "prepared_audio_duration_seconds": 75.0,
       "paragraphs": [
         {
           "text": "Under the hood, Engine, Sensors and Controller run in Root containers. QM has its own systemd instance under qmc and crun; the multimedia application and vSomeIP router run there. Services use local Unix-domain sockets across the partition boundary. Resource tuning is delegated to restricted native agents in Root and QM, rather than exposing the host systemd bus. File permissions and SELinux contribute to protection; the effective authorization boundary must be verified.",
-          "offset_seconds_in_chapter": 0.46,
-          "source_start_seconds": 1393.94,
+          "offset_seconds_in_chapter": 0.92,
+          "source_start_seconds": 1217.02,
           "measured_speech_seconds": 34.12,
-          "pause_after_seconds": 0.99
+          "pause_after_seconds": 0.74,
+          "source_gap_seconds": 0.74,
+          "added_pause_seconds": 0
         },
         {
           "text": "Next slide, please. What happens to the command path if one partition disappears?",
-          "offset_seconds_in_chapter": 35.57,
-          "source_start_seconds": 1429.43,
+          "offset_seconds_in_chapter": 35.78,
+          "source_start_seconds": 1251.88,
           "measured_speech_seconds": 5.79,
-          "pause_after_seconds": 1.1
+          "pause_after_seconds": 0.71,
+          "source_gap_seconds": 0.71,
+          "added_pause_seconds": 0
         },
         {
           "text": "One dependency deserves particular attention: the common routing manager is in QM. Root processes can continue locally when QM is lost, but their SOME/IP route through that router disappears. Engine expects regularly renewed drive leases. Its local watchdog is designed to brake to standstill and PARK when valid renewal stops. We will test this on the isolated target.",
-          "offset_seconds_in_chapter": 42.46,
-          "source_start_seconds": 1436.56,
+          "offset_seconds_in_chapter": 42.28,
+          "source_start_seconds": 1258.38,
           "measured_speech_seconds": 26.68,
-          "pause_after_seconds": 1.7
+          "pause_after_seconds": 0.58,
+          "source_gap_seconds": 0.58,
+          "added_pause_seconds": 0
         },
         {
           "text": "Let’s return to the demo. This time we’ll look at the system from the Root shell.",
-          "offset_seconds_in_chapter": 70.84,
-          "source_start_seconds": 1464.35,
+          "offset_seconds_in_chapter": 69.54,
+          "source_start_seconds": 1285.64,
           "measured_speech_seconds": 4.55,
-          "pause_after_seconds": 2.61
+          "pause_after_seconds": 0.91,
+          "source_gap_seconds": 0.91,
+          "added_pause_seconds": 0
         }
       ],
-      "leading_silence_seconds": 0.46
+      "leading_silence_seconds": 0.92
     },
     {
       "chapter": "ROOT",
       "file": "08-ROOT.txt",
       "audio_file": "08-ROOT.m4a",
-      "nominal_start_seconds_from_D": 1363,
-      "nominal_slot_seconds": 16,
-      "prepared_audio_duration_seconds": 16,
+      "nominal_start_seconds_from_D": 1119.0,
+      "nominal_slot_seconds": 12.0,
+      "prepared_audio_duration_seconds": 12.0,
       "paragraphs": [
         {
           "text": "Here are the containers running in Root. Notice that Engine, Sensors and Controller are separate processes. The list shows what is deployed on this target.",
-          "offset_seconds_in_chapter": 0.46,
-          "source_start_seconds": 1471.11,
+          "offset_seconds_in_chapter": 0.7,
+          "source_start_seconds": 1291.8,
           "measured_speech_seconds": 10.61,
-          "pause_after_seconds": 4.93
+          "pause_after_seconds": 0.69,
+          "source_gap_seconds": 0.69,
+          "added_pause_seconds": 0
         }
       ],
-      "leading_silence_seconds": 0.46
+      "leading_silence_seconds": 0.7
     },
     {
       "chapter": "QM",
       "file": "09-QM.txt",
       "audio_file": "09-QM.m4a",
-      "nominal_start_seconds_from_D": 1379,
-      "nominal_slot_seconds": 52,
-      "prepared_audio_duration_seconds": 52,
+      "nominal_start_seconds_from_D": 1131.0,
+      "nominal_slot_seconds": 41.5,
+      "prepared_audio_duration_seconds": 41.5,
       "paragraphs": [
         {
-          "text": "And here are the containers inside QM. The multimedia client and server now run separately. Above, Root can see their processes and security labels. Below, we can inspect the files and sockets the server has open. Now I’ll start a temporary process inside QM. Watch for sleep in the process tree.",
-          "offset_seconds_in_chapter": 0.46,
-          "source_start_seconds": 1487.22,
+          "recorded_text": "And here are the containers inside QM, including the multimedia service and routing manager. The two native resource agents mediate allowed systemd operations and enforce target and value restrictions. This is a configurable deployment. The next experiment tests a particular failure, rather than claiming that every possible failure is covered.",
+          "text": "And here are the containers inside QM. The client and server have separate containers. The client has exited. Above, Root can still see the server process and its security label. Below, we can inspect the files and sockets the server has open. Now I’ll start a temporary process inside QM. Watch for sleep in the process tree.",
+          "offset_seconds_in_chapter": 0.81,
+          "source_start_seconds": 1303.91,
           "measured_speech_seconds": 22.13,
-          "pause_after_seconds": 6.87
+          "pause_after_seconds": 0.59,
+          "source_gap_seconds": 0.59,
+          "added_pause_seconds": 0
         },
         {
-          "text": "From Root, I send that process a termination signal. Its entry disappears. The router and multimedia server keep running. What if we lose the entire route to the Engine?",
-          "offset_seconds_in_chapter": 29.46,
-          "source_start_seconds": 1512.94,
+          "recorded_text": "So the Engine and the router run in different partitions. We can lose the route to the Engine while the Engine itself is still running. That gives us a way to test the local watchdog.",
+          "text": "From Root, I can target just that process. Watch its entry in the upper pane as I send the termination signal. It disappears. The router and multimedia server keep running.",
+          "offset_seconds_in_chapter": 23.53,
+          "source_start_seconds": 1326.63,
           "measured_speech_seconds": 11.46,
-          "pause_after_seconds": 2.61
+          "pause_after_seconds": 0.98,
+          "source_gap_seconds": 0.98,
+          "added_pause_seconds": 0
         },
         {
           "text": "So what happens if I completely shut down the QM partition while driving?",
-          "offset_seconds_in_chapter": 43.53,
-          "source_start_seconds": 1526.01,
+          "offset_seconds_in_chapter": 35.97,
+          "source_start_seconds": 1339.07,
           "measured_speech_seconds": 4.59,
-          "pause_after_seconds": 3.88
+          "pause_after_seconds": 0.94,
+          "source_gap_seconds": 0.94,
+          "added_pause_seconds": 0
         }
       ],
-      "leading_silence_seconds": 0.46
+      "leading_silence_seconds": 0.81
     },
     {
       "chapter": "DRIVE",
       "file": "10-DRIVE.txt",
       "audio_file": "10-DRIVE.m4a",
-      "nominal_start_seconds_from_D": 1431,
-      "nominal_slot_seconds": 24,
-      "prepared_audio_duration_seconds": 24,
+      "nominal_start_seconds_from_D": 1172.5,
+      "nominal_slot_seconds": 17.0,
+      "prepared_audio_duration_seconds": 17.0,
       "paragraphs": [
         {
           "text": "We start a fresh driving client from confirmed PARK. The supervisor must observe a recent positive speed in the Root journal before it can stop QM.",
-          "offset_seconds_in_chapter": 0.46,
-          "source_start_seconds": 1532.8,
+          "offset_seconds_in_chapter": 0.7,
+          "source_start_seconds": 1345.3,
           "measured_speech_seconds": 9.56,
-          "pause_after_seconds": 1.19
+          "pause_after_seconds": 0.58,
+          "source_gap_seconds": 0.58,
+          "added_pause_seconds": 0
         },
         {
           "text": "Watch the speed. When the client disappears, we’ll check the Engine’s own account of what happened.",
-          "offset_seconds_in_chapter": 11.21,
-          "source_start_seconds": 1543.59,
+          "offset_seconds_in_chapter": 10.84,
+          "source_start_seconds": 1355.44,
           "measured_speech_seconds": 5.57,
-          "pause_after_seconds": 7.22
+          "pause_after_seconds": 0.59,
+          "source_gap_seconds": 0.59,
+          "added_pause_seconds": 0
         }
       ],
-      "leading_silence_seconds": 0.46
+      "leading_silence_seconds": 0.7
     },
     {
       "chapter": "EVIDENCE",
@@ -877,31 +1095,37 @@
       "audio_file": "11-EVIDENCE.m4a",
       "nominal_start_seconds_from_D": null,
       "nominal_slot_seconds": null,
-      "prepared_audio_duration_seconds": 49,
+      "prepared_audio_duration_seconds": 41.4,
       "paragraphs": [
         {
           "text": "The Root journal now supplies the evidence. Look for the lease-expiry message, subsequent stationary PARK telemetry and a still active Engine service. This demonstrates the observed local response to this specific communication loss, not a worst-case reaction time.",
-          "offset_seconds_in_chapter": 0.59,
-          "source_start_seconds": 1562.59,
+          "offset_seconds_in_chapter": 0.34,
+          "source_start_seconds": 1371.44,
           "measured_speech_seconds": 17.91,
-          "pause_after_seconds": 5.09
+          "pause_after_seconds": 1.09,
+          "source_gap_seconds": 1.09,
+          "added_pause_seconds": 0
         },
         {
           "text": "That concludes the third part. The vehicle was moving when communication stopped. If the last driving command had remained valid indefinitely, the client would have had no way to change it through the failed route. Putting an expiry time on the command lets the Engine act locally.",
-          "offset_seconds_in_chapter": 23.59,
-          "source_start_seconds": 1585.59,
+          "offset_seconds_in_chapter": 19.34,
+          "source_start_seconds": 1390.44,
           "measured_speech_seconds": 16.78,
-          "pause_after_seconds": 1.24
+          "pause_after_seconds": 0.61,
+          "source_gap_seconds": 0.61,
+          "added_pause_seconds": 0
         },
         {
           "text": "Let’s bring the three parts of the demo together on one slide.",
-          "offset_seconds_in_chapter": 41.61,
-          "source_start_seconds": 1603.61,
+          "offset_seconds_in_chapter": 36.73,
+          "source_start_seconds": 1407.83,
           "measured_speech_seconds": 3.82,
-          "pause_after_seconds": 3.57
+          "pause_after_seconds": 0.85,
+          "source_gap_seconds": 0.85,
+          "added_pause_seconds": 0
         }
       ],
-      "leading_silence_seconds": 0.59
+      "leading_silence_seconds": 0.34
     },
     {
       "chapter": "SUMMARY",
@@ -909,164 +1133,208 @@
       "audio_file": "12-SUMMARY.m4a",
       "nominal_start_seconds_from_D": null,
       "nominal_slot_seconds": null,
-      "prepared_audio_duration_seconds": 361,
+      "prepared_audio_duration_seconds": 340.436,
       "paragraphs": [
         {
           "text": "We have seen three related aspects of functional safety engineering: a control authority can constrain the requests of another function; platform configuration and application dependencies can affect timely execution; and an appropriate local fallback must remain available when communication fails.",
-          "offset_seconds_in_chapter": 1.01,
-          "source_start_seconds": 1612.01,
+          "offset_seconds_in_chapter": 0.73,
+          "source_start_seconds": 1413.23,
           "measured_speech_seconds": 20.56,
-          "pause_after_seconds": 1.48
+          "pause_after_seconds": 0.9,
+          "source_gap_seconds": 0.9,
+          "added_pause_seconds": 0
         },
         {
           "text": "The practical aim of Auto Apps is to make these dependencies observable, to capture comparable evidence, and to turn experimental configurations into repeatable integration profiles. We can use these mechanisms to investigate the capabilities and limits of a software-defined platform. They do not replace a safety concept, verified requirements, or qualification of the complete system.",
-          "offset_seconds_in_chapter": 23.05,
-          "source_start_seconds": 1634.05,
+          "offset_seconds_in_chapter": 22.19,
+          "source_start_seconds": 1434.69,
           "measured_speech_seconds": 25.07,
-          "pause_after_seconds": 1.47
+          "pause_after_seconds": 0.92,
+          "source_gap_seconds": 0.92,
+          "added_pause_seconds": 0
         },
         {
           "text": "Next slide, please. Which of these ideas would still be useful if we took the car out of the picture?",
-          "offset_seconds_in_chapter": 49.59,
-          "source_start_seconds": 1660.59,
+          "offset_seconds_in_chapter": 48.18,
+          "source_start_seconds": 1460.68,
           "measured_speech_seconds": 6.21,
-          "pause_after_seconds": 3.68
+          "pause_after_seconds": 0.68,
+          "source_gap_seconds": 0.68,
+          "added_pause_seconds": 0
         },
         {
           "text": "Consider, for example, AI-supported assistance systems or autonomously operating agents. Here, the risk can stem not only from a controlled mechanical machine but also from the agent’s decisions and the actions it derives from them.",
-          "offset_seconds_in_chapter": 59.48,
-          "source_start_seconds": 1670.48,
+          "offset_seconds_in_chapter": 55.07,
+          "source_start_seconds": 1467.57,
           "measured_speech_seconds": 16.64,
-          "pause_after_seconds": 1.28
+          "pause_after_seconds": 0.65,
+          "source_gap_seconds": 0.65,
+          "added_pause_seconds": 0
         },
         {
           "text": "Imagine an AI agent organizing the transport of goods in a warehouse. It assigns a robot to pick up a pallet. On the way, the robot stops because someone has stepped into the aisle. From the agent’s point of view, a task is overdue. It may well issue the same instruction again.",
-          "offset_seconds_in_chapter": 77.4,
-          "source_start_seconds": 1688.4,
+          "offset_seconds_in_chapter": 72.36,
+          "source_start_seconds": 1484.86,
           "measured_speech_seconds": 18.38,
-          "pause_after_seconds": 1.46
+          "pause_after_seconds": 0.93,
+          "source_gap_seconds": 0.93,
+          "added_pause_seconds": 0
         },
         {
           "text": "Does that sound familiar? That’s exactly what I did when I asked the car to reverse a second time.",
-          "offset_seconds_in_chapter": 97.24,
-          "source_start_seconds": 1708.24,
+          "offset_seconds_in_chapter": 91.67,
+          "source_start_seconds": 1504.17,
           "measured_speech_seconds": 5.75,
-          "pause_after_seconds": 1.39
+          "pause_after_seconds": 0.84,
+          "source_gap_seconds": 0.84,
+          "added_pause_seconds": 0
         },
         {
           "text": "For the robot, I’d want a controller with access to the actual sensor readings to decide when the aisle is clear. I’d also want to see whether it can still make that decision in time while the AI agent is recalculating routes for the entire fleet.",
-          "offset_seconds_in_chapter": 104.38,
-          "source_start_seconds": 1715.38,
+          "offset_seconds_in_chapter": 98.26,
+          "source_start_seconds": 1510.76,
           "measured_speech_seconds": 14.99,
-          "pause_after_seconds": 1.18
+          "pause_after_seconds": 0.6,
+          "source_gap_seconds": 0.6,
+          "added_pause_seconds": 0
         },
         {
           "text": "You can ask similar questions about a building management system controlling ventilation, an energy management system switching loads, or an industrial robot working alongside people. In each case we have to decide which actions an agent may request, how we can independently check their consequences, and what should happen when information is missing.",
-          "offset_seconds_in_chapter": 120.55,
-          "source_start_seconds": 1731.55,
+          "offset_seconds_in_chapter": 113.85,
+          "source_start_seconds": 1526.35,
           "measured_speech_seconds": 22.36,
-          "pause_after_seconds": 1.57
+          "pause_after_seconds": 0.89,
+          "source_gap_seconds": 0.89,
+          "added_pause_seconds": 0
         },
         {
           "text": "That’s where I see an opportunity for supervising AI agents. We can start with one concrete action, identify who has the authority to carry it out, and test whether the limits we’ve set still hold when the agent repeats a request, consumes too many resources, or stops responding.",
-          "offset_seconds_in_chapter": 144.48,
-          "source_start_seconds": 1755.48,
+          "offset_seconds_in_chapter": 137.1,
+          "source_start_seconds": 1549.6,
           "measured_speech_seconds": 18.25,
-          "pause_after_seconds": 1.5
+          "pause_after_seconds": 0.92,
+          "source_gap_seconds": 0.92,
+          "added_pause_seconds": 0
         },
         {
           "text": "Next slide, please. I’d like to show you where the two profiles we saved earlier fit into our development process.",
-          "offset_seconds_in_chapter": 164.23,
-          "source_start_seconds": 1775.23,
+          "offset_seconds_in_chapter": 156.27,
+          "source_start_seconds": 1568.77,
           "measured_speech_seconds": 7.0,
-          "pause_after_seconds": 3.55
+          "pause_after_seconds": 0.55,
+          "source_gap_seconds": 0.55,
+          "added_pause_seconds": 0
         },
         {
           "text": "Imagine that tomorrow we change the video decoder. How would we find out whether that change affected the timing of the Engine? We could check out both versions, run the same video with the same driving sequence and the same resource profile, and compare the measurements.",
-          "offset_seconds_in_chapter": 174.78,
-          "source_start_seconds": 1785.78,
+          "offset_seconds_in_chapter": 163.82,
+          "source_start_seconds": 1576.32,
           "measured_speech_seconds": 15.79,
-          "pause_after_seconds": 1.21
+          "pause_after_seconds": 0.58,
+          "source_gap_seconds": 0.58,
+          "added_pause_seconds": 0
         },
         {
           "text": "The project includes application source code, unit tests and a Tekton pipeline with integration tests. On OpenShift, we can build the applications, assemble the system image with Automotive Image Builder, then deploy and validate it on a test target through Jumpstarter.",
-          "offset_seconds_in_chapter": 191.78,
-          "source_start_seconds": 1802.78,
+          "offset_seconds_in_chapter": 180.19,
+          "source_start_seconds": 1592.69,
           "measured_speech_seconds": 16.93,
-          "pause_after_seconds": 1.54
+          "pause_after_seconds": 0.94,
+          "source_gap_seconds": 0.94,
+          "added_pause_seconds": 0
         },
         {
           "text": "Earlier, I derived a configuration from the interactive experiments and saved it as a profile. The next step is to version such configurations and develop appropriate tests based on them. Full automation of all the Freedom-from-Interference experiments shown today is not yet part of the pipeline. However, it illustrates very well the direction in which the project can evolve.",
-          "offset_seconds_in_chapter": 210.25,
-          "source_start_seconds": 1821.25,
+          "offset_seconds_in_chapter": 198.06,
+          "source_start_seconds": 1610.56,
           "measured_speech_seconds": 23.17,
-          "pause_after_seconds": 1.31
+          "pause_after_seconds": 0.76,
+          "source_gap_seconds": 0.76,
+          "added_pause_seconds": 0
         },
         {
           "text": "In our second demo, we’ll open the development environment and follow a change through that process, from the source code to the test results on the target.",
-          "offset_seconds_in_chapter": 234.73,
-          "source_start_seconds": 1845.73,
+          "offset_seconds_in_chapter": 221.99,
+          "source_start_seconds": 1634.49,
           "measured_speech_seconds": 8.74,
-          "pause_after_seconds": 1.59
+          "pause_after_seconds": 0.96,
+          "source_gap_seconds": 0.96,
+          "added_pause_seconds": 0
         },
         {
           "text": "The useful outcome of today’s experiment is a question we can ask again with every new version of the software, together with a configuration that tells us how to run the test.",
-          "offset_seconds_in_chapter": 245.06,
-          "source_start_seconds": 1856.06,
+          "offset_seconds_in_chapter": 231.69,
+          "source_start_seconds": 1644.19,
           "measured_speech_seconds": 10.95,
-          "pause_after_seconds": 1.55
+          "pause_after_seconds": 0.97,
+          "source_gap_seconds": 0.97,
+          "added_pause_seconds": 0
         },
         {
           "text": "Next slide, please. Let me finish with an invitation.",
-          "offset_seconds_in_chapter": 257.56,
-          "source_start_seconds": 1868.56,
+          "offset_seconds_in_chapter": 243.61,
+          "source_start_seconds": 1656.11,
           "measured_speech_seconds": 3.97,
-          "pause_after_seconds": 3.62
+          "pause_after_seconds": 0.62,
+          "source_gap_seconds": 0.62,
+          "added_pause_seconds": 0
         },
         {
           "text": "With these examples, I’ve shown you only a small fraction of the possibilities offered by Auto Apps. The purpose of this demo is to explore the architecture of the Red Hat In-Vehicle Operating System and to provide a hands-on experience of its capabilities and limitations.",
-          "offset_seconds_in_chapter": 265.15,
-          "source_start_seconds": 1876.15,
+          "offset_seconds_in_chapter": 248.2,
+          "source_start_seconds": 1660.7,
           "measured_speech_seconds": 17.04,
-          "pause_after_seconds": 1.62
+          "pause_after_seconds": 0.99,
+          "source_gap_seconds": 0.99,
+          "added_pause_seconds": 0
         },
         {
           "text": "Because practical experience and collaborative development are important to us, we have released Auto Apps as open source. You can find it on GitHub at shetze slash auto-apps.",
-          "offset_seconds_in_chapter": 283.81,
-          "source_start_seconds": 1894.81,
+          "offset_seconds_in_chapter": 266.23,
+          "source_start_seconds": 1678.73,
           "measured_speech_seconds": 11.72,
-          "pause_after_seconds": 1.54
+          "pause_after_seconds": 0.91,
+          "source_gap_seconds": 0.91,
+          "added_pause_seconds": 0
         },
         {
           "text": "For example, you can also have the multimedia client—as a runaway process—consume CPU and RAM resources. You can investigate further combinations of resource parameters, compare different load profiles, and provoke the failure of individual services. From an observed disruption, you can thus derive a specific question for the development and integration of an application.",
-          "offset_seconds_in_chapter": 297.07,
-          "source_start_seconds": 1908.07,
+          "offset_seconds_in_chapter": 278.86,
+          "source_start_seconds": 1691.36,
           "measured_speech_seconds": 24.49,
-          "pause_after_seconds": 1.51
+          "pause_after_seconds": 0.96,
+          "source_gap_seconds": 0.96,
+          "added_pause_seconds": 0
         },
         {
           "text": "Here’s where I’d start. Leave the Engine and Multimedia on separate cores. Now increase the load in the client itself. If the picture starts to break up, can you tell from the monitor whether the server was late producing the frames or the client was late displaying them? What else would you need to measure?",
-          "offset_seconds_in_chapter": 323.07,
-          "source_start_seconds": 1934.07,
+          "offset_seconds_in_chapter": 304.31,
+          "source_start_seconds": 1716.81,
           "measured_speech_seconds": 18.79,
-          "pause_after_seconds": 1.64
+          "pause_after_seconds": 1.03,
+          "source_gap_seconds": 1.03,
+          "added_pause_seconds": 0
         },
         {
           "text": "Try Auto Apps for yourself. Pick a question from your own application, change one setting, and see what happens. I think that’s the best way to get a feel for the possibilities and the limits of the architecture of our Red Hat In-Vehicle Operating System.",
-          "offset_seconds_in_chapter": 343.5,
-          "source_start_seconds": 1954.5,
+          "offset_seconds_in_chapter": 324.13,
+          "source_start_seconds": 1736.63,
           "measured_speech_seconds": 14.42,
-          "pause_after_seconds": 1.19
+          "pause_after_seconds": 0.64,
+          "source_gap_seconds": 0.64,
+          "added_pause_seconds": 0
         },
         {
           "text": "Thank you.",
-          "offset_seconds_in_chapter": 359.11,
-          "source_start_seconds": 1970.11,
+          "offset_seconds_in_chapter": 339.19,
+          "source_start_seconds": 1751.69,
           "measured_speech_seconds": 0.65,
-          "pause_after_seconds": 1.24
+          "pause_after_seconds": 0.596,
+          "source_gap_seconds": 0.596,
+          "added_pause_seconds": 0
         }
       ],
-      "leading_silence_seconds": 1.01
+      "leading_silence_seconds": 0.73
     },
     {
       "chapter": "NOT_VERIFIED",
@@ -1084,5 +1352,5 @@
       ]
     }
   ],
-  "source_recording": "ElevenLabs_Auto_Apps_Demo_v2-01.mp3"
+  "source_recording": "ElevenLabs_Auto_Apps_Demo_v2-02.mp3"
 }

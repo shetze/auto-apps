@@ -52,16 +52,22 @@ class PackagingTests(unittest.TestCase):
         bad['clips'][0]['target_offsets_seconds'][1] = 0
         with self.assertRaises(ValueError):
             mod.check_manifest(bad)
-        self.assertGreaterEqual(manifest['clips'][11]['source_intervals_seconds'][0][0], 1562.0)
+        self.assertLessEqual(manifest['clips'][10]['source_intervals_seconds'][-1][1], 1361.6)
+        self.assertGreaterEqual(manifest['clips'][11]['source_intervals_seconds'][0][0], 1371.1)
         narration = (ROOT / 'docs/presentation/presentation-narration.txt').read_text()
         spoken = [line for line in narration.splitlines() if line and not line.startswith('[')]
         self.assertEqual(spoken, [p['text'] for c in sheet['chapters'][:-1] for p in c['paragraphs']])
         self.assertEqual([float(t) for t in re.findall(r'\[PAUSE (\d+(?:\.\d+)?)s\]', narration)],
-                         [p['pause_after_seconds'] for c in sheet['chapters'][:-1] for p in c['paragraphs']])
+                         [p['added_pause_seconds'] for c in sheet['chapters'][:-1]
+                          for p in c['paragraphs'] if p['added_pause_seconds']])
+        self.assertEqual([line for line in narration.splitlines() if line.startswith('[')], ['[PAUSE 7s]'])
+        self.assertIn('as the counters rise.\n\n[PAUSE 7s]\n\nLet’s see the figures', narration)
         for c in sheet['chapters'][:-1]:
             cursor = c['leading_silence_seconds']
             for para in c['paragraphs']:
                 self.assertAlmostEqual(para['offset_seconds_in_chapter'], cursor)
+                self.assertAlmostEqual(para['pause_after_seconds'],
+                                       para['source_gap_seconds'] + para['added_pause_seconds'])
                 cursor += para['measured_speech_seconds'] + para['pause_after_seconds']
             self.assertAlmostEqual(cursor, c['prepared_audio_duration_seconds'])
         self.assertIn("install(FILES docs/presentation/audio-chapters/recording-cuts.json", (ROOT / "CMakeLists.txt").read_text())
@@ -92,6 +98,21 @@ class PackagingTests(unittest.TestCase):
         with self.assertRaises(ValueError):mod.check_manifest(bad)
         bad = json.loads(json.dumps(archived));bad['clips'][1]['source_intervals_seconds'][0][0]=0
         with self.assertRaises(ValueError):mod.check_manifest(bad)
+
+    def test_speaker_and_runner_documents(self):
+        directory = ROOT / 'docs/presentation'
+        manuscript = (directory / 'presentation.md').read_text()
+        narration = (directory / 'presentation-narration.txt').read_text()
+        spoken = [p for p in narration.splitlines() if p and not p.startswith('[')]
+        self.assertEqual([p for p in manuscript.splitlines() if p in set(spoken)], spoken)
+        self.assertEqual(re.findall(r'<!-- PAUSE (\d+)s', manuscript), ['7'])
+        planned = [(round(float(t) * 1000), action) for _, t, action in
+                   (line.split() for line in (directory / 'presentation.demo').read_text().splitlines()
+                    if line.startswith('at '))]
+        rows = re.findall(r'^\| (\d+):([\d.]+) \| `([^`]+)` \|$',
+                          (directory / 'scene-timing.md').read_text(), re.M)
+        self.assertEqual([(int(m)*60000 + round(float(s)*1000), action)
+                          for m, s, action in rows], planned)
 
     def test_external_presentation_and_return_to_monitor(self):
         directory = ROOT / 'docs/presentation'

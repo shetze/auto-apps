@@ -1,0 +1,178 @@
+<mxfile host="app.diagrams.net">
+  <diagram name="Why measurement A needs seven extra seconds" id="12-measurement-a">
+    <mxGraphModel pageWidth="1200" pageHeight="610" page="1" grid="1" gridSize="10">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="2" parent="1" vertex="1" value="" style="fillColor=#F5F8FB;strokeColor=none;rounded=0;connectable=0;">
+          <mxGeometry as="geometry" x="0" y="0" width="1200" height="610" />
+        </mxCell>
+        <mxCell id="3" parent="1" vertex="1" value="Why measurement A needs seven extra seconds" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=32;fontColor=#16324A;fontStyle=1;">
+          <mxGeometry as="geometry" x="40" y="26" width="1120" height="39" />
+        </mxCell>
+        <mxCell id="4" parent="1" vertex="1" value="Times follow the v2-02 client clock. The Controller validates the data independently of the audio player." style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=18;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="40" y="78" width="1120" height="25" />
+        </mxCell>
+        <mxCell id="5" parent="1" vertex="1" value="" style="fillColor=#FFFFFF;strokeColor=none;rounded=0;connectable=0;">
+          <mxGeometry as="geometry" x="40" y="130" width="340" height="166" />
+        </mxCell>
+        <mxCell id="6" parent="1" vertex="1" value="" style="fillColor=#195C92;strokeColor=none;rounded=0;connectable=0;">
+          <mxGeometry as="geometry" x="40" y="130" width="340" height="5" />
+        </mxCell>
+        <mxCell id="7" parent="1" vertex="1" value="10:26.50   •   CELL 0" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=15;fontColor=#195C92;fontStyle=1;">
+          <mxGeometry as="geometry" x="56" y="147" width="312" height="22" />
+        </mxCell>
+        <mxCell id="8" parent="1" vertex="1" value="Start measurement A" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=21;fontColor=#16324A;fontStyle=1;">
+          <mxGeometry as="geometry" x="56" y="176" width="312" height="28" />
+        </mxCell>
+        <mxCell id="9" parent="1" vertex="1" value="QM uses idle scheduling." style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="56" y="214" width="315" height="23" />
+        </mxCell>
+        <mxCell id="10" parent="1" vertex="1" value="The Controller records a" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="56" y="237" width="315" height="23" />
+        </mxCell>
+        <mxCell id="11" parent="1" vertex="1" value="30 s window on the shared CPU." style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="56" y="260" width="315" height="23" />
+        </mxCell>
+        <mxCell id="12" parent="1" edge="1" style="endArrow=block;endFill=1;strokeWidth=2;strokeColor=#455C70;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="386" y="213" />
+            <mxPoint as="targetPoint" x="423" y="213" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="13" parent="1" vertex="1" value="" style="fillColor=#FFFFFF;strokeColor=none;rounded=0;connectable=0;">
+          <mxGeometry as="geometry" x="430" y="130" width="340" height="166" />
+        </mxCell>
+        <mxCell id="14" parent="1" vertex="1" value="" style="fillColor=#006C63;strokeColor=none;rounded=0;connectable=0;">
+          <mxGeometry as="geometry" x="430" y="130" width="340" height="5" />
+        </mxCell>
+        <mxCell id="15" parent="1" vertex="1" value="10:58.50   •   CHECK" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=15;fontColor=#006C63;fontStyle=1;">
+          <mxGeometry as="geometry" x="446" y="147" width="312" height="22" />
+        </mxCell>
+        <mxCell id="16" parent="1" vertex="1" value="Wait for VALID" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=21;fontColor=#16324A;fontStyle=1;">
+          <mxGeometry as="geometry" x="446" y="176" width="312" height="28" />
+        </mxCell>
+        <mxCell id="17" parent="1" vertex="1" value="Check cell 0 and its generation." style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="446" y="214" width="315" height="23" />
+        </mxCell>
+        <mxCell id="18" parent="1" vertex="1" value="At 10:59.50 request the table" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="446" y="237" width="315" height="23" />
+        </mxCell>
+        <mxCell id="19" parent="1" vertex="1" value="from the Multimedia server." style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="446" y="260" width="315" height="23" />
+        </mxCell>
+        <mxCell id="20" parent="1" edge="1" style="endArrow=block;endFill=1;strokeWidth=2;strokeColor=#455C70;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="776" y="213" />
+            <mxPoint as="targetPoint" x="813" y="213" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="21" parent="1" vertex="1" value="" style="fillColor=#FFFFFF;strokeColor=none;rounded=0;connectable=0;">
+          <mxGeometry as="geometry" x="820" y="130" width="340" height="166" />
+        </mxCell>
+        <mxCell id="22" parent="1" vertex="1" value="" style="fillColor=#006C63;strokeColor=none;rounded=0;connectable=0;">
+          <mxGeometry as="geometry" x="820" y="130" width="340" height="5" />
+        </mxCell>
+        <mxCell id="23" parent="1" vertex="1" value="11:00.90   •   DISPLAY" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=15;fontColor=#006C63;fontStyle=1;">
+          <mxGeometry as="geometry" x="836" y="147" width="312" height="22" />
+        </mxCell>
+        <mxCell id="24" parent="1" vertex="1" value="Show the first table" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=21;fontColor=#16324A;fontStyle=1;">
+          <mxGeometry as="geometry" x="836" y="176" width="312" height="28" />
+        </mxCell>
+        <mxCell id="25" parent="1" vertex="1" value="The comparison uses cell 0." style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="836" y="214" width="315" height="23" />
+        </mxCell>
+        <mxCell id="26" parent="1" vertex="1" value="The first results paragraph is" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="836" y="237" width="315" height="23" />
+        </mxCell>
+        <mxCell id="27" parent="1" vertex="1" value="scheduled 0.39 s later." style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="836" y="260" width="315" height="23" />
+        </mxCell>
+        <mxCell id="28" parent="1" vertex="1" value="When would the speaker start discussing the figures?" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=20;fontColor=#16324A;fontStyle=1;">
+          <mxGeometry as="geometry" x="40" y="316" width="1100" height="27" />
+        </mxCell>
+        <mxCell id="29" parent="1" vertex="1" value="" style="fillColor=#FFFFFF;strokeColor=none;rounded=0;connectable=0;">
+          <mxGeometry as="geometry" x="40" y="357" width="340" height="166" />
+        </mxCell>
+        <mxCell id="30" parent="1" vertex="1" value="" style="fillColor=#98421C;strokeColor=none;rounded=0;connectable=0;">
+          <mxGeometry as="geometry" x="40" y="357" width="340" height="5" />
+        </mxCell>
+        <mxCell id="31" parent="1" vertex="1" value="10:54.29   •   ORIGINAL" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=15;fontColor=#98421C;fontStyle=1;">
+          <mxGeometry as="geometry" x="56" y="374" width="312" height="22" />
+        </mxCell>
+        <mxCell id="32" parent="1" vertex="1" value="Only 27.79 s elapsed" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=21;fontColor=#16324A;fontStyle=1;">
+          <mxGeometry as="geometry" x="56" y="403" width="312" height="28" />
+        </mxCell>
+        <mxCell id="33" parent="1" vertex="1" value="The speaker would reach the" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="56" y="441" width="315" height="23" />
+        </mxCell>
+        <mxCell id="34" parent="1" vertex="1" value="baseline before the 30 s sample" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="56" y="464" width="315" height="23" />
+        </mxCell>
+        <mxCell id="35" parent="1" vertex="1" value="window could finish." style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="56" y="487" width="315" height="23" />
+        </mxCell>
+        <mxCell id="36" parent="1" edge="1" style="endArrow=block;endFill=1;strokeWidth=2;strokeColor=#455C70;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="386" y="440" />
+            <mxPoint as="targetPoint" x="423" y="440" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="37" parent="1" vertex="1" value="" style="fillColor=#FFFFFF;strokeColor=none;rounded=0;connectable=0;">
+          <mxGeometry as="geometry" x="430" y="357" width="340" height="166" />
+        </mxCell>
+        <mxCell id="38" parent="1" vertex="1" value="" style="fillColor=#195C92;strokeColor=none;rounded=0;connectable=0;">
+          <mxGeometry as="geometry" x="430" y="357" width="340" height="5" />
+        </mxCell>
+        <mxCell id="39" parent="1" vertex="1" value="CPU CHAPTER   •   AUDIO" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=15;fontColor=#195C92;fontStyle=1;">
+          <mxGeometry as="geometry" x="446" y="374" width="312" height="22" />
+        </mxCell>
+        <mxCell id="40" parent="1" vertex="1" value="Add 7 s once" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=21;fontColor=#16324A;fontStyle=1;">
+          <mxGeometry as="geometry" x="446" y="403" width="312" height="28" />
+        </mxCell>
+        <mxCell id="41" parent="1" vertex="1" value="Keep the original 0.67 s gap." style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="446" y="441" width="315" height="23" />
+        </mxCell>
+        <mxCell id="42" parent="1" vertex="1" value="Add silence before the cue" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="446" y="464" width="315" height="23" />
+        </mxCell>
+        <mxCell id="43" parent="1" vertex="1" value="to show the figures." style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="446" y="487" width="315" height="23" />
+        </mxCell>
+        <mxCell id="44" parent="1" edge="1" style="endArrow=block;endFill=1;strokeWidth=2;strokeColor=#455C70;">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="776" y="440" />
+            <mxPoint as="targetPoint" x="813" y="440" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="45" parent="1" vertex="1" value="" style="fillColor=#FFFFFF;strokeColor=none;rounded=0;connectable=0;">
+          <mxGeometry as="geometry" x="820" y="357" width="340" height="166" />
+        </mxCell>
+        <mxCell id="46" parent="1" vertex="1" value="" style="fillColor=#006C63;strokeColor=none;rounded=0;connectable=0;">
+          <mxGeometry as="geometry" x="820" y="357" width="340" height="5" />
+        </mxCell>
+        <mxCell id="47" parent="1" vertex="1" value="11:01.29   •   REVISED" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=15;fontColor=#006C63;fontStyle=1;">
+          <mxGeometry as="geometry" x="836" y="374" width="312" height="22" />
+        </mxCell>
+        <mxCell id="48" parent="1" vertex="1" value="34.79 s elapsed" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=21;fontColor=#16324A;fontStyle=1;">
+          <mxGeometry as="geometry" x="836" y="403" width="312" height="28" />
+        </mxCell>
+        <mxCell id="49" parent="1" vertex="1" value="The speaker reaches the" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="836" y="441" width="315" height="23" />
+        </mxCell>
+        <mxCell id="50" parent="1" vertex="1" value="baseline after the planned" style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="836" y="464" width="315" height="23" />
+        </mxCell>
+        <mxCell id="51" parent="1" vertex="1" value="display time." style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=16;fontColor=#455C70;fontStyle=0;">
+          <mxGeometry as="geometry" x="836" y="487" width="315" height="23" />
+        </mxCell>
+        <mxCell id="52" parent="1" vertex="1" value="" style="fillColor=#16324A;strokeColor=none;rounded=0;connectable=0;">
+          <mxGeometry as="geometry" x="40" y="540" width="1120" height="48" />
+        </mxCell>
+        <mxCell id="53" parent="1" vertex="1" value="These are planned times. A late response can consume the margin. A failed data check aborts the run." style="text;html=0;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;fontFamily=DejaVu Sans;fontSize=17;fontColor=#FFFFFF;fontStyle=1;">
+          <mxGeometry as="geometry" x="56" y="551" width="1090" height="24" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

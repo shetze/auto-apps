@@ -13,7 +13,8 @@ outside a trusted, isolated demonstration setup.
 | Process/unit | Placement | Responsibility |
 | --- | --- | --- |
 | `routingmanagerd.service` (Quadlet) | QM `qm_container_ipc_t` container | Sole SOME/IP routing host; creates shared `vsomeip-0` |
-| `controller.service` (Quadlet) | Root `ipc_t` container | SOME/IP health, bounded tuning decisions, 1 Hz `ATS1` snapshots |
+| `multimedia-client.service` (Quadlet) | QM `qm_container_ipc_t` container | Interactive UI, local load and driving requests. Inherits QM limits and has no separate Controller tuning target. |
+| `controller.service` (Quadlet) | Root `ipc_t` container | Drive Guardian, parking assistance, measurement cells, tuning and 1 Hz `ATS1` snapshots |
 | `auto-apps-controller-host-agent.socket` + `.service` | Root systemd socket + native helper | Read/adjust only `qm.service`, `engine.service`, `sensors.service` |
 | `controller-qm-agent.service` (Quadlet) | QM `qm_container_ipc_t` container | SOME/IP endpoint `0x1005` for multimedia cgroup requests |
 | `auto-apps-qm-resource-agent.socket` + `.service` | QM systemd socket + native helper | Read/adjust only `multimedia.service` |
@@ -174,7 +175,7 @@ requires OpenSSL development headers (`openssl-devel` on AutoSD/Fedora).
 
 - `O`: on first access, open the masked PIN/password prompt. Successful
   confirmation opens the Controller in `[VIEW]` mode and authenticates this
-  radio-client process. Escape cancels the prompt without opening the view.
+  multimedia-client process. Escape cancels the prompt without opening the view.
   Subsequent opens in the same process need no password. The `O` shortcut is
   not advertised in the radio status line before authentication; it appears
   green after view authentication, yellow after tuning authentication, and red
@@ -196,7 +197,7 @@ requires OpenSSL development headers (`openssl-devel` on AutoSD/Fedora).
   both discard any unsubmitted edit but retain the session tuning grant.
   Losing fresh telemetry or server tuning permission disables all SET actions
   and discards any pending edit; the grant resumes when availability returns.
-  Only a new radio-client process requires authentication again.
+  Only a new multimedia-client process requires authentication again.
 
 - `U`: in authenticated `[EDIT]` (resource or diagnostics view), toggle
   automatic Multimedia CPU adjustment. OFF is the factory default. The

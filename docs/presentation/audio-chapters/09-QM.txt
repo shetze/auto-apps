@@ -1,5 +1,5 @@
-And here are the containers inside QM. The multimedia client and server now run separately. Above, Root can see their processes and security labels. Below, we can inspect the files and sockets the server has open. Now I’ll start a temporary process inside QM. Watch for sleep in the process tree.
+And here are the containers inside QM. The client and server have separate containers. The client has exited. Above, Root can still see the server process and its security label. Below, we can inspect the files and sockets the server has open. Now I’ll start a temporary process inside QM. Watch for sleep in the process tree.
 
-From Root, I send that process a termination signal. Its entry disappears. The router and multimedia server keep running. What if we lose the entire route to the Engine?
+From Root, I can target just that process. Watch its entry in the upper pane as I send the termination signal. It disappears. The router and multimedia server keep running.
 
 So what happens if I completely shut down the QM partition while driving?

@@ -64,7 +64,10 @@ The RPM stage logs the actual detached build revision and SHA-256 digests of
 `CMakeLists.txt` and `auto-apps.spec.in`. The presentation packaging preflight
 runs against that checkout before CMake configuration. It checks the current
 measurement and slide target source lists, the absence of retired headers,
-slide installation and generated assets. This is complementary to, not a
+slide installation and generated assets. The tests distinguish the single
+additional narration pause from recorded gaps. They compare calibrated
+chapter slots, both copies of the runner cues and the timing of all three
+result tables. The MP3 is only needed to rebuild the audio clips. This is complementary to, not a
 replacement for, the full CMake build and CTest.
 
 When taking a delta archive, commit all changed build metadata and new

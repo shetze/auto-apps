@@ -27,6 +27,16 @@ as Root and independently verifies listening kernel socket FD ownership in
 the router. The diagnostic requires no extra application-domain `stat`
 permissions; unavailable procfs access fails validation.
 
+## Client and server in QM
+
+The two Multimedia Quadlets share the `qm_container_ipc_t` domain and
+vSomeIP IPC directory. The client has its own filesystem and cgroup.
+Only the server receives the Multimedia workload mutex mount. Separating
+the units does not create separate SELinux domains. A signal to a disposable
+QM process in the [Root demonstration](DEMO-RUNNER.md#live-root-inspection-in-tmux)
+shows one permitted path under the current policy. It does not establish
+access to every QM process. No additional policy grants are needed by the UI.
+
 ## Shared-memory lock
 
 The Root boot staging service creates `/run/auto-apps-shared/mutex` (0660,

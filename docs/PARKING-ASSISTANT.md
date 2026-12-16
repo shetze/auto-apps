@@ -45,7 +45,9 @@ not move the obstacle; restarting Engine resets the whole simulated world.
 Camera activation follows actual Reverse selection/motion, remains active at
 standstill and throughout forward departure, and clears only with positive
 velocity and at least 5 m clearance. The radio-only view is not forced open;
-monitor and video views retain the existing automatic camera overlay. Loss of
+monitor and video views retain the existing automatic camera overlay.
+Press `M` before selecting Reverse to see the approach even with radio
+playback off. The protective stop uses PAR1 independently of this view. Loss of
 fresh Engine feedback invalidates the camera epoch; the client never presents
 expired frames as live images.
 

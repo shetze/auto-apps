@@ -39,7 +39,10 @@ use `radio --presentation presentation.md --allow-qm-stop` after
 continues automatically (including both PIN challenges and Root actions).
 After the parked handoff, tmux shows the live Root process tree alongside
 QM inspection and termination of a disposable test process.
-Use the [external slides](docs/presentation/external-slides.html) and [calibrated audio chapters](docs/presentation/audio-chapters.md). After preparing the clips, run
+The [speaker text](docs/presentation/presentation-narration.txt) includes one
+seven-second pause for measurement A. The v2-02 recording supplies the
+timing reference. Its video and QM passages predate the current script.
+Use the [external slides](docs/presentation/external-slides.html) and [audio preparation guide](docs/presentation/audio-chapters.md). After preparing the clips, run
 `python3 tools/auto-apps-presentation presentation.md --remote root@TARGET --audio-dir ./prepared-audio --allow-qm-stop`.
 `D` starts a client-only `--demo`; `--demo-guided` or full `--guided` explicitly
 enables manual gates. Any key during an automatic run cancels and requests Park;

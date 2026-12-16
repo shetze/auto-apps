@@ -4,7 +4,7 @@ This experiment models a faulty application in QM, not an authorized adjustment
 of the Multimedia service's periodic workload. Use it only on an isolated
 AutoSD demonstration/test system. Memory exhaustion is intentional: it may
 terminate the interactive client, the service or other processes in the
-resource domain. Verify the effective QM and Multimedia memory limits before
+resource domain. Verify the effective QM and client memory limits before
 starting. Do not exercise the memory growth on an unrestricted production host.
 
 ## Controls
@@ -62,6 +62,7 @@ the terminal emulator or multiplexer intercepts cannot reach the client.
 
 ## Observing interference
 
+Press Escape to turn on radio playback before comparing decoder load.
 Open the monitor with `M`. The local CLIENT line reports the requested CPU
 load, measured total process CPU time per wall time (including ordinary UI and
 middleware activity), the currently held injected memory and the signed RAM
@@ -89,7 +90,7 @@ systemctl show qm.service -p ControlGroup -p MemoryMax -p OOMPolicy
 qmc exec systemctl show multimedia-client.service multimedia.service -p ControlGroup -p MemoryMax -p OOMPolicy
 ```
 
-A value of `infinity` for Multimedia does not imply an unlimited QM parent;
+A value of `infinity` for the client does not imply an unlimited QM parent;
 check the effective hierarchy. The default profile sets QM memory to 40% of
 host RAM. Keep an independent Root console for observation/recovery and
 verify the relevant cgroup paths and `memory.events` before starting.

@@ -26,7 +26,7 @@
             <mxPoint x="550" y="180" as="targetPoint" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="8" value="Reverse FIELD" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+        <mxCell id="8" value="ATV1 motion" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
           <mxGeometry x="390.37" y="152.07" width="105.26" height="19.86" as="geometry" />
         </mxCell>
         <mxCell id="9" value="" style="edgeStyle=none;html=1;rounded=0;strokeColor=#567080;strokeWidth=1.6;endArrow=block;endFill=1;startArrow=none;startFill=1;dashed=0;fontSize=13;fontColor=#567080;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0.0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryPerimeter=0;" edge="1" parent="1" source="4" target="6">
@@ -39,7 +39,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="10" value="Mode FIELD (1 Hz)" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
+        <mxCell id="10" value="Mode + ATV1" style="text;html=1;strokeColor=none;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontColor=#567080;" vertex="1" parent="1">
           <mxGeometry x="623.33" y="81.07" width="133.34" height="19.86" as="geometry" />
         </mxCell>
         <mxCell id="11" value="«component» Controller · 0x1004&lt;br&gt;Health aggregation / tuning&lt;br&gt;Optional CPU regulator&lt;br&gt;Drive Guardian / profiles" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#DCEAF7;strokeColor=#173D5D;fontSize=16;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">

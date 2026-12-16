@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="610" viewBox="0 0 1200 610"><title>From PARK to motion and back</title><defs><marker id="tip" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8Z" fill="#455C70"/></marker></defs><g font-family="DejaVu Sans, sans-serif">
+<rect x="0" y="0" width="1200" height="610" fill="#F5F8FB"/>
+<text x="40" y="58" font-size="32" fill="#16324A" font-weight="700">From PARK to motion and back</text>
+<text x="40" y="96" font-size="18" fill="#455C70" font-weight="400">Engine starts at 0 km/h. A new driving request must pass the Controller before the vehicle can move.</text>
+<rect x="40" y="130" width="340" height="166" fill="#FFFFFF"/>
+<rect x="40" y="130" width="340" height="5" fill="#195C92"/>
+<text x="56" y="162" font-size="15" fill="#195C92" font-weight="700">01   QM  /  CLIENT</text>
+<text x="56" y="197" font-size="21" fill="#16324A" font-weight="700">Request a mode</text>
+<text x="56" y="230" font-size="16" fill="#455C70" font-weight="400">A key, journey or script sends</text>
+<text x="56" y="253" font-size="16" fill="#455C70" font-weight="400">an ATD1 request. The client</text>
+<text x="56" y="276" font-size="16" fill="#455C70" font-weight="400">renews intent every second.</text>
+<path d="M386 213 H423" stroke="#455C70" stroke-width="2" marker-end="url(#tip)"/>
+<rect x="430" y="130" width="340" height="166" fill="#FFFFFF"/>
+<rect x="430" y="130" width="340" height="5" fill="#006C63"/>
+<text x="446" y="162" font-size="15" fill="#006C63" font-weight="700">02   ROOT  /  CONTROLLER</text>
+<text x="446" y="197" font-size="21" fill="#16324A" font-weight="700">Check the request</text>
+<text x="446" y="230" font-size="16" fill="#455C70" font-weight="400">Check fresh ATV1 motion and</text>
+<text x="446" y="253" font-size="16" fill="#455C70" font-weight="400">the transition. Reverse also</text>
+<text x="446" y="276" font-size="16" fill="#455C70" font-weight="400">requires matched rear range.</text>
+<path d="M776 213 H813" stroke="#455C70" stroke-width="2" marker-end="url(#tip)"/>
+<rect x="820" y="130" width="340" height="166" fill="#FFFFFF"/>
+<rect x="820" y="130" width="340" height="5" fill="#006C63"/>
+<text x="836" y="162" font-size="15" fill="#006C63" font-weight="700">03   ROOT  /  ENGINE</text>
+<text x="836" y="197" font-size="21" fill="#16324A" font-weight="700">Apply and report</text>
+<text x="836" y="230" font-size="16" fill="#455C70" font-weight="400">Apply the authorized command.</text>
+<text x="836" y="253" font-size="16" fill="#455C70" font-weight="400">Report actual motion at 5 Hz.</text>
+<text x="836" y="276" font-size="16" fill="#455C70" font-weight="400">An ACK alone proves no motion.</text>
+<text x="40" y="336" font-size="20" fill="#16324A" font-weight="700">If the QM router disappears during forward motion</text>
+<rect x="40" y="357" width="340" height="166" fill="#FFFFFF"/>
+<rect x="40" y="357" width="340" height="5" fill="#98421C"/>
+<text x="56" y="389" font-size="15" fill="#98421C" font-weight="700">01   COMMUNICATION</text>
+<text x="56" y="424" font-size="21" fill="#16324A" font-weight="700">Renewals stop</text>
+<text x="56" y="457" font-size="16" fill="#455C70" font-weight="400">The route disappears. Both</text>
+<text x="56" y="480" font-size="16" fill="#455C70" font-weight="400">Root services can keep running</text>
+<text x="56" y="503" font-size="16" fill="#455C70" font-weight="400">while messages no longer arrive.</text>
+<path d="M386 440 H423" stroke="#455C70" stroke-width="2" marker-end="url(#tip)"/>
+<rect x="430" y="357" width="340" height="166" fill="#FFFFFF"/>
+<rect x="430" y="357" width="340" height="5" fill="#98421C"/>
+<text x="446" y="389" font-size="15" fill="#98421C" font-weight="700">02   ENGINE  /  LOCAL TIMER</text>
+<text x="446" y="424" font-size="21" fill="#16324A" font-weight="700">Drive lease expires</text>
+<text x="446" y="457" font-size="16" fill="#455C70" font-weight="400">Forward lease expires 5 s after</text>
+<text x="446" y="480" font-size="16" fill="#455C70" font-weight="400">the last valid command. Limited</text>
+<text x="446" y="503" font-size="16" fill="#455C70" font-weight="400">reverse uses a 600 ms lease.</text>
+<path d="M776 440 H813" stroke="#455C70" stroke-width="2" marker-end="url(#tip)"/>
+<rect x="820" y="357" width="340" height="166" fill="#FFFFFF"/>
+<rect x="820" y="357" width="340" height="5" fill="#006C63"/>
+<text x="836" y="389" font-size="15" fill="#006C63" font-weight="700">03   ENGINE  /  LOCAL BRAKE</text>
+<text x="836" y="424" font-size="21" fill="#16324A" font-weight="700">Brake to standstill</text>
+<text x="836" y="457" font-size="16" fill="#455C70" font-weight="400">At zero speed enter PARK.</text>
+<text x="836" y="480" font-size="16" fill="#455C70" font-weight="400">Reconnection alone cannot</text>
+<text x="836" y="503" font-size="16" fill="#455C70" font-weight="400">restart a journey.</text>
+<rect x="40" y="540" width="1120" height="48" fill="#16324A"/>
+<text x="56" y="568" font-size="17" fill="#FFFFFF" font-weight="700">Loss of the client alone follows a different path. With routing intact, the Controller guards intent for 3 s.</text>
+</g></svg>

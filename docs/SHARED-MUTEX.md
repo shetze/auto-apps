@@ -28,11 +28,11 @@ from interference when the application design introduces such a dependency.
   lock in a temporary file and publishes the initialized inode atomically.
 - `/run/auto-apps-shared/mutex` is a root-owned 0660 regular file in a 0755
   directory, backed by the host runtime filesystem. qmc binds the dedicated
-  directory; Engine and Multimedia Quadlets bind that file read/write. Both
+  directory. Engine and the Multimedia server bind that file read/write. Both
   use `mmap(PROT_READ | PROT_WRITE, MAP_SHARED)` on the same inode. It is not
   enough to use identically named private `/dev/shm` files.
-- `auto_apps_mutex_t` is the dedicated SELinux file type. Controller, Sensors
-  and the resource agents do not receive an explicit file mount. The outer
+- `auto_apps_mutex_t` is the dedicated SELinux file type. Controller, Sensors,
+  the multimedia client and the resource agents do not receive an explicit file mount. The outer
   QM environment sees the directory, and application access remains subject
   to actual DAC/SELinux policy. See [policy details](SELINUX-PACKAGING.md#shared-memory-lock).
 - The file contains a magic/layout marker and one native robust,
@@ -84,7 +84,7 @@ Start `radio`; use `O` and authenticate, then `T` and authenticate again.
 Keep automatic load adjustment OFF (`U` switches it if required), so the
 Multimedia budget does not change during the comparison. Make sure both
 shared-mutex settings are OFF, both local mutexes FREE, and Engine RT
-priority is 0. Start radio playback (or an allowed moving-video view) so the
+priority is 0. Press Escape to start radio playback (or open an allowed moving-video view) so the
 Multimedia CPU worker is active. Engine executes half its 80 ms peak budget
 in Parking, full budget in Fast. Radio-only Multimedia executes half its peak.
 

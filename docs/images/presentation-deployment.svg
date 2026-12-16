@@ -17,7 +17,7 @@
 <rect x="588" y="278" width="10" height="45" rx="5" fill="#83baff"/>
 <text x="615" y="311" fill="#83baff" font-size="28" font-weight="bold">QM (qmc / crun)</text>
 <circle cx="602" cy="376" r="5" fill="#83baff"/>
-<text x="620" y="384" font-size="26" fill="#f2f6fa">Podman: Multimedia</text>
+<text x="620" y="384" font-size="26" fill="#f2f6fa">Separate client and server</text>
 <circle cx="602" cy="441" r="5" fill="#83baff"/>
 <text x="620" y="449" font-size="26" fill="#f2f6fa">vSomeIP router in QM</text>
 <circle cx="602" cy="506" r="5" fill="#83baff"/>

@@ -27,7 +27,10 @@ unit-specific resource drop-ins. The Root staging service freezes the parsed
 profile in `/run/auto-apps-config/defaults`, labelled `auto_apps_config_t`.
 Root clients start after staging, independently of QM. The outer QM launcher
 and application Quadlets mount only this snapshot read-only. The QM-local
-generator sets the Multimedia cgroup parameters using the same snapshot.
+generator sets the Multimedia server cgroup parameters using the same snapshot.
+The `multimedia.*` profile entries target `multimedia.service`. The client
+has its own `multimedia-client.service` unit and shares the QM parent limits.
+Its interactive load settings disappear on exit.
 Native helpers and application processes consume it for their local startup
 settings. The packaged application RPM is also present in native QM and all
 application containers; its local defaults are for standalone execution.
@@ -167,7 +170,7 @@ cat /etc/auto-apps/defaults
 cat /run/auto-apps-config/defaults
 systemctl status auto-apps-config.service
 systemctl show qm.service engine.service sensors.service -p CPUWeight -p MemoryMax -p AllowedCPUs
-qmc exec systemctl show multimedia.service -p CPUWeight -p MemoryMax -p AllowedCPUs
+qmc exec systemctl show multimedia.service multimedia-client.service -p CPUWeight -p MemoryMax -p AllowedCPUs
 ```
 
 To select an existing profile for the next boot without using the UI, copy

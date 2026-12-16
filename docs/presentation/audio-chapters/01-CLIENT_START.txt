@@ -24,7 +24,7 @@ What at first glance appears to be a superfluous gimmick proves to be a valuable
 
 With the radio, we saw how the load on one component can affect another. Now I’d like to show you two examples where we deliberately want one component to influence the behavior of another. In each case, pay attention to who supplies the information and who makes the decision.
 
-Watch what happens when I accelerate. At thirty kilometers per hour, the client replaces the video with a warning. Watch the actual speed.
+Watch what happens when I accelerate. FAST appears first. The client replaces the video with a warning when we reach thirty kilometers per hour.
 
 When the speed drops below thirty, playback resumes. Infotainment reacts to telemetry rather than controlling the vehicle. Next, let us see a more interesting form of cooperation.
 

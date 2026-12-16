@@ -9,7 +9,7 @@ at service startup, without a client or on reconnect.
 
 ## Interactive driving
 
-Start `radio` on Root. In radio, monitor, video, camera and speed warning:
+Start `radio` on Root. The radio is off. Press Escape for manual playback. The bundled script sends `RADIO:ON` at 8 s. In radio, monitor, video, camera and speed warning:
 
 | Key | Action |
 | --- | --- |
@@ -18,7 +18,7 @@ Start `radio` on Root. In radio, monitor, video, camera and speed warning:
 | `C` | Start the automatic journey from confirmed Park |
 | `s` | Request Park at the next Halt in automatic mode; manually, Halt first, then Park on the next press |
 | `S` (Shift+s), or `sss` | Emergency braking immediately requested; PARK after standstill, cancel automatic journey/presentation, reset local monitor counters |
-| `D` | Start / pause / resume an explicitly loaded demo |
+| `D` | Start `--demo` or `--demo-guided` from PARK. Pause/resume only in guided mode outside measurements |
 | `A` | Abort an explicitly loaded demo and request Park |
 | `?` | Keyboard help; close with `?` or Escape |
 | `O` | Open / close Controller (local PIN required for first access) |
@@ -105,7 +105,9 @@ The repository sources are [presentation/presentation.md](presentation/presentat
 Both are installed in `/etc/auto-apps/`, as before. They contain identical
 138 cues (133 client cues plus five Root actions). The narration-only source
 is [presentation-narration.txt](presentation/presentation-narration.txt).
-The [scene timing](presentation/scene-timing.md) uses measured speech and edited pauses. See [audio chapters](presentation/audio-chapters.md) for the external slides and audio preparation.
+The [scene timing](presentation/scene-timing.md) follows v2-02. Only
+`[PAUSE 7s]` is added to the recorded gaps. See the [timing diagram](PRESENTATION-AUDIO-TIMING.md).
+The updated video and QM wording needs a new recording for a verbatim match. See [audio chapters](presentation/audio-chapters.md) for the external slides and audio preparation.
 
 ```sh
 radio --list-demos
@@ -130,7 +132,8 @@ python3 tools/auto-apps-presentation presentation.md --remote root@TARGET \
 ```
 
 The workstation needs noninteractive SSH authentication, ffplay and ffprobe.
-The target needs the updated RPM and matching QM image. The target's Root
+The target needs matching Root and QM builds. The client runs in the
+separate `multimedia-client.service` Quadlet. The target's Root
 supervisor executes all host actions; a separate read-only event stream selects
 local clips. Do not separately start an audio player or press D/Enter. See the
 [automatic cue sheet](presentation/audio-chapters.md). Local `--audio-dir` on
@@ -182,8 +185,7 @@ SVGs are generated from the same JSON. Static slides have no video lease.
 Camera, 30 km/h video warning and authentication keep their existing priority;
 diagnostic slides are not video playback. Use `VIEW:RADIO` or another live
 view to leave a slide. Architecture and summary remain external SVGs because
-QM is unavailable after the fault. The reverse-volume demonstration remains
-removed.
+QM is unavailable after the fault. Reverse still lowers the volume to 30%. The script does not set a base volume.
 
 ### Repeatable CPU and mutex experiments
 
@@ -212,14 +214,15 @@ previously confirmed changes remain and an in-flight command can complete.
 
 ### Live Root inspection in tmux
 
-The full presentation uses the existing 52-second `HOST:QM` slot while parked.
+The v2-02 schedule reserves a 41.5-second `HOST:QM` slot while parked.
+The supervisor reserves at least 40 seconds even in a shorter custom script.
 The upper pane refreshes selected lines from `ps axfZ` every second. Read the
 SELinux context and host PID. The lower pane shows `qmc exec podman ps` and
 up to eight links from `/proc/<pid>/fd` for the multimedia server. Visibility
 depends on the active host policy. The client container stays up between UI
 sessions, so its idle process is expected.
 
-At about 22 seconds Root requests a uniquely named transient QM service
+At about 22 seconds into this chapter Root requests a uniquely named transient QM service
 running `/usr/bin/sleep 45`. Watch it appear above. Nine seconds later Root
 sends SIGTERM through a pidfd after matching the exact command and cgroup.
 The process must exit before the sequence can continue. The sleeper expires

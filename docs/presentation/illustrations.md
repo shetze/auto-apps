@@ -1,5 +1,9 @@
 # Illustrations for the Auto Apps presentation
 
+For the engineering walkthrough, see the editable [drive supervision](../VEHICLE-DYNAMICS.md#startup-and-departure)
+and [measurement A](../PRESENTATION-AUDIO-TIMING.md) diagrams. These are
+documentation figures and have no scripted slide cue.
+
 All ten 16:9 SVGs are editable vector illustrations under `docs/images/`.
 They describe the architecture or experiment design; none invents measured
 CPU shares, timing results or certification evidence. The Multimedia service renders the terminal views from JSON in `slides/`

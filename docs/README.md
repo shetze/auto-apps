@@ -276,16 +276,18 @@ Right selects Slow and Left Reverse. In manual mode, `s` requests Halt, or
 Park if already halted. `S` (Shift+s) or three consecutive `s` presses within
 750 ms cancel the journey, request Parking directly and reset local monitor
 overrun baselines. The shared status line is present in radio, monitor, video,
-camera and speed warning. Its second field is `WAIT`, `AUTO`, `STOP REQ` or
-`DEMO`; the vehicle mode itself remains an Engine field. Ordinary lease
+camera and speed warning. The second field echoes the last public input. It starts at
+`WAIT` and appends `AUTO` or `STOP REQ` during an automatic journey.
+The separate `DEMO:` field tracks script progress. Ordinary lease
 renewals are invisible. A separate `DRV:` warning indicates a late ACK or
 communication error. The radio footer shows radio controls and `?` help.
 `radio --demo presentation.md` explicitly enables the client portion of the [Demo Runner](DEMO-RUNNER.md);
-`D` starts/pauses/resumes it and `A` aborts and requests Parking. The `O`
+Press `D` once to start. Any key except resize then cancels the unattended
+run. Use `--demo-guided` for manual pause and resume outside measurements. The `O`
 shortcut opens the PIN dialog; after authentication the status indicator is
 visible and changes colour when tuning is granted. Password and profile
 dialogs own their keyboard input. The compact monitor uses fixed-width
-value columns for **Multimedia / Engine / Sensors**, independent of terminal
+value columns for **Engine / Sensors / QM / Multimedia**, independent of terminal
 width. It reports the sensors worker's health and performance alongside its
 camera state and (when fresh) all four ultrasonic distances. `Overrun events`
 shows each service's reported work-overrun count (Sensors: frame-deadline
@@ -293,28 +295,31 @@ misses), since its start or the last local reset. `R` in unlocked Controller
 tuning resets the displayed measurement baseline for services with fresh
 telemetry. Emergency Park also resets all known local monitor baselines.
 Source counters, health, and automatic regulation are not reset;
-unknown or stale measurements show `--`. At least 70x17 terminal characters
-are needed for the first table rows; 70x24 displays the complete table and
-explanation. If engine mode updates stop for over four
-seconds, the last known mode remains visible marked `stale` rather than
-flashing `? DIR`. A stale Reverse state does not automatically activate a
+unknown or stale measurements show `--`. The monitor requires 87×17 characters.
+At 28 rows it adds CPUWeight, Allowed CPUs and Memory max from the Controller.
+QM shows partition resources rather than worker health. The UI marks motion
+stale after one second without an update and shows `-- km/h`. A stale Reverse state does not automatically activate a
 camera, and stale high-speed telemetry does not unblock video.
 
 ## Building
 
-The apps depend on Boost, vsomeip3, ncursesw, OpenSSL, libsystemd and libcaca
-(the development package is `libcaca-devel` on Fedora/EPEL). Build with CMake:
+Use a C++14 compiler, CMake, Boost 1.75 or later with Boost.JSON,
+vsomeip3, ncursesw, OpenSSL, libsystemd and libcaca development files.
+Install Python 3 and PyYAML for the deployment checks. From the project root
+with a current CMake installation, run
 
-```
- $ cmake .
- $ make
+```sh
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build
+(cd build && ctest --output-on-failure)
 ```
 
-There is also a makefile that allows building rpms and srpms:
+For RPM builds, use the build requirements in `auto-apps.spec.in`. Commit
+the intended sources first because the archive is built from Git HEAD.
 
-```
- $ make -f Makefile.rpm srpm
- $ make -f Makefile.rpm rpm
+```sh
+make -f Makefile.rpm srpm
+make -f Makefile.rpm rpm
 ```
 
 ## ASCII/ANSI videos
@@ -375,7 +380,7 @@ The multimedia-client uses the following display priority:
 | At least 30 km/h | Video library/player (`V`) | Static warning |
 | At least 30 km/h | Radio, monitor closed or expanded | Radio or radio + monitor |
 
-Local animation playback **pauses**, rather than restarting, while the camera
+Server playback **pauses** while the camera
 has priority. When rear clearance reaches 5 m during forward departure, the selection and playback state are
 restored. While the parking camera is active, `V` may close an open video library and `M`
 may collapse an open monitor; `X` cannot dismiss the automatic camera overlay.
@@ -434,7 +439,7 @@ Run `demo-modes-test`, `drive-runner-test`, `sensors-test` and the deployment
 regression tests through CTest. The drive test covers the protocol, lease,
 manual and automatic transitions, matching replies, timeout, parser, pause,
 late-cue behavior and identical example timelines.
-On a disposable target, start `radio`, verify PARK and use Right/Left
+On a disposable target, start `radio`, verify PARK and RADIO OFF, press Escape for playback and use Right/Left
 through all adjacent manual modes, including Halt before changing direction.
 Verify the Engine's reported mode and automatic volume/camera behavior.
 Press `C` to start the timed departure and traffic-light cycles; request a
@@ -443,7 +448,7 @@ for direct Park and local counter reset, and `?` for the help overlay.
 Close the client or interrupt Controller while moving and verify Engine
 returns to PARK without restarting, and no movement resumes on reconnect.
 Run `radio --demo presentation.md`, start with `D`, test automatic scripted PIN verification/resume (manual operation still requires PIN)
-and `A` abort. For the full Root-managed presentation including QM shutdown,
+and cancellation by keyboard input. For the full Root-managed presentation including QM shutdown,
 follow the preflight and rehearsal instructions in [DEMO-RUNNER.md](DEMO-RUNNER.md). Without `--demo`, no demo indicator or runner controls appear.
 This simulation is not a real vehicle-control or functional-safety system.
 

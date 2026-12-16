@@ -64,6 +64,11 @@ are `0x1002`, `0x1004` and `0x1005`, respectively (see `services.hpp` and
 | | `0x0004` | Controller measurement store | AMQ1 request; AMR1 reply |
 | `0x1005` QM agent | `0x0001` | QM resource GET/SET or batched read | ATC1 or ATR1; Controller to QM proxy |
 
+The server starts with playback off. On first availability the client sends
+`Set playing(0)` to clear playback left by a previous session. On reconnect
+within the same session it sends the current requested state. The server
+publishes `-off-` as the song title while paused outside a RAM warning.
+
 Scalar values use a four-byte network-order argument (`payload_with_arg` /
 `payload_get_arg` in `services.hpp`); the signed volume delta is represented
 as a 32-bit two's-complement value. GET and station-switch handlers do not
@@ -114,6 +119,8 @@ resource tuning. See [Driving and physical model](VEHICLE-DYNAMICS.md).
 | 20 | position | signed 64-bit two’s-complement mm (forward positive) |
 | 28 | parking origin | signed 64-bit mm; origin of current virtual parking scene (nonnegative) |
 
+The client and server use the magnitude of the signed speed before rounding
+for the video warning at 30 km/h. The mode field alone cannot clear it.
 Nominally published at 5 Hz, additionally on mode changes and reconnect.
 A nonzero velocity that rounds below one mm/s is encoded as ±1 to preserve
 its direction until actual standstill. PARK requires exact standstill;
@@ -196,6 +203,14 @@ never accept arbitrary shell text, paths or systemd unit names. See
 | ATR1 | `41545231` | 12 / 40 | Resource query / reply |
 | ATP1 | `41545031` | 24 + name + data | Profile request / reply |
 | ATH1 | `41544831` | 164 | Health telemetry for every workload service |
+| ATD1 | `41544431` | 24 | Drive intent or authorized command and reply |
+| ATV1 | `41545631` | 36 | Applied mode, speed, flags and positions |
+| PAR1 | `50415231` | 20 | Rear clearance and matching pose |
+| PAS1 | `50415331` | 12 | Parking assistance |
+| AMQ1 | `414d5131` | 28 + 12 per reference + label | Measurement request |
+| AMR1 | `414d5231` | 20 + 1288 per record + labels | Measurement reply |
+| SLQ1 | `534c5131` | 15 + ID + 9 per cell | Slide or catalog request |
+| SLE1 | `534c4531` | 13 | Slide error |
 | VCT1 | `56435431` | 19 + name | Video catalog/control request |
 | VLS1 | `564c5331` | 19 + entries | Video catalog reply |
 | VST1 | `56535431` | 17 | Playback status reply |

@@ -8,7 +8,7 @@
         <mxCell id="2" value="UML sequence | Server-owned video playback" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=23;fontColor=#263746;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry as="geometry" x="30" y="8" width="1220" height="36" />
         </mxCell>
-        <mxCell id="3" value="QM Multimedia container · logical SOME/IP messages · CPU worker owns media and frame clock" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=14;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
+        <mxCell id="3" value="Separate QM client and server · logical SOME/IP · CPU worker owns media and frame clock" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=14;fontColor=#263746;fontStyle=0;" vertex="1" parent="1">
           <mxGeometry as="geometry" x="40" y="45" width="1200" height="25" />
         </mxCell>
         <mxCell id="4" value="«actor / UI»&#10;multimedia-client" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#DDF1EC;strokeColor=#567080;fontSize=14;fontColor=#263746;" vertex="1" parent="1">

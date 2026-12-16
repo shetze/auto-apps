@@ -149,6 +149,9 @@ by it; a new runner can read `SLIDE:cpu-comparison:0,1,2` without recording
 again. Prefetch and slide requests do not overlap an active scripted measure.
 `HOLD` begins after the frame is rendered at sufficient terminal dimensions.
 The bundled presentation uses cells 0/1/2, confirmed tuning and fresh reads.
+The [first comparison](PRESENTATION-AUDIO-TIMING.md) includes a seven-second
+speech pause. The client still checks the generation and VALID state. A
+failed measurement aborts the script even if the audio slot has elapsed.
 No fixed expected numerical outcome is implied. Old presentation scripts using
 `MEASURE:A` or `VIEW:COMPARE` must be migrated; mixed deployed binaries are
 not supported. Test an updated Root/QM build on an isolated AutoSD target.

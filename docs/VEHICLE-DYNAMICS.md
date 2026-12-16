@@ -18,7 +18,7 @@ flowchart TD
   CG -->|ATD1 authorized mode and reverse ceiling / Engine ACK| E
   E -->|ATV1 motion 5 Hz| CG
   E -->|ATV1 motion 5 Hz| UI
-  E -->|legacy mode| MM
+  E -->|ATV1 speed and legacy mode| MM
   E -->|ATV1 pose and motion| S
   S -->|PAR1 rear clearance| CG
   CG -->|PAS1 assist state| UI
@@ -32,6 +32,19 @@ configured sender identity. This is a demo identity check, not an authenticated
 safety channel; the existing deployment does not establish a non-bypassable
 security boundary against malicious QM processes. There is no E2E safety
 protocol, bounded timing proof or cryptographic sender/replay protection.
+
+## Startup and departure
+
+Engine initializes its vehicle model in PARK at 0 km/h, with no active
+lease. Its synthetic CPU worker still runs. Starting the QM container,
+opening `radio` or switching on playback leaves the vehicle stationary.
+The UI can request movement through a manual key, an automatic journey or
+a script. In the bundled presentation, the first departure is `DRIVE:SLOW`
+at 73 s. The supervised driving-only client has its own explicit SLOW cue.
+
+![Drive intent, admission and loss of renewals](diagrams/11-drive-supervision.svg)
+
+[Edit the supervision diagram in draw.io](diagrams/11-drive-supervision.drawio)
 
 ## Physical model
 
@@ -113,7 +126,11 @@ braking, `-- km/h` for stale motion). The compact `CL:C`, `CL:M`, `CL:CM` flags
 identify local injected CPU, RAM or both, and `!` marks load errors. Detailed
 local metrics remain available. The rear camera stays active through Reverse, protective HALT and forward
 departure until rear clearance reaches 5 m. See [Parking assistant](PARKING-ASSISTANT.md).
-Video policy remains mode-based for the existing FFI comparisons.
+Both Multimedia processes use the magnitude of the signed ATV1 speed.
+At 8,333 mm/s video is allowed. At 8,334 mm/s the 30 km/h threshold has
+been crossed. Both values display as 30 km/h after rounding. FAST can
+therefore show video during acceleration and SLOW can still show the warning
+during braking. A stale sample retains the last speed decision.
 
 On an isolated AutoSD target with effective QM limits, observe the Engine
 and Controller journals on Root while driving with `radio`. From PARK, select

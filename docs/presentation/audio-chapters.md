@@ -1,11 +1,24 @@
-# Four-part presentation · December 15 recording
+# Four-part presentation · ElevenLabs v2-02
 
-The MP3 has 132 speech groups including the opening welcome. The spoken production instruction before the journal paragraph has been removed. The 13 clips run for 34:18 in total. Runner commands and three 30-second measurement requests retain their original timing.
+The voice recording determines the timing of the 138 cues. The 132 paragraph slots use the measured pacing of the v2-02 recording. There is one extra pause of seven seconds during measurement A. The 13 clips total 29:10.436. Runtime also includes authentication, chapter handoffs and live checks.
 
-The revised CLIENT_START and QM scripts describe the measured 30 km/h
-threshold and the live tmux inspection. The December 15 recording predates
-these changes. The cue sheet retains its original timing slots. Re-record
-these passages and check alignment before using the revised narration with audio.
+## Script and recording versions
+
+The current speaker text updates four paragraphs in two chapters. The existing
+MP3 describes the earlier FAST rule and the earlier QM walkthrough. FFmpeg
+can adjust gaps but cannot change those words. For the updated demonstration,
+read the current script live or record the revised passages and recalibrate
+their timing. Keep the 7 s pause in measurement A exactly once.
+
+| Chapter | Current visual cue | Recording reference |
+|---|---|---|
+| CLIENT_START | Watch actual speed cross 30 km/h in both directions. | Two paragraphs about acceleration and resuming playback |
+| QM | Watch the temporary sleeper appear and disappear in the live pane. | First two paragraphs of the 41.5 s chapter |
+
+In [cue-sheet.json](audio-chapters/cue-sheet.json), `text` is the current
+script. Where it differs, `recorded_text` preserves the old wording. All
+measured offsets refer to the original recording. A new recording needs its
+own digest and cut points. Do not reuse the original manifest with new audio.
 
 ## Before the session
 
@@ -20,49 +33,42 @@ Open [the external slides](external-slides.html) from the source checkout on the
 
 ## Rebuild the audio
 
-Use the original MP3 and FFmpeg on the workstation. The script checks the SHA-256 digest, decodes once and places complete speech intervals at the offsets in `recording-cuts.json`. Use a new destination directory. The supplied archive contains these same 13 M4A files.
+Use the original MP3 and FFmpeg on the workstation. The script checks the SHA-256 digest, decodes once and places complete speech intervals at the offsets in `recording-cuts.json`. Use a new destination directory. The command produces 13 M4A files. The source recording is separate from the repository.
 
 ```sh
-python3 tools/prepare-presentation-audio.py ElevenLabs_Auto_Apps_Demo_v2-01.mp3 prepared-audio
+python3 tools/prepare-presentation-audio.py ElevenLabs_Auto_Apps_Demo_v2-02.mp3 prepared-audio
 ```
 
-[Annotated narration](presentation-narration.txt) shows edited pauses in seconds. Chapter, wait and pause markers are silent. All pauses and leading margins are already included in the prepared audio. Use [the paragraph table](narration-timing.md) for precise placement and the [runner setup](../DEMO-RUNNER.md) for playback. The clean chapter texts remain suitable for re-recording. New voice tracks need fresh calibration.
+[Narration](presentation-narration.txt) contains speech and a single additional pause. All original gaps are already in the MP3. The prepared files also contain the added silence. Never insert it again. The original source includes an accidentally spoken instruction between DRIVE and EVIDENCE. The audio cuts exclude 22:41.600–22:51.100. Chapter names, presenter instructions and the evidence gate belong in the manuscript and player, outside the spoken text.
 
-## Video alignment
+## Measurement timing
 
-Times below are relative to the original OBS file, before any opening slides. The video was sampled at half-second intervals. The client starts near 00:04.5. Controller and tuning become visible after automatic authentication. Offsets in the last column are chapter starts in the OBS timeline, not new runner commands.
+Each measurement still requests 30 seconds. The controller needs fresh telemetry to finish a window. The client must then obtain the result and render the comparison. The first run starts at 10:26.5 on the client clock. Without the added pause, the first results paragraph would begin at 10:54.29, just 27.79 seconds later. The extra seven seconds move it to 11:01.29. The slide opens at 11:00.9, with 34.4 seconds available from the start of the measurement.
 
-| Chapter | Runner clock | OBS clock |
-|---|---:|---:|
-| CLIENT_START | 00:00 | 00:04.5 |
-| CONTROLLER_PIN | 08:54 | 09:01.0 |
-| TUNING_PIN | 10:54 | 11:03.5 |
-| CPU | 12:09 | 12:19.0 |
-| MUTEX | 16:32 | 16:42.0 |
-| PROFILES | 19:29 | 19:39.0 |
-| DEPLOYMENT | 21:25 | 21:35.0 |
-| ROOT | 22:43 | 22:53.5 |
-| QM | 22:59 | 23:10.0 |
-| DRIVE | 23:51 | 24:02.5 |
+| Run | Start | Wait for result | Table appears | Spoken comparison begins |
+|---|---:|---:|---:|---:|
+| A · Idle | 10:26.5 | 10:58.5 | 11:00.9 | 11:01.29 |
+| B · Weight 31 | 11:13.4 | 11:45.4 | 11:48.0 | 11:48.43 |
+| C · Separate CPUs | 12:16.0 | 12:48.0 | 12:58.0 | 12:58.58 |
 
-The three result tables appear at 13:35, 14:41 and 16:03 in OBS. The narrated comparison starts about half a second after each table appears. The long pause at the end of the A measurement leaves the monitor visible until the result is available.
+B starts during the explanation of the relative weight, after the requested configuration is confirmed. C starts during the explanation of CPU placement. All result waits and readbacks remain active. Timings are planned offsets, subject to the live responses of the target.
 
-The recording ends with `PRESENTATION:NOT VERIFIED`. The client was moving and QM stopped cleanly, but the journal check did not establish the required event sequence. The edited video leaves the status visible and uses a separate results card. It omits both success paragraphs. The neutral transition and overview are editorial additions after the live run. The automatic supervisor still stops on failure and never emits a success clip then.
+The previous OBS capture used a different script. Use a fresh run for this schedule. [Paragraph offsets](narration-timing.md) are measured from the MP3 and include the edited timing for each chapter. [Runner cues](scene-timing.md) start after the external introduction.
 
 ## Live playback
 
 | Clip | Start from client | Slot |
 |---|---|---|
-| 00-INTRO.txt | event | 03:13 |
-| 01-CLIENT_START.txt | 00:00 | 08:54 |
-| 02-CONTROLLER_PIN.txt | 08:54 | 02:00 |
-| 03-TUNING_PIN.txt | 10:54 | 01:15 |
-| 04-CPU.txt | 12:09 | 04:23 |
-| 05-MUTEX.txt | 16:32 | 02:57 |
-| 06-PROFILES.txt | 19:29 | 01:56 |
-| 07-DEPLOYMENT.txt | 21:25 | 01:18 |
-| 08-ROOT.txt | 22:43 | 00:16 |
-| 09-QM.txt | 22:59 | 00:52 |
-| 10-DRIVE.txt | 23:51 | 00:24 |
-| 11-EVIDENCE.txt | event | 00:49 |
-| 12-SUMMARY.txt | event | 06:01 |
+| 00-INTRO.m4a | Event | 02:59.1 |
+| 01-CLIENT_START.m4a | 00:00 | 07:04.8 |
+| 02-CONTROLLER_PIN.m4a | 07:04.8 | 01:45.2 |
+| 03-TUNING_PIN.m4a | 08:50 | 01:03.8 |
+| 04-CPU.m4a | 09:53.8 | 03:35 |
+| 05-MUTEX.m4a | 13:28.8 | 02:21.2 |
+| 06-PROFILES.m4a | 15:50 | 01:34 |
+| 07-DEPLOYMENT.m4a | 17:24 | 01:15 |
+| 08-ROOT.m4a | 18:39 | 00:12 |
+| 09-QM.m4a | 18:51 | 00:41.5 |
+| 10-DRIVE.m4a | 19:32.5 | 00:17 |
+| 11-EVIDENCE.m4a | Event | 00:41.4 |
+| 12-SUMMARY.m4a | Event | 05:40.436 |
