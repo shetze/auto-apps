@@ -1449,8 +1449,8 @@ public:
             };
             auto level=[](std::uint32_t l) { return l==3?"FAILED":l==2?"DEGRADED":l==1?"NORMAL":"UNKNOWN"; };
             using Diagnostic=controller_ui::Diagnostic;
-            auto row=[&](int line,const char *label,const auto &format,Diagnostic metric=Diagnostic::JobWindow) {
-                draw_text(line,2,20,label,PairMuted);
+            auto row=[&](int line,const char *label,const auto &format,Diagnostic metric=Diagnostic::JobWindow,bool focus=false) {
+                draw_text(line,2,20,label,focus?PairHeading:PairMuted,focus);
                 for (unsigned j=0;j<4;++j) {
                     const auto &n=view.nodes[controller_ui::display_node(j)]; const auto &d=n.cpu;
                     const bool supported=controller_ui::diagnostic_supported(controller_ui::display_targets()[j],metric);
@@ -1459,25 +1459,30 @@ public:
                     draw_text(line,controller_ui::display_x(j),value_width,!supported?"N/A":valid?format(d):"--");
                 }
             };
+            // Health and utilization from the Interference Monitor.
             row(5,"CPU health",[&](const auto &d){return std::string(level(d.cpu_level));},Diagnostic::BasicHealth);
             row(6,"RAM health",[&](const auto &d){return std::string(level(d.ram_level));},Diagnostic::BasicHealth);
-            row(7,"CPU workload",[&](const auto &d){return d.active?"ACTIVE":"IDLE/OFF";});
-            row(8,"Period/deadline ms",[&](const auto &d){return value(d.period_ms)+"/"+value(d.deadline_ms);});
-            row(9,"Samples/window ms",[&](const auto &d){return value(d.samples)+"/"+value(d.window_ms);});
-            row(10,"Worker CPU %",[&](const auto &d){return decimal(d.share,100);},Diagnostic::WorkerShare);
-            row(11,"Work off sum/max ms",[&](const auto &d){return value(d.off_ms)+"/"+value(d.max_off_ms);});
-            row(12,"Runqueue sum/max ms",[&](const auto &d){return value(d.runqueue_ms)+"/"+value(d.max_runqueue_ms);});
-            row(13,"Release late max ms",[&](const auto &d){return value(d.max_release_late_ms);});
-            row(14,"Work misses / total",[&](const auto &d){return value(d.work_misses)+"/"+value(d.work_total);});
-            row(15,"Work misses/min",[&](const auto &d){return decimal(d.rate_tenths,10);});
-            row(16,"Rate coverage s",[&](const auto &d){return decimal(d.coverage_ms,1000);});
-            row(17,"Cycle misses / total",[&](const auto &d){return value(d.cycle_misses)+"/"+value(d.cycle_total);});
-            row(18,"Work/cycle max ms",[&](const auto &d){return value(d.max_work_overrun_ms)+"/"+value(d.max_cycle_overrun_ms);});
-            row(19,"Skipped / total",[&](const auto &d){return value(d.skipped)+"/"+value(d.skipped_total);});
-            row(20,"Phase late max ms",[&](const auto &d){return value(d.phase_late_ms);});
-            row(21,"Guest steal %",[&](const auto &d){return decimal(d.steal,100);});
+            row(7,"CPU share",[&](const auto &d){return d.share==0xffffffffu ? std::string("--") : decimal(d.share,100)+"%";},Diagnostic::WorkerShare,true);
+            // Counts in the latest reporting window / since service start.
+            row(8,"Work misses / total",[&](const auto &d){return value(d.work_misses)+"/"+value(d.work_total);},Diagnostic::JobWindow,true);
+            row(9,"Cycle misses / total",[&](const auto &d){return value(d.cycle_misses)+"/"+value(d.cycle_total);},Diagnostic::JobWindow,true);
+            row(10,"Skipped / total",[&](const auto &d){return value(d.skipped)+"/"+value(d.skipped_total);});
+            // Workload, reporting window and maximum overruns.
+            row(11,"CPU workload",[&](const auto &d){return d.active?"ACTIVE":"IDLE/OFF";});
+            row(12,"Period/deadline ms",[&](const auto &d){return value(d.period_ms)+"/"+value(d.deadline_ms);});
+            row(13,"Samples/window ms",[&](const auto &d){return value(d.samples)+"/"+value(d.window_ms);});
+            row(14,"Work/cycle max ms",[&](const auto &d){return value(d.max_work_overrun_ms)+"/"+value(d.max_cycle_overrun_ms);});
+            // Scheduling and host delays.
+            row(15,"Work off sum/max ms",[&](const auto &d){return value(d.off_ms)+"/"+value(d.max_off_ms);});
+            row(16,"Runqueue sum/max ms",[&](const auto &d){return value(d.runqueue_ms)+"/"+value(d.max_runqueue_ms);});
+            row(17,"Release late max ms",[&](const auto &d){return value(d.max_release_late_ms);});
+            row(18,"Phase late max ms",[&](const auto &d){return value(d.phase_late_ms);});
+            row(19,"Guest steal %",[&](const auto &d){return decimal(d.steal,100);});
+            // Work miss rate and its time base.
+            row(20,"Work misses/min",[&](const auto &d){return decimal(d.rate_tenths,10);});
+            row(21,"Rate coverage s",[&](const auto &d){return decimal(d.coverage_ms,1000);});
             draw_text(height-1,2,width-4,profile_message.empty() ?
-                      "N/A = not applicable; -- = no measurement; job metrics: source totals" : profile_message,PairMuted);
+                      "Counts = window / since service start | N/A = not applicable | -- = unavailable" : profile_message,PairMuted);
             refresh(); return;
         }
         auto summary_line = [&](int line, const std::string &label,

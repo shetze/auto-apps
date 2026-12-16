@@ -24,7 +24,7 @@ The prepared CPU clip already includes this pause. Do not add a runner
 ## Rehearsal
 
 Use the [recording guide](presentation/audio-chapters.md) for v2-02 and
-the two chapters with revised wording. The [paragraph offsets](presentation/narration-timing.md)
+the three chapters with revised wording. The [paragraph offsets](presentation/narration-timing.md)
 exclude time spent waiting for chapter transitions. Compare the client
 and Root traces with the planned offsets after each rehearsal.
 

@@ -312,6 +312,16 @@ views `N/A` means the metric is not applicable to that target; `--` means a
 supported measurement is missing or stale. A measured zero is displayed as
 zero, not as `--`.
 
+Start with the three bold labels in the CPU view. Compare Engine and
+Multimedia across each row. **CPU share** is the worker percentage shown
+in the Interference Monitor. **Work misses / total** and **Cycle misses / total**
+each show the latest reporting window on the left and the cumulative count
+since that service started on the right. **Skipped / total** follows the
+same convention. For example, `3/2308` means three misses in the latest
+window, already included in 2,308 since startup. The Monitor’s local reset
+does not clear the Controller totals. See **Samples/window ms** for the
+number of samples and the actual window length.
+
 Work interference uses the threshold (`target CPU ms * 1.10 +
 10 ms`). Cycle deadlines instead measure completion relative to the anchored
 release; missed slots are counted and not replayed. A synthetic CPU warning

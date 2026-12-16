@@ -34,7 +34,7 @@ For most of this session, I’ll be navigating within the user interface of this
 
 Some of you will recognize the look and feel of this simple radio simulation. It comes from Alexander Larsson’s demo for vSomeIP communication between Root and QM. The Auto Apps demo is a further development of that original idea.
 
-Below the station, title and volume is the status bar. On the far left we see the driving mode and actual speed. I can request slow or fast forward motion, halt, park, or reverse. The Engine calculates the speed using a physical model. Next comes the command. Normally I enter it on the keyboard. Today the commands come from a script. You can follow its progress on the right. In between, we see the status of the Engine, Sensors and radio.
+Below the display for station, title, and volume is the status bar. On the far left, we see the current driving situation. I can choose between different driving modes: Slow, Fast, Stop, and Reverse. The displayed speed is determined by this mode in the physical driving simulation within the engine system. To the right of that, the currently active command is displayed. Normally, this is entered manually via the keyboard in the multimedia client. For the demo, the commands are played back automatically from a script in the DemoRunner. The progress of the demo script can be seen in the far-right column. In the fields in between, the status of the engine, sensors, and radio is displayed with occasional additional warnings and color coding.
 
 I start with the vehicle parked and drive off in SLOW mode. Watch the speed increase as the vehicle accelerates.
 
@@ -44,15 +44,15 @@ Using the Interference Monitor, we can check what happened. This monitor is the 
 
 Look at CPU share in the fifth data row and Overrun events in the seventh. Near the bottom you’ll find CPUWeight, Allowed CPUs and Memory max.
 
-In FAST mode, the Engine requests eighty milliseconds of CPU time every hundred milliseconds. Compare that with the measured CPU share.
+You can see that the engine's CPU share is 80% in In FAST mode, the Multimedia Server is at 12.5%. As we will investigate in more detail later, this engine loads corresponds to 80 milliseconds of CPU time every hundred milliseconds.
 
 If decoding takes too long, the radio may show garbled characters and a CPU warning. Let’s slow down. The Engine now requests forty milliseconds per period. Watch whether the radio recovers.
 
 I’ve also implemented video playback in the Auto Apps multimedia system. Here’s the catalog. I’ll select a clip.
 
-What at first glance appears to be a superfluous gimmick proves to be a valuable architectural decision as our demo progresses. The video frames are generated individually in the multimedia server and transmitted to the client via vSomeIP. The client handles input and displays the frames. The server does the decoding.
+What at first glance appears to be a superfluous gimmick proves to be a valuable architectural decision as our demo progresses. The video frames are generated individually in the multimedia server and transmitted to the client via vSomeIP. The client handles input and displays the frames. The server does the decoding. The same technique is used for single frames to display slides and measurement data.
 
-With the radio, we saw how the load on one component can affect another. Now I’d like to show you two examples where we deliberately want one component to influence the behavior of another. In each case, pay attention to who supplies the information and who makes the decision.
+With the radio, we saw how the load on one component can unintentionally affect another. Now I’d like to show you two examples where we deliberately want one component to influence the behavior of another. In each case, pay attention to who supplies the information and who makes the decision.
 
 Watch what happens when I accelerate. FAST appears first. The client replaces the video with a warning when we reach thirty kilometers per hour.
 
@@ -74,7 +74,7 @@ The Controller limits reverse speed. The Engine calculates the motion. Look at t
 
 PA STOP is latched. The vehicle is stationary. Another reverse request must not restart motion.
 
-I am trying to reverse again. The camera and PA STOP indication remain visible. Neither the repeated input nor a new reverse lease may clear this protection.
+I am trying to reverse again by pushing the left cursor button. You can see the LEFT command appear in the status bar. The camera and PA STOP indication remain visible. Neither the repeated input nor a new reverse lease may clear this protection.
 
 I acknowledge standstill, then request forward motion.
 
@@ -94,7 +94,7 @@ Let’s return to the demo and see which of these measurements are available.
 
 The demo now authenticates automatically to open the Controller.
 
-Here is the detailed Controller CPU view. We can inspect job windows, CPU share, off-CPU time, runqueue data where supported, work misses and cycle misses. Missing data are not zero. Sensors report worker CPU but do not implement synthetic periodic jobs.
+Here is the detailed Controller CPU view. Compare Engine and Multimedia. You’ll recognize CPU share from the Interference Monitor. Just below it, Work misses count jobs that ran too long. Cycle misses count missed deadlines. In both rows, read the latest window first, then the total since service startup.
 
 Let’s look at a slide that brings us back to the Parking Assistant. Which of these components do we particularly need to protect?
 
@@ -120,6 +120,8 @@ We’re five milliseconds short in every period. What can we achieve by changing
 
 Let’s put the three configurations on a slide.
 
+[CHAPTER CPU]
+
 Here is the experiment. A uses QM idle scheduling on a shared core. B changes only QM CPU weight to thirty-one. C keeps that weight but moves Multimedia to CPU zero; Engine stays on CPU one. Driving mode and work budgets remain the same. We capture three thirty-second windows. The results are observations, not predetermined targets.
 
 Let’s return to the demo for the first measurement.
@@ -127,8 +129,6 @@ Let’s return to the demo for the first measurement.
 The live monitor is back. We reset the local counters and begin the first measurement with QM in idle scheduling mode.
 
 Idle is a scheduling mode. It gives the radio no fixed percentage of the CPU. The two workers compete for the same core. Watch the overrun counters while we collect thirty seconds of samples. Both services may still be delivering events as the counters rise.
-
-[PAUSE 7s]
 
 Let’s see the figures on a slide.
 
@@ -162,6 +162,8 @@ The comparison between A and B tells us how the two workers shared a scarce reso
 
 Let’s return to the demo.
 
+[CHAPTER MUTEX]
+
 We slow down and park with the workers still on separate cores. Have we achieved freedom from interference just by assigning separate cores?
 
 Let’s look at a slide showing why one worker might still have to wait.
@@ -182,6 +184,8 @@ Think back to the off-CPU time in the Controller. If the Engine was waiting for 
 
 If a colleague wanted to reproduce what we’ve just seen, what would I need to send them? Let’s go back to the Resource Guard.
 
+[CHAPTER PROFILES]
+
 The resource settings are confirmed. I save the isolated configuration under a new profile name, presentation isolated. Look for the confirmation. The original baseline is retained separately, so we can reproduce both setups without manually entering each setting again.
 
 I reload the original baseline. The Controller applies the configuration through resource agents and confirms the individual changes. Observe how the requested settings and the effective values return to the original configuration. A profile reproduces a test setup, not its measurements. The vehicle remains parked.
@@ -194,6 +198,8 @@ For the third part I’d like to look at the system the client is running on. Ho
 
 Let’s look at a slide showing where the individual services run.
 
+[CHAPTER DEPLOYMENT]
+
 Under the hood, Engine, Sensors and Controller run in Root containers. QM has its own systemd instance under qmc and crun; the multimedia application and vSomeIP router run there. Services use local Unix-domain sockets across the partition boundary. Resource tuning is delegated to restricted native agents in Root and QM, rather than exposing the host systemd bus. File permissions and SELinux contribute to protection; the effective authorization boundary must be verified.
 
 Next slide, please. What happens to the command path if one partition disappears?
@@ -202,13 +208,19 @@ One dependency deserves particular attention: the common routing manager is in Q
 
 Let’s return to the demo. This time we’ll look at the system from the Root shell.
 
+[CHAPTER ROOT]
+
 Here are the containers running in Root. Notice that Engine, Sensors and Controller are separate processes. The list shows what is deployed on this target.
+
+[CHAPTER QM]
 
 And here are the containers inside QM. The client and server have separate containers. The client has exited. Above, Root can still see the server process and its security label. Below, we can inspect the files and sockets the server has open. Now I’ll start a temporary process inside QM. Watch for sleep in the process tree.
 
 From Root, I can target just that process. Watch its entry in the upper pane as I send the termination signal. It disappears. The router and multimedia server keep running.
 
 So what happens if I completely shut down the QM partition while driving?
+
+[CHAPTER DRIVE]
 
 We start a fresh driving client from confirmed PARK. The supervisor must observe a recent positive speed in the Root journal before it can stop QM.
 
@@ -219,6 +231,8 @@ The Root journal now supplies the evidence. Look for the lease-expiry message, s
 That concludes the third part. The vehicle was moving when communication stopped. If the last driving command had remained valid indefinitely, the client would have had no way to change it through the failed route. Putting an expiry time on the command lets the Engine act locally.
 
 Let’s bring the three parts of the demo together on one slide.
+
+[CHAPTER SUMMARY]
 
 We have seen three related aspects of functional safety engineering: a control authority can constrain the requests of another function; platform configuration and application dependencies can affect timely execution; and an appropriate local fallback must remain available when communication fails.
 

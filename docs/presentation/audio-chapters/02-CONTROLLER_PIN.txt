@@ -1,4 +1,4 @@
-Here is the detailed Controller CPU view. We can inspect job windows, CPU share, off-CPU time, runqueue data where supported, work misses and cycle misses. Missing data are not zero. Sensors report worker CPU but do not implement synthetic periodic jobs.
+Compare Engine and Multimedia. You’ll recognize CPU share from the Interference Monitor. Just below it, Work misses count jobs that ran too long. Cycle misses count missed deadlines. In both rows, read the latest window first, then the total since service startup.
 
 Let’s look at a slide that brings us back to the Parking Assistant. Which of these components do we particularly need to protect?
 

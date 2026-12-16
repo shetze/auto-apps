@@ -2,7 +2,7 @@
 
 > Open [the external deck](external-slides.html) on the presenter’s machine. Advance it on the spoken cues. Show the terminal throughout the live run. The embedded slides advance automatically. See [playback and rehearsal](audio-chapters.md).
 
-> The times below follow v2-02. CLIENT_START and QM contain revised live commentary. The older recording differs in those chapters. Keep the seven-second pause before the first CPU table when reading live.
+> The times below follow v2-02. CLIENT_START, CONTROLLER_PIN and QM contain revised live commentary. The older recording differs in those chapters. Keep the seven-second pause before the first CPU table when reading live.
 
 ## Introduction
 
@@ -134,7 +134,7 @@ The demo now authenticates automatically to open the Controller.
 
 > **CONTROLLER_PIN** · 07:04.8 · 105.2 s · calibrated
 
-Here is the detailed Controller CPU view. We can inspect job windows, CPU share, off-CPU time, runqueue data where supported, work misses and cycle misses. Missing data are not zero. Sensors report worker CPU but do not implement synthetic periodic jobs.
+Here is the detailed Controller CPU view. Compare Engine and Multimedia. You’ll recognize CPU share from the Interference Monitor. Just below it, Work misses count jobs that ran too long. Cycle misses count missed deadlines. In both rows, read the latest window first, then the total since service startup.
 
 Let’s look at a slide that brings us back to the Parking Assistant. Which of these components do we particularly need to protect?
 

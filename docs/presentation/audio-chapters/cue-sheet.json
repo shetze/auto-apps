@@ -466,7 +466,8 @@
       "prepared_audio_duration_seconds": 105.2,
       "paragraphs": [
         {
-          "text": "Here is the detailed Controller CPU view. We can inspect job windows, CPU share, off-CPU time, runqueue data where supported, work misses and cycle misses. Missing data are not zero. Sensors report worker CPU but do not implement synthetic periodic jobs.",
+          "text": "Compare Engine and Multimedia. You’ll recognize CPU share from the Interference Monitor. Just below it, Work misses count jobs that ran too long. Cycle misses count missed deadlines. In both rows, read the latest window first, then the total since service startup.",
+          "recorded_text": "Here is the detailed Controller CPU view. We can inspect job windows, CPU share, off-CPU time, runqueue data where supported, work misses and cycle misses. Missing data are not zero. Sensors report worker CPU but do not implement synthetic periodic jobs.",
           "offset_seconds_in_chapter": 0.49,
           "source_start_seconds": 604.39,
           "measured_speech_seconds": 20.56,

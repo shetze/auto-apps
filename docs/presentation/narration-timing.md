@@ -52,7 +52,7 @@ First words identify the current script. The [recording guide](audio-chapters.md
 | CLIENT_START | 09:29.44 | 06:30.34 | 06:30.34 | 0.680 | 0 | Consider a periodic job requiring forty… |
 | CLIENT_START | 09:54.63 | 06:55.53 | 06:55.53 | 1.050 | 0 | Let’s return to the demo and… |
 | CLIENT_START | 09:59.49 | 07:00.39 | 07:00.39 | 0.560 | 0 | The demo now authenticates automatically to… |
-| CONTROLLER_PIN | 10:04.39 | 00:00.49 | 07:05.29 | 0.660 | 0 | Here is the detailed Controller CPU… |
+| CONTROLLER_PIN | 10:04.39 | 00:00.49 | 07:05.29 | 0.660 | 0 | Compare Engine and Multimedia. You’ll recognize… |
 | CONTROLLER_PIN | 10:25.61 | 00:21.71 | 07:26.51 | 0.560 | 0 | Let’s look at a slide that… |
 | CONTROLLER_PIN | 10:33.28 | 00:29.38 | 07:34.18 | 0.800 | 0 | The parking example illustrates a more… |
 | CONTROLLER_PIN | 11:07.78 | 01:03.88 | 08:08.68 | 0.940 | 0 | Next slide, please. Let’s see which… |

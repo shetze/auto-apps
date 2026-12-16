@@ -4,8 +4,8 @@ The voice recording determines the timing of the 138 cues. The 132 paragraph slo
 
 ## Script and recording versions
 
-The current speaker text updates four paragraphs in two chapters. The existing
-MP3 describes the earlier FAST rule and the earlier QM walkthrough. FFmpeg
+The current speaker text updates five paragraphs in three chapters. The existing
+MP3 describes the earlier FAST rule, CPU view and QM walkthrough. FFmpeg
 can adjust gaps but cannot change those words. For the updated demonstration,
 read the current script live or record the revised passages and recalibrate
 their timing. Keep the 7 s pause in measurement A exactly once.
@@ -13,6 +13,7 @@ their timing. Keep the 7 s pause in measurement A exactly once.
 | Chapter | Current visual cue | Recording reference |
 |---|---|---|
 | CLIENT_START | Watch actual speed cross 30 km/h in both directions. | Two paragraphs about acceleration and resuming playback |
+| CONTROLLER_PIN | Follow CPU share, Work misses and Cycle misses in the Engine and Multimedia columns. | First paragraph, 20.56 seconds in v2-02 |
 | QM | Watch the temporary sleeper appear and disappear in the live pane. | First two paragraphs of the 41.5 s chapter |
 
 In [cue-sheet.json](audio-chapters/cue-sheet.json), `text` is the current
