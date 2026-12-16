@@ -4,7 +4,7 @@ For most of this session, I’ll be navigating within the user interface of this
 
 Some of you will recognize the look and feel of this simple radio simulation. It comes from Alexander Larsson’s demo for vSomeIP communication between Root and QM. The Auto Apps demo is a further development of that original idea.
 
-Below the station, title and volume is the status bar. On the far left we see the driving mode and actual speed. I can request slow or fast forward motion, halt, park, or reverse. The Engine calculates the speed using a physical model. Next comes the command. Normally I enter it on the keyboard. Today the commands come from a script. You can follow its progress on the right. In between, we see the status of the Engine, Sensors and radio.
+Below the display for station, title, and volume is the status bar. On the far left, we see the current driving situation. I can choose between different driving modes: Slow, Fast, Stop, and Reverse. The displayed speed is determined by this mode in the physical driving simulation within the engine system. To the right of that, the currently active command is displayed. Normally, this is entered manually via the keyboard in the multimedia client. For the demo, the commands are played back automatically from a script in the DemoRunner. The progress of the demo script can be seen in the far-right column. In the fields in between, the status of the engine, sensors, and radio is displayed with occasional additional warnings and color coding.
 
 I start with the vehicle parked and drive off in SLOW mode. Watch the speed increase as the vehicle accelerates.
 
@@ -14,15 +14,15 @@ Using the Interference Monitor, we can check what happened. This monitor is the 
 
 Look at CPU share in the fifth data row and Overrun events in the seventh. Near the bottom you’ll find CPUWeight, Allowed CPUs and Memory max.
 
-In FAST mode, the Engine requests eighty milliseconds of CPU time every hundred milliseconds. Compare that with the measured CPU share.
+You can see that the engine's CPU share is 80% in In FAST mode, the Multimedia Server is at 12.5%. As we will investigate in more detail later, this engine loads corresponds to 80 milliseconds of CPU time every hundred milliseconds.
 
 If decoding takes too long, the radio may show garbled characters and a CPU warning. Let’s slow down. The Engine now requests forty milliseconds per period. Watch whether the radio recovers.
 
 I’ve also implemented video playback in the Auto Apps multimedia system. Here’s the catalog. I’ll select a clip.
 
-What at first glance appears to be a superfluous gimmick proves to be a valuable architectural decision as our demo progresses. The video frames are generated individually in the multimedia server and transmitted to the client via vSomeIP. The client handles input and displays the frames. The server does the decoding.
+What at first glance appears to be a superfluous gimmick proves to be a valuable architectural decision as our demo progresses. The video frames are generated individually in the multimedia server and transmitted to the client via vSomeIP. The client handles input and displays the frames. The server does the decoding. The same technique is used for single frames to display slides and measurement data.
 
-With the radio, we saw how the load on one component can affect another. Now I’d like to show you two examples where we deliberately want one component to influence the behavior of another. In each case, pay attention to who supplies the information and who makes the decision.
+With the radio, we saw how the load on one component can unintentionally affect another. Now I’d like to show you two examples where we deliberately want one component to influence the behavior of another. In each case, pay attention to who supplies the information and who makes the decision.
 
 Watch what happens when I accelerate. FAST appears first. The client replaces the video with a warning when we reach thirty kilometers per hour.
 
@@ -44,7 +44,7 @@ The Controller limits reverse speed. The Engine calculates the motion. Look at t
 
 PA STOP is latched. The vehicle is stationary. Another reverse request must not restart motion.
 
-I am trying to reverse again. The camera and PA STOP indication remain visible. Neither the repeated input nor a new reverse lease may clear this protection.
+I am trying to reverse again by pushing the left cursor button. You can see the LEFT command appear in the status bar. The camera and PA STOP indication remain visible. Neither the repeated input nor a new reverse lease may clear this protection.
 
 I acknowledge standstill, then request forward motion.
 

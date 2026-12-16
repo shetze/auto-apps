@@ -2,24 +2,45 @@
 
 The voice recording determines the timing of the 138 cues. The 132 paragraph slots use the measured pacing of the v2-02 recording. There is one extra pause of seven seconds during measurement A. The 13 clips total 29:10.436. Runtime also includes authentication, chapter handoffs and live checks.
 
+## Editing the presentation
+
+Edit [presentation-source.md](presentation-source.md) once. Run these commands
+from the repository root with Python 3 and its standard library.
+
+```sh
+python3 tools/generate-presentation.py
+python3 tools/generate-presentation.py --check
+```
+
+The first command updates changed files. The second checks without writing
+and returns a nonzero exit code for stale files. The packaging test runs
+this check too. Commit the source and generated changes together.
+
+- Separate blocks with a blank line. Plain paragraphs are spoken. A line
+  break inside a paragraph becomes a space. Use plain text for speech.
+- Start headings with `# ` and presenter directions with `> `. They appear
+  only in the [manuscript](presentation.md).
+- Keep each `[CHAPTER NAME]` on its own, in the existing order. Move a
+  marker to change where a clip starts. The final `NOT_VERIFIED` block is
+  a separate fallback. It stays out of both continuous speech exports.
+- Use a separate `[PAUSE 7s]` block for additional silence after a paragraph.
+  Decimal seconds are supported. Keep the measurement A pause exactly once.
+
+The [narration](presentation-narration.txt) retains pause markers.
+[ElevenLabs input](presentation-elevenlabs.txt) and the numbered chapter
+texts in [audio-chapters](audio-chapters/) contain speech only. Plan added
+silence separately when producing new audio. For changes to runner actions,
+edit [presentation.demo](presentation.demo) and regenerate the manuscript
+and [scene timing](scene-timing.md) with the same command.
+
 ## Script and recording versions
 
-The current speaker text updates five paragraphs in three chapters. The existing
-MP3 describes the earlier FAST rule, CPU view and QM walkthrough. FFmpeg
-can adjust gaps but cannot change those words. For the updated demonstration,
-read the current script live or record the revised passages and recalibrate
-their timing. Keep the 7 s pause in measurement A exactly once.
-
-| Chapter | Current visual cue | Recording reference |
-|---|---|---|
-| CLIENT_START | Watch actual speed cross 30 km/h in both directions. | Two paragraphs about acceleration and resuming playback |
-| CONTROLLER_PIN | Follow CPU share, Work misses and Cycle misses in the Engine and Multimedia columns. | First paragraph, 20.56 seconds in v2-02 |
-| QM | Watch the temporary sleeper appear and disappear in the live pane. | First two paragraphs of the 41.5 s chapter |
-
-In [cue-sheet.json](audio-chapters/cue-sheet.json), `text` is the current
-script. Where it differs, `recorded_text` preserves the old wording. All
-measured offsets refer to the original recording. A new recording needs its
-own digest and cut points. Do not reuse the original manifest with new audio.
+The generator lists chapters that differ from the recording in text or pauses.
+Use the live script or record those passages again and check synchronization.
+The [cue sheet](audio-chapters/cue-sheet.json) preserves the v2-02 transcript
+and measured gaps. It supplies the [recording offsets](narration-timing.md).
+Editing speech leaves the recording, cut points and runner clock unchanged.
+A new recording needs its own digest, cuts and measured timings.
 
 ## Before the session
 

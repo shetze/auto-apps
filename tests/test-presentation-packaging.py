@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import importlib.util
 import io
+import contextlib
 import json
 import re
 import wave
@@ -54,14 +55,8 @@ class PackagingTests(unittest.TestCase):
             mod.check_manifest(bad)
         self.assertLessEqual(manifest['clips'][10]['source_intervals_seconds'][-1][1], 1361.6)
         self.assertGreaterEqual(manifest['clips'][11]['source_intervals_seconds'][0][0], 1371.1)
-        narration = (ROOT / 'docs/presentation/presentation-narration.txt').read_text()
-        spoken = [line for line in narration.splitlines() if line and not line.startswith('[')]
-        self.assertEqual(spoken, [p['text'] for c in sheet['chapters'][:-1] for p in c['paragraphs']])
-        self.assertEqual([float(t) for t in re.findall(r'\[PAUSE (\d+(?:\.\d+)?)s\]', narration)],
-                         [p['added_pause_seconds'] for c in sheet['chapters'][:-1]
-                          for p in c['paragraphs'] if p['added_pause_seconds']])
-        self.assertEqual([line for line in narration.splitlines() if line.startswith('[')], ['[PAUSE 7s]'])
-        self.assertIn('as the counters rise.\n\n[PAUSE 7s]\n\nLet’s see the figures', narration)
+        self.assertEqual([p['added_pause_seconds'] for c in sheet['chapters'][:-1]
+                          for p in c['paragraphs'] if p['added_pause_seconds']], [7])
         for c in sheet['chapters'][:-1]:
             cursor = c['leading_silence_seconds']
             for para in c['paragraphs']:
@@ -81,9 +76,7 @@ class PackagingTests(unittest.TestCase):
                                          clip['target_offsets_seconds'], chapter['paragraphs']):
                 self.assertAlmostEqual(offset + p['source_start_seconds'] - a, p['offset_seconds_in_chapter'])
                 self.assertGreaterEqual(b + 1e-6, p['source_start_seconds'] + p['measured_speech_seconds'])
-            speech = (ROOT/'docs/presentation/audio-chapters'/chapter['file']).read_text().strip()
-            self.assertEqual(speech, '\n\n'.join(p['text'] for p in chapter['paragraphs']))
-            self.assertNotIn('[SYNC', speech)
+            self.assertTrue(all(p['text'].strip() for p in chapter['paragraphs']))
         self.assertIsNone(sheet['chapters'][-1]['audio_file'])
         # Two separated source intervals: retain exact samples and pad to slot.
         with tempfile.TemporaryDirectory() as d:
@@ -99,13 +92,52 @@ class PackagingTests(unittest.TestCase):
         bad = json.loads(json.dumps(archived));bad['clips'][1]['source_intervals_seconds'][0][0]=0
         with self.assertRaises(ValueError):mod.check_manifest(bad)
 
+    def test_presentation_generation(self):
+        spec = importlib.util.spec_from_file_location('generator', ROOT/'tools/generate-presentation.py')
+        gen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gen)
+        self.assertEqual(gen.generate(gen.DIRECTORY, check=True), 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d/'audio-chapters').mkdir()
+            fixed = ['presentation.demo', 'audio-chapters/cue-sheet.json']
+            for name in fixed + ['presentation-source.md']:
+                shutil.copyfile(gen.DIRECTORY/name, d/name)
+            src = d/'presentation-source.md'
+            original = src.read_text()
+            intro = '[CHAPTER INTRO]'
+            src.write_text(original.replace(intro, intro + '\n\nHello\nworld.\n\n[PAUSE 0.5s]\n\nSecond.'))
+            self.assertEqual(gen.generate(d), 0)
+            clean = (d/'presentation-elevenlabs.txt').read_text()
+            self.assertTrue(clean.startswith('Hello world.\n\nSecond.'))
+            self.assertNotIn('[PAUSE', clean)
+            self.assertNotIn('[CHAPTER', clean)
+            self.assertNotIn((d/'audio-chapters/13-NOT_VERIFIED.txt').read_text().strip(), clean)
+            self.assertIn('[PAUSE 0.5s]', (d/'presentation-narration.txt').read_text())
+            self.assertIn('<!-- PAUSE 0.5s -->', (d/'presentation.md').read_text())
+            self.assertTrue((d/'audio-chapters/00-INTRO.txt').read_text().startswith('Hello world.'))
+            src.write_text(original)
+            with contextlib.redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(gen.generate(d, check=True), 1)
+            self.assertIn("00-INTRO.txt", errors.getvalue())
+            self.assertEqual((d/'presentation-elevenlabs.txt').read_text(), clean)
+            self.assertEqual(gen.generate(d), 0)
+            self.assertEqual(gen.generate(d, check=True), 0)
+            for name in fixed + list(gen.render(d)[0]):
+                self.assertEqual((d/name).read_bytes(), (gen.DIRECTORY/name).read_bytes())
+            for wrong in ('[CHAPTER CPU]', intro+'\n\n[PAUSE -1s]', intro+'\nSpeech'):
+                src.write_text(original.replace(intro, wrong))
+                with self.assertRaises(ValueError):
+                    gen.generate(d)
+
     def test_speaker_and_runner_documents(self):
         directory = ROOT / 'docs/presentation'
         manuscript = (directory / 'presentation.md').read_text()
         narration = (directory / 'presentation-narration.txt').read_text()
         spoken = [p for p in narration.splitlines() if p and not p.startswith('[')]
         self.assertEqual([p for p in manuscript.splitlines() if p in set(spoken)], spoken)
-        self.assertEqual(re.findall(r'<!-- PAUSE (\d+)s', manuscript), ['7'])
+        self.assertEqual(re.findall(r'<!-- PAUSE ([\d.]+)s', manuscript),
+                         re.findall(r'\[PAUSE ([\d.]+)s\]', narration))
         planned = [(round(float(t) * 1000), action) for _, t, action in
                    (line.split() for line in (directory / 'presentation.demo').read_text().splitlines()
                     if line.startswith('at '))]

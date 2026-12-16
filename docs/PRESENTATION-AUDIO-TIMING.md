@@ -14,6 +14,8 @@ The prepared CPU clip already includes this pause. Do not add a runner
 
 | File | Responsibility |
 |---|---|
+| [Editable source](presentation/presentation-source.md) | Edit speech, directions, chapter boundaries and pauses here. Run `python3 tools/generate-presentation.py` |
+| [ElevenLabs](presentation/presentation-elevenlabs.txt) | Generated speech without control markers |
 | [Narration](presentation/presentation-narration.txt) | Spoken text and additional pauses only |
 | [Manuscript](presentation/presentation.md) | Presenter directions, chapter headings and embedded runner cues |
 | [Runner script](presentation/presentation.demo) | The same 138 cues, including the five guarded Root actions |
@@ -24,7 +26,7 @@ The prepared CPU clip already includes this pause. Do not add a runner
 ## Rehearsal
 
 Use the [recording guide](presentation/audio-chapters.md) for v2-02 and
-the three chapters with revised wording. The [paragraph offsets](presentation/narration-timing.md)
+the procedure for checking revised wording. The [paragraph offsets](presentation/narration-timing.md)
 exclude time spent waiting for chapter transitions. Compare the client
 and Root traces with the planned offsets after each rehearsal.
 

@@ -99,15 +99,13 @@ bypass the normal server-side command checks.
 
 ## Starting the full English presentation (v4)
 
-The repository sources are [presentation/presentation.md](presentation/presentation.md)
-(the English speaker manuscript with executable fences) and
-[presentation/presentation.demo](presentation/presentation.demo) (cue-only).
-Both are installed in `/etc/auto-apps/`, as before. They contain identical
-138 cues (133 client cues plus five Root actions). The narration-only source
-is [presentation-narration.txt](presentation/presentation-narration.txt).
-The [scene timing](presentation/scene-timing.md) follows v2-02. Only
-`[PAUSE 7s]` is added to the recorded gaps. See the [timing diagram](PRESENTATION-AUDIO-TIMING.md).
-The updated video and QM wording needs a new recording for a verbatim match. See [audio chapters](presentation/audio-chapters.md) for the external slides and audio preparation.
+Edit [presentation-source.md](presentation/presentation-source.md) for speech
+and directions, and [presentation.demo](presentation/presentation.demo) for actions.
+Run `python3 tools/generate-presentation.py` from the repository root after either change.
+The generated [presentation.md](presentation/presentation.md) embeds the same
+138 cues as the standalone script. Both runtime files install in `/etc/auto-apps/`.
+See the [editing guide](presentation/audio-chapters.md#editing-the-presentation),
+[scene timing](presentation/scene-timing.md) and [timing diagram](PRESENTATION-AUDIO-TIMING.md).
 
 ```sh
 radio --list-demos

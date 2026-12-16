@@ -120,8 +120,6 @@ We’re five milliseconds short in every period. What can we achieve by changing
 
 Let’s put the three configurations on a slide.
 
-[CHAPTER CPU]
-
 Here is the experiment. A uses QM idle scheduling on a shared core. B changes only QM CPU weight to thirty-one. C keeps that weight but moves Multimedia to CPU zero; Engine stays on CPU one. Driving mode and work budgets remain the same. We capture three thirty-second windows. The results are observations, not predetermined targets.
 
 Let’s return to the demo for the first measurement.
@@ -129,6 +127,8 @@ Let’s return to the demo for the first measurement.
 The live monitor is back. We reset the local counters and begin the first measurement with QM in idle scheduling mode.
 
 Idle is a scheduling mode. It gives the radio no fixed percentage of the CPU. The two workers compete for the same core. Watch the overrun counters while we collect thirty seconds of samples. Both services may still be delivering events as the counters rise.
+
+[PAUSE 7s]
 
 Let’s see the figures on a slide.
 
@@ -162,8 +162,6 @@ The comparison between A and B tells us how the two workers shared a scarce reso
 
 Let’s return to the demo.
 
-[CHAPTER MUTEX]
-
 We slow down and park with the workers still on separate cores. Have we achieved freedom from interference just by assigning separate cores?
 
 Let’s look at a slide showing why one worker might still have to wait.
@@ -184,8 +182,6 @@ Think back to the off-CPU time in the Controller. If the Engine was waiting for 
 
 If a colleague wanted to reproduce what we’ve just seen, what would I need to send them? Let’s go back to the Resource Guard.
 
-[CHAPTER PROFILES]
-
 The resource settings are confirmed. I save the isolated configuration under a new profile name, presentation isolated. Look for the confirmation. The original baseline is retained separately, so we can reproduce both setups without manually entering each setting again.
 
 I reload the original baseline. The Controller applies the configuration through resource agents and confirms the individual changes. Observe how the requested settings and the effective values return to the original configuration. A profile reproduces a test setup, not its measurements. The vehicle remains parked.
@@ -198,8 +194,6 @@ For the third part I’d like to look at the system the client is running on. Ho
 
 Let’s look at a slide showing where the individual services run.
 
-[CHAPTER DEPLOYMENT]
-
 Under the hood, Engine, Sensors and Controller run in Root containers. QM has its own systemd instance under qmc and crun; the multimedia application and vSomeIP router run there. Services use local Unix-domain sockets across the partition boundary. Resource tuning is delegated to restricted native agents in Root and QM, rather than exposing the host systemd bus. File permissions and SELinux contribute to protection; the effective authorization boundary must be verified.
 
 Next slide, please. What happens to the command path if one partition disappears?
@@ -208,19 +202,13 @@ One dependency deserves particular attention: the common routing manager is in Q
 
 Let’s return to the demo. This time we’ll look at the system from the Root shell.
 
-[CHAPTER ROOT]
-
 Here are the containers running in Root. Notice that Engine, Sensors and Controller are separate processes. The list shows what is deployed on this target.
-
-[CHAPTER QM]
 
 And here are the containers inside QM. The client and server have separate containers. The client has exited. Above, Root can still see the server process and its security label. Below, we can inspect the files and sockets the server has open. Now I’ll start a temporary process inside QM. Watch for sleep in the process tree.
 
 From Root, I can target just that process. Watch its entry in the upper pane as I send the termination signal. It disappears. The router and multimedia server keep running.
 
 So what happens if I completely shut down the QM partition while driving?
-
-[CHAPTER DRIVE]
 
 We start a fresh driving client from confirmed PARK. The supervisor must observe a recent positive speed in the Root journal before it can stop QM.
 
@@ -231,8 +219,6 @@ The Root journal now supplies the evidence. Look for the lease-expiry message, s
 That concludes the third part. The vehicle was moving when communication stopped. If the last driving command had remained valid indefinitely, the client would have had no way to change it through the failed route. Putting an expiry time on the command lets the Engine act locally.
 
 Let’s bring the three parts of the demo together on one slide.
-
-[CHAPTER SUMMARY]
 
 We have seen three related aspects of functional safety engineering: a control authority can constrain the requests of another function; platform configuration and application dependencies can affect timely execution; and an appropriate local fallback must remain available when communication fails.
 

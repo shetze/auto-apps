@@ -273,8 +273,7 @@
           "added_pause_seconds": 0
         },
         {
-          "recorded_text": "Watch what happens when I accelerate. In FAST mode the client replaces the video with a warning. This application rule follows the actual Engine state.",
-          "text": "Watch what happens when I accelerate. FAST appears first. The client replaces the video with a warning when we reach thirty kilometers per hour.",
+          "text": "Watch what happens when I accelerate. In FAST mode the client replaces the video with a warning. This application rule follows the actual Engine state.",
           "offset_seconds_in_chapter": 196.02,
           "source_start_seconds": 375.12,
           "measured_speech_seconds": 9.44,
@@ -283,8 +282,7 @@
           "added_pause_seconds": 0
         },
         {
-          "recorded_text": "When the vehicle returns to SLOW, playback resumes. Infotainment reacts to telemetry rather than controlling the vehicle. Next, let us see a more interesting form of cooperation.",
-          "text": "When the speed drops below thirty, playback resumes. Infotainment reacts to telemetry rather than controlling the vehicle. Next, let us see a more interesting form of cooperation.",
+          "text": "When the vehicle returns to SLOW, playback resumes. Infotainment reacts to telemetry rather than controlling the vehicle. Next, let us see a more interesting form of cooperation.",
           "offset_seconds_in_chapter": 206.05,
           "source_start_seconds": 385.15,
           "measured_speech_seconds": 11.9,
@@ -466,8 +464,7 @@
       "prepared_audio_duration_seconds": 105.2,
       "paragraphs": [
         {
-          "text": "Compare Engine and Multimedia. You’ll recognize CPU share from the Interference Monitor. Just below it, Work misses count jobs that ran too long. Cycle misses count missed deadlines. In both rows, read the latest window first, then the total since service startup.",
-          "recorded_text": "Here is the detailed Controller CPU view. We can inspect job windows, CPU share, off-CPU time, runqueue data where supported, work misses and cycle misses. Missing data are not zero. Sensors report worker CPU but do not implement synthetic periodic jobs.",
+          "text": "Here is the detailed Controller CPU view. We can inspect job windows, CPU share, off-CPU time, runqueue data where supported, work misses and cycle misses. Missing data are not zero. Sensors report worker CPU but do not implement synthetic periodic jobs.",
           "offset_seconds_in_chapter": 0.49,
           "source_start_seconds": 604.39,
           "measured_speech_seconds": 20.56,
@@ -1030,8 +1027,7 @@
       "prepared_audio_duration_seconds": 41.5,
       "paragraphs": [
         {
-          "recorded_text": "And here are the containers inside QM, including the multimedia service and routing manager. The two native resource agents mediate allowed systemd operations and enforce target and value restrictions. This is a configurable deployment. The next experiment tests a particular failure, rather than claiming that every possible failure is covered.",
-          "text": "And here are the containers inside QM. The client and server have separate containers. The client has exited. Above, Root can still see the server process and its security label. Below, we can inspect the files and sockets the server has open. Now I’ll start a temporary process inside QM. Watch for sleep in the process tree.",
+          "text": "And here are the containers inside QM, including the multimedia service and routing manager. The two native resource agents mediate allowed systemd operations and enforce target and value restrictions. This is a configurable deployment. The next experiment tests a particular failure, rather than claiming that every possible failure is covered.",
           "offset_seconds_in_chapter": 0.81,
           "source_start_seconds": 1303.91,
           "measured_speech_seconds": 22.13,
@@ -1040,8 +1036,7 @@
           "added_pause_seconds": 0
         },
         {
-          "recorded_text": "So the Engine and the router run in different partitions. We can lose the route to the Engine while the Engine itself is still running. That gives us a way to test the local watchdog.",
-          "text": "From Root, I can target just that process. Watch its entry in the upper pane as I send the termination signal. It disappears. The router and multimedia server keep running.",
+          "text": "So the Engine and the router run in different partitions. We can lose the route to the Engine while the Engine itself is still running. That gives us a way to test the local watchdog.",
           "offset_seconds_in_chapter": 23.53,
           "source_start_seconds": 1326.63,
           "measured_speech_seconds": 11.46,
@@ -1344,14 +1339,9 @@
       "nominal_start_seconds_from_D": null,
       "nominal_slot_seconds": null,
       "prepared_audio_duration_seconds": null,
-      "paragraphs": [
-        {
-          "text": "The three CPU measurements show how platform configuration can change the distribution of timing interference. The parking example shows why an independent authority must constrain application requests. We have also examined a shared resource dependency. The intended local response to loss of QM is a separate experiment that has not been demonstrated in this run. These observations help investigate the platform, but they do not establish a complete safety argument or worst-case guarantees. Thank you.",
-          "offset_seconds_in_chapter": 0,
-          "pause_after_seconds": 0
-        }
-      ]
+      "paragraphs": []
     }
   ],
-  "source_recording": "ElevenLabs_Auto_Apps_Demo_v2-02.mp3"
+  "source_recording": "ElevenLabs_Auto_Apps_Demo_v2-02.mp3",
+  "text_basis": "Recording transcript only. Edit the live script in ../presentation-source.md."
 }
