@@ -1,6 +1,6 @@
 # Four-part presentation · ElevenLabs v2-02
 
-The voice recording determines the timing of the 138 cues. The 132 paragraph slots use the measured pacing of the v2-02 recording. There is one extra pause of seven seconds during measurement A. The 13 clips total 29:10.436. Runtime also includes authentication, chapter handoffs and live checks.
+The voice recording determines the timing of the 139 cues. The 132 paragraph slots use the measured pacing of the v2-02 recording. There is one extra pause of seven seconds during measurement A. The 13 clips total 29:10.436. Runtime also includes authentication, chapter handoffs and live checks.
 
 ## Editing the presentation
 

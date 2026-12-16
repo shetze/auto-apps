@@ -67,9 +67,10 @@ Clock starts at CLIENT_START. See [audio chapters](audio-chapters.md).
 | 08:41 | `HOLD:6` |
 | 08:50 | `TUNE` |
 | 08:50 | `SYNC:TUNING_PIN` |
-| 08:52 | `HOLD:6` |
+| 08:51 | `TOUR:TUNING:18` |
 | 09:11 | `SAVE:presentation-baseline` |
-| 09:12.5 | `HOLD:6` |
+| 09:15 | `FOCUS:MULTIMEDIA:CPU_MS` |
+| 09:16 | `HOLD:4` |
 | 09:22 | `SET:MULTIMEDIA:CPU_MS:50` |
 | 09:23.5 | `HOLD:6` |
 | 09:49.8 | `PREFETCH:SLIDE:cpu` |

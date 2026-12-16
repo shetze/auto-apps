@@ -637,7 +637,7 @@ public:
             runner_label_.empty()?"DEMO    Start with radio --demo FILE to enable the runner":
                                   "DEMO    D Start (guided: Pause/Resume) | A Abort and Park",
             "SYSTEM  O Open/Close Controller | I Next diagnostics",
-            "        T Unlock tuning | UP/DOWN Select | +/- Edit | ENTER Apply",
+            "        T Unlock tuning | Up/Down Select | PgUp/PgDn Page | +/- Edit | Enter Apply",
             "        U Auto load | W Save | L Load | R Reset monitor counters",
             "        PIN/profile name: shortcuts disabled; ESC cancels.",
             "        Other profile dialogs: S / sss or A cancel and Park.",
@@ -1374,7 +1374,7 @@ public:
         refresh();
     }
     void render_controller(const controller::Snapshot &view, bool online,
-                           bool fresh, bool tune_mode, std::size_t selected,
+                           bool fresh, bool tune_mode, std::size_t selected, bool centered,
                            bool editing, std::uint32_t proposed, int diagnostics=0,
                            const std::string &profile_message={}) const {
         erase();
@@ -1387,12 +1387,15 @@ public:
         }
         draw_text(0, 2, width - 4, "SYSTEM CONTROLLER / AUTOSD 10"+ (runner_label_.empty()?std::string{}:"  |  "+runner_label_) +
                   (client_load_.active()?" | Input: "+drive_label_:std::string{}), PairHeading, true);
+        const bool unsaved=controller_indicator_==controller_auth::Indicator::Unsaved;
         draw_text(1, 2, width - 4,
                   std::string(online && fresh ? "CONNECTED" : "UNAVAILABLE / STALE") +
                   "  |  QM RESOURCE GUARD  |  " +
                   (!online || !fresh || !view.tuning_enabled ? "TUNING UNAVAILABLE" :
-                   tune_mode ? "TUNING UNLOCKED" : "TUNING LOCKED"),
-                  online && fresh ? PairGood : PairError);
+                   tune_mode ? (unsaved ? "TUNING UNLOCKED  |  UNSAVED CHANGES" :
+                                          "TUNING UNLOCKED  |  NO CHANGES") : "TUNING LOCKED"),
+                  !online || !fresh ? PairError : !tune_mode ? PairGood :
+                  unsaved ? PairError : PairControllerTuning, true);
         draw_text(2, 2, width - 4,
                   diagnostics ? (tune_mode ? "O Close I Next Esc Back U Auto R Reset counters ? Help" : "O Close  I Next diagnostics  Esc Back  ? Help") :
                   (tune_mode ? "O Close I Diag +/- Edit Enter Apply U Auto W Save L Load R Reset" :
@@ -1527,31 +1530,30 @@ public:
         summary_line(12, "Local mutex", controller::Knob::DemoMutex);
         summary_line(13, "RT priority", controller::Knob::RtPriority);
         summary_line(14, "Shared mutex", controller::Knob::SharedMutex);
+        const controller_ui::TuningPage window(height,selected,centered);
         draw_text(15, 2, width - 4,
-                  std::string("LIVE TUNING  ") + (tune_mode ? "[EDIT]" : "[VIEW]") +
-                  "  (CPU/RAM/MUTEX = synthetic; RT needs CAP_SYS_NICE)",
-                  tune_mode ? PairWarning : PairMuted);
+                  std::string("LIVE TUNING ") + (tune_mode ? "[EDIT]  " : "[VIEW]  ") +
+                  window.label(centered)+"  PgUp/PgDn Page  Up/Down Select",
+                  tune_mode ? PairWarning : PairMuted, true);
         const auto &items = controller_ui::rows();
-        const int visible = std::max(1, height - 22);
-        const int first = std::max(0, static_cast<int>(selected) - visible/2);
-        const int last = std::min(static_cast<int>(items.size()), first + visible);
-        for (int i = first; i < last; ++i) {
+        for (int i = window.first; i < window.end; ++i) {
             const auto &r = items[i];
             const auto current = controller_ui::current(view, r);
             const auto is_selected = static_cast<std::size_t>(i) == selected;
             const auto value = is_selected && editing ? proposed : current;
             const auto label = std::string(controller::target_name(r.target)) + " / " +
                                controller::knob_name(r.knob);
-            draw_text(i - first + 16, 2, 39, (is_selected ? "> " : "  ") + label,
-                      is_selected ? PairHeading : PairMuted, is_selected);
-            draw_text(i - first + 16, 43, 23,
+            draw_text(i - window.first + window.top + 16, 2, 39, (is_selected ? "> " : "  ") + label,
+                      is_selected ? PairHeading : PairMuted, is_selected, is_selected);
+            draw_text(i - window.first + window.top + 16, 43, 23,
                       is_selected && editing ? controller_ui::format(r.knob, value, r.target) :
                         controller_ui::with_status(r.knob, value, r.target,
                             view.nodes[static_cast<unsigned>(r.target)].statuses[
                                 controller::index(r.knob)]),
                       is_selected && editing ? PairWarning : PairNormal,
-                      is_selected);
+                      is_selected, is_selected);
         }
+        draw_text(height-6,2,width-4,"CPU/RAM/MUTEX = synthetic | RT needs CAP_SYS_NICE",PairMuted);
         if (!profile_message.empty()) draw_text(height - 5, 2, width - 4, profile_message, PairWarning);
         const auto &last_cmd = view.last;
         draw_text(height - 4, 2, width - 4,
@@ -1871,6 +1873,8 @@ int main(int argc, char **argv) {
         int controller_diagnostics = 0;
         bool controller_editing = false;
         std::size_t controller_selected = 0;
+        bool controller_centered=false;
+        controller_ui::TuningTour tuning_tour;
         std::uint32_t controller_proposed = 0;
         std::uint32_t controller_serial = static_cast<std::uint32_t>(
             std::chrono::steady_clock::now().time_since_epoch().count()) & 0x3fffffffu;
@@ -2090,6 +2094,19 @@ int main(int argc, char **argv) {
             auto wait_condition=[&](const std::string &action) {
                 std::uint32_t seconds; unsigned slot; demo_runner::MeasurementCue measure;
                 mm_slide::Request slide_request;bool prefetch=false;
+                if(demo_runner::tuning_tour(action,seconds)) {
+                    if(rendered_view!="RESOURCE" || !controller_gate.can_tune(tuning_available)) {
+                        tuning_tour.height=0;
+                        return false;
+                    }
+                    const bool done=tuning_tour.tick(getmaxy(stdscr),runner.elapsed(key_now).count(),
+                                                     seconds*1000,!runner.waiting());
+                    if(!runner.waiting() || controller_selected!=static_cast<std::size_t>(tuning_tour.selected))
+                        trace(key_now,"TUNING_PAGE",controller_ui::TuningPage(tuning_tour.height,tuning_tour.selected).label(false));
+                    controller_selected=tuning_tour.selected;
+                    controller_centered=false; controller_editing=false;
+                    return done;
+                }
                 if(demo_runner::hold_action(action,seconds)) {
                     // A completed render is required, not just a VIEW dispatch.
                     // Restart the hold if an overlay changes the visible view.
@@ -2231,7 +2248,17 @@ int main(int argc, char **argv) {
                         using T=controller::Target; using K=controller::Knob;
                         controller::Command cmd; demo_profiles::Operation op; std::string profile_name;
                         std::uint32_t hold_seconds; demo_runner::MeasurementCue measure; mm_slide::Request slide_request; bool prefetch=false;
-                        if(demo_runner::hold_action(next_key,hold_seconds)) {hold_active=false;}
+                        if(demo_runner::tuning_tour(next_key,hold_seconds)) { tuning_tour.height=0; }
+                        else if(next_key=="FOCUS:MULTIMEDIA:CPU_MS") {
+                            const auto index=controller_ui::tuning_index(T::Multimedia,K::DemoCpu);
+                            if(!controller_gate.can_tune(tuning_available) || controller_diagnostics ||
+                               index==controller_ui::rows().size()) script_abort("Resource Guard tuning view required");
+                            else {
+                                controller_selected=index; controller_centered=true;
+                                controller_editing=false; controller_proposed=0;
+                            }
+                        }
+                        else if(demo_runner::hold_action(next_key,hold_seconds)) {hold_active=false;}
                         else if(demo_runner::sync_action(next_key)) {
                             sync_label=next_key=="SYNC"?"MANUAL":next_key.substr(5);
                             trace(key_now,"SYNC",sync_label);
@@ -2293,7 +2320,7 @@ int main(int argc, char **argv) {
                                 controller_gate.begin_open();
                                 if(controller_gate.prompting()){auto_auth_pending=true;auto_auth_started=false;auto_auth_due=key_now+std::chrono::seconds(2);}
                                 controller_diagnostics=next_key=="VIEW:CPU"?1:next_key=="VIEW:MUTEX"?2:0;
-                                controller_selected=0;
+                                controller_selected=0;controller_centered=false;
                                 const bool chapter=runner.consume_auth_sync(key_now,demo_runner::Ms(planned),"CONTROLLER_PIN");
                                 if(chapter) {
                                     trace(key_now,"CUE","planned_ms="+std::to_string(planned)+" SYNC:CONTROLLER_PIN");
@@ -2346,9 +2373,10 @@ int main(int argc, char **argv) {
                             else {
                                 if(!background) {
                                     controller_diagnostics=0;controller_editing=false;
-                                    const auto &rows=controller_ui::rows();
-                                    for(std::size_t n=0;n<rows.size();++n)
-                                        if(rows[n].target==cmd.target&&rows[n].knob==cmd.knob) controller_selected=n;
+                                    const auto index=controller_ui::tuning_index(cmd.target,cmd.knob);
+                                    if(index<controller_ui::rows().size()) {
+                                        controller_selected=index; controller_centered=true;
+                                    }
                                 }
                                 cmd.serial=++controller_serial;script_set=cmd;script_set_deadline=key_now+std::chrono::seconds(30);
                                 script_set_label=background?next_key.substr(3):next_key;
@@ -2510,7 +2538,7 @@ int main(int argc, char **argv) {
                 else controller_gate.begin_open();
                 controller_diagnostics = false;
                 controller_editing = false;
-                controller_selected = 0;
+                controller_selected = 0; controller_centered=false;
                 controller_proposed = 0;
                 redraw = true;
             } else if (controller_gate.visible()) {
@@ -2550,12 +2578,19 @@ int main(int argc, char **argv) {
                         else profiles.begin_load(input_now,controller_serial,send_controller_profile);
                     }
                     redraw=true;
+                } else if (!controller_diagnostics && result==KEY_CODE_YES &&
+                           (key==KEY_PPAGE || key==KEY_NPAGE)) {
+                    const controller_ui::TuningPage page(getmaxy(stdscr),controller_selected);
+                    controller_selected=page.turn(key==KEY_NPAGE ? 1 : -1);
+                    controller_centered=false; controller_editing=false; controller_proposed=0; redraw=true;
                 } else if ((result == KEY_CODE_YES && key == KEY_UP) ||
                            (result == OK && key == L'k')) {
+                    controller_centered=false;
                     if (controller_selected) --controller_selected;
                     controller_editing = false; redraw = true;
                 } else if ((result == KEY_CODE_YES && key == KEY_DOWN) ||
                            (result == OK && key == L'j')) {
+                    controller_centered=false;
                     controller_selected = std::min(items.size() - 1, controller_selected + 1);
                     controller_editing = false; redraw = true;
                 } else if (result == OK && key == 27) {
@@ -2563,7 +2598,7 @@ int main(int argc, char **argv) {
                     else {
                         controller_gate.close();
                         controller_diagnostics = false;
-                        controller_selected = 0;
+                        controller_selected = 0; controller_centered=false;
                     }
                     controller_proposed = 0;
                     redraw = true;
@@ -2819,7 +2854,7 @@ int main(int argc, char **argv) {
                 } else if (redraw || now - last_rendered >= std::chrono::seconds(1) ||
                     ctrl.sequence != controller_rendered_sequence) {
                     terminal.render_controller(ctrl, online, fresh,
-                        controller_gate.can_tune(online && fresh && ctrl.tuning_enabled), controller_selected,
+                        controller_gate.can_tune(online && fresh && ctrl.tuning_enabled), controller_selected, controller_centered,
                         controller_editing, controller_proposed,controller_diagnostics,
                         paused?sync_notice:(tuning_message.empty()?profiles.message():tuning_message));
                     controller_rendered_sequence = ctrl.sequence;

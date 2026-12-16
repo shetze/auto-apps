@@ -90,9 +90,14 @@ inline bool sync_action(const std::string &key) {
     for(char c:key.substr(5)) if(!((c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_')) return false;
     return true;
 }
+inline bool tuning_tour(const std::string &key, std::uint32_t &seconds) {
+    return key.rfind("TOUR:TUNING:",0)==0 && demo_profiles::number(key.substr(12),seconds)
+        && seconds>=1 && seconds<=45;
+}
 inline bool v4_action(const std::string &key) {
     controller::Command cmd; std::uint32_t seconds; unsigned slot; MeasurementCue cue;
-    return background_tune(key,cmd)||slide_action(key)||hold_action(key,seconds)||measure_action(key,cue)||
+    return tuning_tour(key,seconds)||key=="FOCUS:MULTIMEDIA:CPU_MS"||
+        background_tune(key,cmd)||slide_action(key)||hold_action(key,seconds)||measure_action(key,cue)||
         measurement_wait(key,slot)||sync_action(key);
 }
 inline bool structured_valid(const std::string &key) {

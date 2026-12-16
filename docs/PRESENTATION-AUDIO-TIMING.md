@@ -18,7 +18,7 @@ The prepared CPU clip already includes this pause. Do not add a runner
 | [ElevenLabs](presentation/presentation-elevenlabs.txt) | Generated speech without control markers |
 | [Narration](presentation/presentation-narration.txt) | Spoken text and additional pauses only |
 | [Manuscript](presentation/presentation.md) | Presenter directions, chapter headings and embedded runner cues |
-| [Runner script](presentation/presentation.demo) | The same 138 cues, including the five guarded Root actions |
+| [Runner script](presentation/presentation.demo) | The same 139 cues, including the five guarded Root actions |
 | [Cue sheet](presentation/audio-chapters/cue-sheet.json) | Paragraph offsets, recorded gaps and added silence |
 | [Audio cuts](presentation/audio-chapters/recording-cuts.json) | Source digest, intervals and target offsets for FFmpeg |
 | [Scene timing](presentation/scene-timing.md) | Planned client clock for each action |

@@ -103,7 +103,7 @@ Edit [presentation-source.md](presentation/presentation-source.md) for speech
 and directions, and [presentation.demo](presentation/presentation.demo) for actions.
 Run `python3 tools/generate-presentation.py` from the repository root after either change.
 The generated [presentation.md](presentation/presentation.md) embeds the same
-138 cues as the standalone script. Both runtime files install in `/etc/auto-apps/`.
+139 cues as the standalone script. Both runtime files install in `/etc/auto-apps/`.
 See the [editing guide](presentation/audio-chapters.md#editing-the-presentation),
 [scene timing](presentation/scene-timing.md) and [timing diagram](PRESENTATION-AUDIO-TIMING.md).
 
@@ -297,6 +297,8 @@ at 38 HOLD:6
 | `TUNE`, `RESET` | Existing tuning grant and local counter reset |
 | `SET:<TARGET>:<KNOB>:<VALUE>` | Typed controller request; validates bounds, waits for ACK and effective readback |
 | `BG:SET:<TARGET>:<KNOB>:<VALUE>` | v4 only: same validated SET without forcing Resource view |
+| `TOUR:TUNING:<1..45>` | v4, divide the specified seconds across all Live Tuning pages. Requires the unlocked Resource Guard. Resizing restarts the tour. |
+| `FOCUS:MULTIMEDIA:CPU_MS` | v4, center Multimedia / Demo CPU ms without sending a command. The subsequent SET keeps the row centered. |
 | `HOLD:<1..45>` | v4 only: confirmed-view dwell in seconds |
 | `SLIDE:<id>[:cells]`, `PREFETCH:SLIDE:<id>[:cells]` | v4: installed JSON static slide or dynamic template; ordered unique cells 0–9 |
 | `MEASURE:<cell>:<seconds>:<label>`, `WAIT:MEASURE:<cell>` | v4: Controller-owned measurement (2–300 s), then wait for its valid generation |

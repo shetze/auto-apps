@@ -108,13 +108,13 @@ Let’s return to the demo and take a look at those settings.
 
 The Resource Guard is initially read-only. Changing settings requires a separate tuning grant. The demo handles this second authentication automatically.
 
-Tuning is now unlocked. The local PIN protects interactive operation; it is not server-side authentication for SOME/IP. The indicator also distinguishes a granted session from unsaved changes.
+At the top, we see “Tuning unlocked” and “No changes.” The PIN protects local access only. As we page through Live Tuning, watch the component names on the left.
 
-So we can vary the workload and the platform settings independently. I’ll start by saving our original configuration.
+We can vary workloads and platform settings independently. First, I’ll save our original configuration.
 
-This is our presentation baseline. The profile stores settings, not measured counters or vehicle state. We will restore it later.
+We’ll restore this baseline later. Now look at the highlighted row, Multimedia, Demo CPU milliseconds. It reads twenty-five.
 
-I raise Multimedia’s peak CPU budget to fifty milliseconds. With radio-only playback its nominal work is twenty-five milliseconds per period. Engine in FAST mode requests eighty. Together that is one hundred and five milliseconds per hundred-millisecond period, before overhead.
+I raise the peak CPU budget to fifty milliseconds. The header now shows “Unsaved changes.” Radio alone uses half that budget. Add eighty milliseconds for Engine in FAST mode and we need a hundred and five milliseconds every hundred milliseconds, before overhead.
 
 We’re five milliseconds short in every period. What can we achieve by changing the scheduling policy, and when do we need another core?
 

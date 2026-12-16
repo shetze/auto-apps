@@ -164,6 +164,47 @@ int main(int argc,char **argv) {
     assert(plain.size()==md.size()&&!plain.empty());
     for (std::size_t i=0;i<plain.size();++i) assert(plain[i].at==md[i].at&&plain[i].key==md[i].key&&plain[i].fixed_timeline&&md[i].fixed_timeline);
     assert(plain.front().key=="WAIT:READY"&&plain.back().key=="HOST:JOURNAL");
+    // Page through the actual list, including short, partial and single-page terminals.
+    {
+        using namespace controller_ui;
+        const int focus=tuning_index(controller::Target::Multimedia,controller::Knob::DemoCpu);
+        assert(focus==21 && rows().size()==26);
+        for(int height=24;height<=100;++height) {
+            TuningTour tour;
+            int visited=0, previous=-1;
+            for(int ms=0;ms<=20000;ms+=50) {
+                if(tour.tick(height,ms,18000,ms==0)) break;
+                TuningPage page(height,tour.selected);
+                if(previous==page.first) continue;
+                assert(page.first==visited && page.top==0);
+                assert(page.turn(-1)==std::max(0,previous));
+                previous=page.first;
+                visited=page.end;
+            }
+            assert(visited==static_cast<int>(rows().size()));
+            assert(TuningPage(height,previous).turn(1)==previous);
+            const TuningPage centered(height,focus,true);
+            assert(centered.first<=focus && focus<centered.end);
+            assert(centered.top+focus-centered.first==centered.capacity/2);
+            assert(centered.top+centered.end-centered.first<=centered.capacity);
+        }
+        TuningTour tour;
+        assert(!tour.tick(36,0,18000,true) && tour.selected==0);
+        assert(!tour.tick(36,9000,18000,false) && tour.selected==14);
+        assert(tour.tick(36,18000,18000,false));
+        assert(!tour.tick(30,18001,18000,false) && tour.selected==0);
+        auto cue=[&](const std::string &name) {
+            auto it=std::find_if(plain.begin(),plain.end(),[&](const Step &s){return s.key==name;});
+            assert(it!=plain.end());
+            return it->at;
+        };
+        assert(cue("TUNE")<cue("TOUR:TUNING:18"));
+        assert(cue("TOUR:TUNING:18")+18s<=cue("SAVE:presentation-baseline"));
+        assert(cue("SAVE:presentation-baseline")<cue("FOCUS:MULTIMEDIA:CPU_MS"));
+        assert(cue("FOCUS:MULTIMEDIA:CPU_MS")+7s<=cue("SET:MULTIMEDIA:CPU_MS:50"));
+        assert(!v4_action("TOUR:TUNING:0") && !v4_action("TOUR:TUNING:46"));
+        assert(!v4_action("FOCUS:MULTIMEDIA:CPU_MS:50"));
+    }
     // Walk the bundled semantic drive commands, including the protective stop.
     mode=Mode::Parking;unsigned reverses=0,fasts=0,host_count=0;
     bool assist=false;

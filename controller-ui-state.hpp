@@ -64,6 +64,50 @@ inline const std::vector<Row> &rows() {
     }();
     return items;
 }
+// Rows 0..15 contain the summary/header. Reserve six lines below the list.
+struct TuningPage {
+    int capacity, count, page, first, end, top;
+    explicit TuningPage(int height, int selected, bool centered=false)
+        : capacity(std::max(1,height-22)),
+          count((static_cast<int>(rows().size())+capacity-1)/capacity),
+          page(selected/capacity),
+          first(centered ? std::max(0,selected-capacity/2) : page*capacity),
+          end(std::min(static_cast<int>(rows().size()),first+capacity)),
+          top(centered ? std::max(0,capacity/2-selected) : 0) {
+        end=std::min(end,first+capacity-top);
+    }
+    int turn(int direction) const {
+        return std::max(0,std::min(page+direction,count-1))*capacity;
+    }
+    std::string label(bool centered) const {
+        return (centered ? std::string("FOCUS") :
+            "Page "+std::to_string(page+1)+"/"+std::to_string(count))+
+            "  Rows "+std::to_string(first+1)+"-"+std::to_string(end)+"/"+std::to_string(rows().size());
+    }
+};
+inline std::size_t tuning_index(controller::Target target, controller::Knob knob) {
+    const auto &items=rows();
+    return std::find_if(items.begin(),items.end(),[&](const Row &r) {
+        return r.target==target && r.knob==knob;
+    })-items.begin();
+}
+// Each page must be displayed before advancing, even after a slow frame.
+struct TuningTour {
+    int height=0, selected=0;
+    long long since=0;
+    bool tick(int lines, long long now_ms, int duration_ms, bool restart) {
+        if(restart || lines!=height) {
+            height=lines; selected=0; since=now_ms;
+            return false;
+        }
+        const TuningPage current(lines,selected);
+        if(now_ms-since < duration_ms/current.count) return false;
+        if(current.page+1==current.count) return true;
+        selected=current.turn(1);
+        since=now_ms;
+        return false;
+    }
+};
 inline std::uint32_t current(const controller::Snapshot &s, Row row) {
     return s.nodes[static_cast<std::size_t>(row.target)].values[controller::index(row.knob)];
 }

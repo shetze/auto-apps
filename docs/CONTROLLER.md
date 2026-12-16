@@ -191,6 +191,14 @@ requires OpenSSL development headers (`openssl-devel` on AutoSD/Fedora).
   are password input rather than application shortcuts. A failed attempt
   imposes a two-second local retry delay that is not reset by closing/reopening
   the prompt. No repeated prompt is required for individual tuning operations.
+- In the Resource Guard, Page Up and Page Down select the first row of the
+  previous or next page in both view and edit mode. The page size follows
+  terminal height. The heading shows page number and visible row range.
+  Paging discards a pending proposal without sending it. The selected row
+  is highlighted even on monochrome terminals.
+- The header shows `TUNING UNLOCKED | NO CHANGES` on a clean grant and
+  `TUNING UNLOCKED | UNSAVED CHANGES` after a confirmed change. The same
+  session state controls the radio indicator.
 - In `[EDIT]`, Up/Down selects an option, `+/-` changes the proposal, Enter
   submits and Escape cancels the proposal (or closes the view if none is
   pending). `I` cycles resource, CPU and shared-mutex diagnostics and `O` closes the Controller;
