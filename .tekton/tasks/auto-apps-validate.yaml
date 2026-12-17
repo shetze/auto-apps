@@ -93,7 +93,7 @@ spec:
           echo 'CI: validation transport exited successfully'
       else
           codes=("${PIPESTATUS[@]}")
-          echo "CI: validation transport/log capture failed (jmp/timeout=${codes[0]}, tee=${codes[1]})" >&2
+          echo "CI: validation step failed (guest/jmp/timeout=${codes[0]}, tee=${codes[1]})" >&2
           exit 1
       fi
       python3 scripts/ci/check-validation-marker.py validation .ci-artifacts/validation.log

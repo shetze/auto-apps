@@ -703,7 +703,11 @@ The guest checks, as root on the demo QEMU target:
   stop/start Engine, Sensors and
   Controller, check their application logs and stable invocation IDs and
   container PIDs for 10 seconds, then start QM. Search the complete log of
-  each started container, including the workload startup marker. Require Engine to start and remain
+  each started container for its workload startup marker. If Podman returns
+  success but omits a required marker, also check the current boot journal
+  using the unit and invocation ID or the full container ID. Retain both logs
+  and recheck process identity. A log read error still fails validation.
+  Require Engine to start and remain
   held in Parking during the outage. Require those same client instances
   to survive QM startup and the subsequent protocol probe;
 - active Root and QM application/resource helper units and their private

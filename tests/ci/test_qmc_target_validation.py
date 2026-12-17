@@ -247,7 +247,12 @@ ROUTER_PODMAN = r'''#!/bin/bash
 set -eu
 case "$1" in
     inspect)
-        if [[ ${CLIENT_CASE:-} == restart && -f $AFTER_SLEEP ]]; then
+        if [[ $3 == '{{.Id}}' ]]; then
+            [[ ${CLIENT_CASE:-} != invalid-id ]] || { echo invalid; exit 0; }
+            printf '%064d\n' 42
+        elif [[ ${CLIENT_CASE:-} == journal-restart && -f $AFTER_SLEEP.journal ]]; then
+            echo 'true 300'
+        elif [[ ${CLIENT_CASE:-} == restart && -f $AFTER_SLEEP ]]; then
             echo 'true 200'
         elif [[ ${CLIENT_CASE:-} == stopped ]]; then
             echo 'false 0'
@@ -255,7 +260,11 @@ case "$1" in
             echo 'true 100'
         fi ;;
     logs)
-        [[ ${CLIENT_CASE:-} != missing-workload ]] || exit 0
+        case ${CLIENT_CASE:-} in
+            missing-workload|empty-log|journal-error|invalid-id|journal-restart) exit 0 ;;
+            partial-log) echo 'ENGINE: fixed CPU period=100'; exit 0 ;;
+            partial-drive) echo 'ENGINE: Slow...'; exit 0 ;;
+        esac
         [[ ${CLIENT_CASE:-} != log-read-failure ]] || exit 1
         # Model truncation by the old --tail=500 command exactly.
         {
@@ -333,7 +342,31 @@ class QmRouterTests(unittest.TestCase):
             'podman': ROUTER_PODMAN,
             'qmc': ROUTER_QMC.replace('/run/vsomeip/vsomeip-0', str(self.socket)),
             'sleep': '#!/bin/sh\ntouch "$AFTER_SLEEP"\n',
-            'journalctl': '#!/bin/sh\nprintf "journalctl %s\\n" "$*"\n',
+            'journalctl': r'''#!/bin/bash
+set -eu
+if [[ "$*" != *'_SYSTEMD_INVOCATION_ID='* ]]; then
+    printf "journalctl %s\n" "$*"
+    exit 0
+fi
+[[ "$1 $2 $3 $4 $5" == '-b --no-pager -q -o cat' ]]
+[[ $7 == _SYSTEMD_INVOCATION_ID=11111111111111111111111111111111 && $8 == + ]]
+[[ $9 == CONTAINER_ID_FULL=$(printf '%064d' 42) ]]
+touch "$AFTER_SLEEP.journal"
+case ${CLIENT_CASE:-} in
+    journal-error) exit 1 ;;
+    missing-workload) echo 'router absent, retrying'; exit 0 ;;
+    empty-log|partial-log|partial-drive|journal-restart|invalid-id) ;;
+    *) exit 0 ;;
+esac
+case $6 in
+    _SYSTEMD_UNIT=engine.service)
+        [[ $CLIENT_CASE == partial-log ]] || echo 'ENGINE: fixed CPU period=100'
+        echo 'ENGINE: Parking (holding)...' ;;
+    _SYSTEMD_UNIT=sensors.service) echo 'SENSORS: Simulated camera' ;;
+    _SYSTEMD_UNIT=controller.service) echo 'CONTROLLER: local resource observation started' ;;
+    *) exit 2 ;;
+esac
+''',
             'stat': '''#!/bin/bash
 if [[ ${ROUTER_CASE:-} == host-stat-denied && ${@: -1} == */proc/123/root/* ]]; then
     echo 'stat: Permission denied' >&2
@@ -368,6 +401,14 @@ exec /usr/bin/stat "$@"
         self.assertEqual(self.weight_file.read_text().strip(), 'idle')
         self.assertEqual(result.stdout.count('started and remained running without QM'), 3)
         self.assertIn('Engine started held in Parking without QM', result.stdout)
+
+    def test_empty_or_partial_podman_log_uses_current_journal(self):
+        for case in ('empty-log', 'partial-log'):
+            with self.subTest(case=case):
+                result = self.run_check('verify_root_startup_without_qm', CLIENT_CASE=case)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.count('checking journal for invocation'), 3)
+                self.assertIn('Engine started held in Parking without QM', result.stdout)
 
     def test_initial_boot_requires_first_successful_invocation(self):
         result = self.run_check('require_initial_qm')
@@ -436,9 +477,11 @@ exec /usr/bin/stat "$@"
 
     def test_root_cold_start_rejects_lifecycle_regressions(self):
         for case in ('starts-qm', 'start-failure', 'restart', 'stopped', 'missing-workload', 'log-read-failure',
-                     'not-parked', 'leaves-parking'):
+                     'not-parked', 'leaves-parking', 'journal-error', 'partial-drive', 'invalid-id',
+                     'journal-restart'):
             with self.subTest(case=case):
                 self.after_sleep.unlink(missing_ok=True)
+                Path(str(self.after_sleep) + '.journal').unlink(missing_ok=True)
                 self.actions.write_text('')
                 self.qm_state.write_text('active\n')
                 result = self.run_check('verify_root_startup_without_qm', CLIENT_CASE=case)

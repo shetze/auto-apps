@@ -371,6 +371,7 @@ restart_qm_for_validation() {
 # Retain the clients across the subsequent QM start: the end-to-end probe
 # below must succeed without restarting those Root applications.
 verify_root_startup_without_qm() {
+    local invocation container_id journal_output
     local unit before after output marker state rc weight=${1:-0}
     local -a units=(engine.service sensors.service controller.service)
     declare -A identities=()
@@ -426,6 +427,32 @@ verify_root_startup_without_qm() {
             printf 'CI: could not read startup logs for %s:\n%s\n' "$unit" "$output" >&2
             return 1
         }
+        # Podman can return success with empty or partial output. Never
+        # accept messages from an earlier instance of the same unit/name.
+        if ! grep -Fq "$marker" <<<"$output" ||
+           { [[ $unit == engine.service ]] && ! grep -Fq 'ENGINE: Parking (holding)...' <<<"$output"; }; then
+            invocation=${before%% *}
+            container_id=$(timeout 10 podman inspect --format '{{.Id}}' "systemd-${unit%.service}") || return 1
+            if [[ ! $container_id =~ ^[0-9a-f]{64}$ ]]; then
+                echo "CI: invalid container ID for $unit" >&2
+                return 1
+            fi
+            echo "CI: incomplete Podman startup log for $unit; checking journal for invocation $invocation and container $container_id"
+            # Conmon records may carry the container ID instead of the
+            # systemd invocation field. Both selectors refer to this run.
+            journal_output=$(timeout 15 journalctl -b --no-pager -q -o cat \
+                "_SYSTEMD_UNIT=$unit" "_SYSTEMD_INVOCATION_ID=$invocation" + \
+                "CONTAINER_ID_FULL=$container_id") || {
+                echo "CI: cannot read startup journal for $unit" >&2
+                return 1
+            }
+            [[ $(root_client_identity "$unit") == "$before" ]] || {
+                echo "CI: $unit changed while reading startup evidence" >&2
+                return 1
+            }
+            # Preserve any evidence of departure present in either source.
+            output+=$'\n'"$journal_output"
+        fi
         if ! grep -Fq "$marker" <<<"$output"; then
             printf 'CI: no local workload startup for %s (expected %s)\n' "$unit" "$marker" >&2
             printf '%s\n' "$output" | sed -n '1,35p' >&2
@@ -433,7 +460,7 @@ verify_root_startup_without_qm() {
         fi
         if [[ $unit == engine.service ]]; then
             if ! grep -Fq 'ENGINE: Parking (holding)...' <<<"$output" ||
-               grep -Eq 'ENGINE: (Drive|Reverse|Fast)\.\.\.' <<<"$output"; then
+               grep -Eq 'ENGINE: (Drive|Slow|Halt|Reverse|Fast)\.\.\.' <<<"$output"; then
                 echo 'CI: Engine did not remain held in Parking at cold startup' >&2
                 return 1
             fi
