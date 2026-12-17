@@ -95,8 +95,12 @@ def journal(limit=200):
                          "-n", str(limit), "--no-pager", "-o", "json"], capture=True, timeout=10).splitlines():
         data = json.loads(line)
         msg = data.get("MESSAGE")
+        # journalctl may encode a non-printable MESSAGE as a byte array.
+        # Preserve the exact event text, stripping only transport whitespace.
+        if isinstance(msg, list) and all(type(b) is int and 0 <= b <= 255 for b in msg):
+            msg = bytes(msg).decode("utf-8", errors="replace")
         if isinstance(msg, str):
-            result.append((int(data["__MONOTONIC_TIMESTAMP"]) / 1e6, msg))
+            result.append((int(data["__MONOTONIC_TIMESTAMP"]) / 1e6, msg.rstrip(" \t\r\n\0")))
     return result
 
 
@@ -130,6 +134,27 @@ def fallback_evidence(records, stopped, now):
     if parked is None:
         return None
     return expiry, parked
+
+
+def wait_for_fallback(stopped, trace, at):
+    """Keep transient records across reads while waiting for the full sequence."""
+    deadline = time.monotonic() + 30
+    seen = set()
+    while True:
+        seen.update(record for record in journal(2000) if record[0] >= stopped)
+        now = time.monotonic()
+        records = sorted(seen)
+        evidence = fallback_evidence(records, stopped, now)
+        if evidence is not None:
+            return records, evidence
+        if now >= deadline:
+            for stamp, msg in records:
+                trace("HOST_EVIDENCE_SAMPLE", ascii(msg), at, stamp - stopped)
+            expiry = any(msg == LEASE_EXPIRED for _, msg in records)
+            latest = current_motion(records, stopped, now)
+            raise RuntimeError(f"No ordered fallback evidence (expiry={expiry}, latest={latest}). "
+                               "See HOST_EVIDENCE_SAMPLE in the Root trace")
+        time.sleep(0.25)
 
 
 def wait_for_motion(since, predicate, *, child=None, timeout=30):
@@ -214,7 +239,7 @@ def signal_probe(unit, show):
         os.close(fd)
 
 
-def qm_panes(deadline):
+def qm_panes(deadline, *, chapter=None):
     """Show Root visibility and a bounded signal experiment while parked."""
     with tempfile.TemporaryDirectory(prefix="auto-apps-", dir="/run") as tmp:
         log = Path(tmp) / "actions"
@@ -229,9 +254,9 @@ def qm_panes(deadline):
             with log.open("a") as out:
                 print(line, file=out)
 
-        def observe(seconds):
+        def observe(until):
             try:
-                viewer.wait(timeout=max(0, min(seconds, deadline-time.monotonic())))
+                viewer.wait(timeout=max(0, min(until, deadline)-time.monotonic()))
             except subprocess.TimeoutExpired:
                 return
             raise RuntimeError("tmux closed before the end of the QM chapter")
@@ -250,7 +275,9 @@ def qm_panes(deadline):
                          ["set-option", "status-right", "Ctrl-C cancels "]):
                 subprocess.run(mux + args, env=env, check=True)
             viewer = subprocess.Popen(mux + ["attach-session", "-t", "qm"], env=env)
-            observe(10)
+            if chapter is None:
+                chapter = time.monotonic()
+            observe(chapter + 12)
             # Read a few links only. SELinux may legitimately deny inspection.
             for proc in Path("/proc").glob("[0-9]*"):
                 try:
@@ -267,16 +294,16 @@ def qm_panes(deadline):
                     break
             else:
                 show("No visible multimedia-service descriptors")
-            observe(12)
+            observe(chapter + 18)
             if deadline-time.monotonic() < 12:
                 raise RuntimeError("Insufficient time for the QM process demonstration")
             unit = "auto-apps-probe-" + uuid.uuid4().hex + ".service"
             show("Root $ qmc exec systemd-run --collect --unit=" + unit + " /usr/bin/sleep 45")
             command(["qmc", "exec", "systemd-run", "--quiet", "--collect", "--unit="+unit,
                      "--property=Type=exec", "/usr/bin/sleep", "45"], timeout=8)
-            observe(9)
+            observe(max(chapter + 30, time.monotonic() + 4))
             signal_probe(unit, show)
-            observe(max(0, deadline-time.monotonic()))
+            observe(deadline)
         finally:
             subprocess.run(mux + ["kill-server"], env=env, stderr=subprocess.DEVNULL, timeout=5)
             if viewer is not None:
@@ -288,10 +315,11 @@ def qm_panes(deadline):
 
 # The local radio follows a real qmc process in a private tmux pane. Only
 # the supervisor can request the stop. Pane contents never supply evidence.
-DRIVE_SECONDS = 32
+DRIVE_SECONDS = 27
 DRIVE_TMP = "/run"
-PREVIEW_SECONDS = 3
-RESULT_SECONDS = 8
+PREVIEW_SECONDS = 9
+MIN_PREVIEW_SECONDS = 3
+RESULT_SECONDS = 2
 
 
 def host_plan(section):
@@ -408,7 +436,6 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False, audio=None):
     origin = time.monotonic() - tail[0][0] / 1000
     child = None
     started = stopped = moving_since = None
-    fault_records = []
     before_fault = None
     engine_before = None
     def sync_gate(name, instructions, at):
@@ -434,9 +461,9 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False, audio=None):
                     raise RuntimeError("Missing driving phase")
                 due = max(due, moving_since + MIN_MOVING_SECONDS)
                 wait_until(due - PREVIEW_SECONDS, child)
-                child.show("Pending final checks (3 s)   Ctrl-C cancels\nRoot $ systemctl stop qm.service")
+                child.show("Preview only. Final checks pending.   Ctrl-C cancels\nRoot $ systemctl stop qm.service")
                 trace("HOST_STOP_PREVIEW", key, at, time.monotonic() - due)
-                wait_until(max(due, time.monotonic() + PREVIEW_SECONDS), child)
+                wait_until(max(due, time.monotonic() + MIN_PREVIEW_SECONDS), child)
             else:
                 wait_until(due, child if stopped is None else None)
             trace("HOST_CUE", key, at, time.monotonic() - due)
@@ -451,7 +478,8 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False, audio=None):
                 command(["qmc", "exec", "podman", "ps"])
                 sync_gate("QM", "QM list visible. Start audio QM and press Enter.", at)
                 slot = (tail[index+1][0] - at)/1000 if index+1 < len(tail) else 43.0
-                qm_panes(max(origin + at/1000 + slot, time.monotonic() + 40))
+                qm_panes(max(origin + at/1000 + slot, time.monotonic() + 40),
+                         chapter=origin + at/1000)
             elif key == "HOST:DRIVE":
                 # New client, explicit departure from confirmed Park, no D or
                 # Controller PIN required for this bounded driving-only phase.
@@ -495,27 +523,20 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False, audio=None):
                 if motion is None or motion[0] != "Slow" or motion[1] <= 0 or child.poll() is not None:
                     raise RuntimeError("Moving evidence became stale before the fault")
                 before_fault = max((stamp, msg) for stamp, msg in records if MOTION.match(msg))
-                child.show("Requesting QM shutdown ...")
+                child.show("Requesting QM shutdown ... waiting for qm.service to stop")
                 stopped = time.monotonic()
                 trace("HOST_FAULT_REQUEST", before_fault[1], at, stopped - due)
                 command(["systemctl", "stop", "qm.service"], timeout=200)
                 if not qm_cleanly_stopped():
                     raise RuntimeError("QM did not reach inactive / Result=success after stop")
-                child.show("QM: inactive / Result=success")
+                child.show("QM: inactive / Result=success. Checking Engine lease expiry and PARK ...")
+                trace("HOST_QM_INACTIVE", key, at, time.monotonic() - stopped)
                 rc = child.disconnected()
                 trace("HOST_CHILD_EXIT", f"driving client exit={rc}", at, time.monotonic()-due)
-                wait_for_motion(stopped, lambda m: m == ("Parking", 0), timeout=30)
-                # Preserve the short-lived expiry evidence before the spoken
-                # explanation, even if the journal is very busy.
-                fault_records = journal(2000)
             elif key == "HOST:JOURNAL":
                 if stopped is None:
                     raise RuntimeError("Missing QM stop")
-                fresh = wait_for_motion(stopped, lambda m: m == ("Parking", 0), timeout=30)
-                records = sorted(set(fault_records + fresh))
-                evidence = fallback_evidence(records, stopped, time.monotonic())
-                if evidence is None:
-                    raise RuntimeError("Missing ordered post-fault lease expiry and fresh stationary PARK evidence")
+                records, evidence = wait_for_fallback(stopped, trace, at)
                 if not qm_cleanly_stopped() or not active("engine.service") or engine_identity() != engine_before:
                     raise RuntimeError("Expected clean QM stop and the same active Engine service invocation")
                 child.show("Engine: active / same invocation   Drive lease: expired\n"

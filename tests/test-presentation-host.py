@@ -31,6 +31,9 @@ class PresentationHostTests(unittest.TestCase):
         self.assertNotIn("VOLUME:", demo)
         self.assertNotIn("WAIT:VOLUME_", demo)
         self.assertEqual([k for _, k in cues if k.startswith("MEASURE:")], ["MEASURE:0:30:A_Idle", "MEASURE:1:30:B_Weight31", "MEASURE:2:30:C_Isolated"])
+        measurements = [i for i, (_, key) in enumerate(cues) if key.startswith("MEASURE:")]
+        for i in measurements:
+            self.assertEqual(cues[i-1], (cues[i][0]-350, "RESET"))
         self.assertEqual(tuple(k for _, k in tail), host.HOST_ACTIONS)
         self.assertEqual(len(tail), 5)
 
@@ -131,6 +134,22 @@ class PresentationHostTests(unittest.TestCase):
         self.assertIsNone(host.current_motion(old, 0, 14))
         self.assertEqual(host.current_motion(old, 9, 12), ("Slow", 20))
         self.assertEqual(host.current_motion(old + [(12, "ENGINE: motion Parking 0 km/h, position=5 m")], 9, 12.5), ("Parking", 0))
+
+    def test_recorded_shutdown_sequence(self):
+        def entry(t, msg):
+            return json.dumps({"__MONOTONIC_TIMESTAMP": str(t), "MESSAGE": msg})
+        expiry = entry(1582097967, list((host.LEASE_EXPIRED + "\r\n").encode()))
+        halt = entry(1582360931, "ENGINE: motion Halt 15 km/h, position=8263.88 m emergency")
+        park = entry(1583376456, "ENGINE: motion Parking 0 km/h, position=8265.55 m emergency")
+        with patch.object(host, "command", side_effect=[expiry+"\n"+halt, park]), \
+             patch.object(host.time, "monotonic", return_value=1584), \
+             patch.object(host.time, "sleep") as sleep:
+            _, evidence = host.wait_for_fallback(1566, Mock(), 0)
+            sleep.assert_called_once()
+            self.assertEqual(evidence[0][1], host.LEASE_EXPIRED)
+            self.assertIn("Parking 0", evidence[1][1])
+        self.assertAlmostEqual(host.DRIVE_SECONDS-host.PREVIEW_SECONDS, 18)
+        self.assertGreaterEqual(host.MIN_PREVIEW_SECONDS, 3)
 
     def test_ordered_fallback_evidence(self):
         expiry = host.LEASE_EXPIRED

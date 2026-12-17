@@ -316,6 +316,11 @@ int main(int argc,char **argv) {
     auto_auth.chapter(t+9s,5s);
     verify(!auto_auth.time_due(t+10s)&&auto_auth.due(t+11s,key)&&key=="HOLD:6");
     verify(auto_auth.finish());
+    Runner continuous({{10s,"VIEW:MONITOR",true}},true);
+    continuous.toggle(t);
+    continuous.chapter(t+5100ms,5s,true);
+    continuous.chapter(t+8300ms,8s,true);
+    verify(continuous.due(t+10s,key) && key=="VIEW:MONITOR");
     Runner auto_tune({{1s,"TUNE",true},{1s,"SYNC:TUNING_PIN",true},{3s,"HOLD:6",true}},true);
     auto_tune.toggle(t);verify(auto_tune.due(t+1s,key));
     verify(auto_tune.consume_auth_sync(t+1s,1s,"TUNING_PIN")&&auto_tune.active());

@@ -1,6 +1,6 @@
 # Four-part presentation · ElevenLabs v2-03
 
-The 139 cues follow the v2-03 MP3. The 13 prepared clips cover the 133 spoken
+The 141 cues follow the v2-03 MP3. The 13 prepared clips cover the 133 spoken
 paragraphs in order. Their combined duration is 29:49.603 with no added silence.
 The client starts at 02:56.400 in the source and hands off at 22:05.500.
 Live waits and verification can extend the session.
@@ -73,7 +73,8 @@ The [previous cuts](audio-chapters/v2-02-cuts.json) apply only to the old MP3.
 
 All windows still request 30 seconds. The recording already leaves 3.62 s
 before “Idle is a scheduling mode” and 3.67 s before “Let’s see the figures”.
-The client returns to the monitor at 10:55.55 and resets counters at 10:55.90.
+The client returns to the monitor at 10:55.55. It resets the local counters
+at 10:55.90, 11:43.35 and 12:46.35, just before each measurement.
 The Controller must confirm a valid result before the corresponding table is
 requested. The margins below assume normal service latency.
 
@@ -83,17 +84,25 @@ requested. The margins below assume normal service latency.
 | B · Weight 31 | 11:43.70 | 12:15.70 | 12:17.95 | 12:18.55 | 0.60 s |
 | C · Separate CPUs | 12:46.70 | 13:18.70 | 13:28.05 | 13:28.70 | 0.65 s |
 
-The recorded client run supplied the visual transitions. The separate MP3
-supplied the uninterrupted speech timeline. The host part of the capture
-was excluded. Compare [paragraph offsets](narration-timing.md) with
+The December 17 recording supplied the visual transitions and the measured
+shutdown delay. The separate MP3 supplied the speech timeline. Compare [paragraph offsets](narration-timing.md) with
 [runner cues](scene-timing.md) after the next live run.
 
 ## Live playback
 
-The 26.7-second DRIVE clip fits in the supervised 32-second observation
+For the silent automatic `radio --presentation` launch with the bundled
+script and an external recording, the client counts 1.8 seconds of startup
+toward the initial parked interval. Later chapter renders keep the running
+clock. With `--audio-dir`, each clip starts on the confirmed chapter event
+and needs no startup adjustment.
+
+The 26.7-second DRIVE clip fits in the supervised 27-second observation
 slot. The EVIDENCE clip waits for confirmed success. In the automatic run
 the original recording gaps are preserved inside every clip. The supervisor
-can wait longer between clips for the live system.
+can wait longer between clips for the live system. Use chapter playback
+for the shutdown. In the December 17 recording the stop command alone took
+about 13 seconds. A continuous MP3 cannot wait for this variable delay.
+For manual playback, pause at 23:27.2 and resume only on PRESENTATION:PASS.
 
 | Clip | Start from client | Recorded duration |
 |---|---|---|

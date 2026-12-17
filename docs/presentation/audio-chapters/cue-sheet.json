@@ -1061,7 +1061,7 @@
       "file": "10-DRIVE.txt",
       "audio_file": "10-DRIVE.m4a",
       "nominal_start_seconds_from_D": 1204.1,
-      "nominal_slot_seconds": 32,
+      "nominal_slot_seconds": 27,
       "prepared_audio_duration_seconds": 26.7,
       "paragraphs": [
         {

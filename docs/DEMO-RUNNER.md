@@ -103,7 +103,7 @@ Edit [presentation-source.md](presentation/presentation-source.md) for speech
 and directions, and [presentation.demo](presentation/presentation.demo) for actions.
 Run `python3 tools/generate-presentation.py` from the repository root after either change.
 The generated [presentation.md](presentation/presentation.md) embeds the same
-139 cues as the standalone script. Both runtime files install in `/etc/auto-apps/`.
+141 cues as the standalone script. Both runtime files install in `/etc/auto-apps/`.
 See the [editing guide](presentation/audio-chapters.md#editing-the-presentation),
 [scene timing](presentation/scene-timing.md) and [timing diagram](PRESENTATION-AUDIO-TIMING.md).
 
@@ -155,8 +155,10 @@ absolute timestamps. An unattended cue more than two seconds late can re-anchor
 within a cumulative five-second per-chapter budget. Larger lateness aborts;
 no manual LATE gate and no replayed burst. Unmet predicates time out after 60 s;
 SET confirmation has a 30 s bound. Guided mode preserves the explicit manual
-pause/resume behavior. A `SYNC` or `SYNC:<ID>` cue automatically re-anchors the
-chapter after the required view is rendered, with a bounded 20 s display wait.
+pause/resume behavior. With chapter playback, `SYNC` re-anchors the clock
+after the required view is rendered, with a bounded 20 s display wait.
+A silent automatic presentation using the bundled script keeps the continuous
+clock through these checks and allows 1.8 s for launch in the initial PARK interval.
 The v2-03 script opens each PIN dialog 2.7 seconds before its chapter.
 The previous explanation covers the two-second prompt and verification.
 The next chapter requires successful authentication and the requested view. The live vehicle/watchdog do not
@@ -194,7 +196,9 @@ B uses QM CPUWeight 31, C additionally places Multimedia on CPU 0 (mask 1)
 while Engine remains on CPU 1 (mask 2). The Controller owns 10 bounded cells.
 `MEASURE:0:30:A_Idle` starts cell 0 for 30 seconds; `WAIT:MEASURE:0` verifies
 its generation and validity. The Controller finishes independently of the
-client. No counter reset is needed. Source counters are differenced over
+client. Each window has its own RESET cue 350 ms before MEASURE. RESET
+zeros the three local overrun displays using fresh telemetry. The Controller
+continues to difference cumulative source counters over
 fresh reports bracketing the nominal window; actual elapsed time and sample
 mean are reported, not exact cgroup utilization or a guaranteed timing bound.
 Configuration/mode changes, stale telemetry, counter regression or source loss
@@ -221,8 +225,8 @@ up to eight links from `/proc/<pid>/fd` for the multimedia server. Visibility
 depends on the active host policy. The client container stays up between UI
 sessions, so its idle process is expected.
 
-At about 22 seconds into this chapter Root requests a uniquely named transient QM service
-running `/usr/bin/sleep 45`. Watch it appear above. Nine seconds later Root
+At 12 seconds the descriptor list appears. At about 18 seconds into this chapter Root requests a uniquely named transient QM service
+running `/usr/bin/sleep 45`. Watch it appear above. At about 30 seconds Root
 sends SIGTERM through a pidfd after matching the exact command and cgroup.
 The process must exit before the sequence can continue. The sleeper expires
 on its own if the demonstration is interrupted. No application is targeted.
@@ -264,13 +268,18 @@ repository. This interactive test uses real tmux and simulated processes.
 - Middle, red Root label. A filtered live journal shows Engine motion and
   drive lease expiry. The supervisor queries the journal independently.
 - Bottom, red Root label. A read-only action log shows QM status and a
-  three-second preview of the stop request. No shell accepts input here.
+  preview of the stop request at 18 seconds into DRIVE. No shell accepts input here.
   The supervisor performs final checks after the preview. It reports success
   only after confirming the clean stop, ordered expiry and stationary PARK,
   and the original Engine invocation.
 
-The 32-second drive slot starts with confirmed positive speed in SLOW. Startup or telemetry delays can
-extend it. The verified result remains visible for eight seconds before
+The 27-second drive slot starts with confirmed positive speed in SLOW.
+The preview lasts nine seconds on schedule and at least three seconds
+if delayed. The stop itself takes a variable amount of time. Root retains
+journal samples from the stop request onward and checks for the ordered
+sequence for up to 30 seconds after shutdown. On timeout, inspect
+`HOST_EVIDENCE_SAMPLE` in the trace. The verified result remains visible
+in tmux for two seconds before
 the supervisor returns to the terminal and prints the journal excerpt.
 The standalone fault run skips the full client handoff. A fresh PARK check
 and the shutdown checks remain mandatory. Inspect

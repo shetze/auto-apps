@@ -14,6 +14,17 @@ int main(int argc,char **argv){
         if(name=="cpu-comparison"){for(unsigned i=0;i<10;++i){r.cells.push_back({i,100+i});measurement::Record c;c.cell=i;c.generation=100+i;c.state=i<2?measurement::State::Valid:measurement::State::Invalid;c.label="cell";c.metrics[1].work=12;records.push_back(c);}}
         auto bytes=encode(r);Request decoded;assert(decode(bytes.data(),bytes.size(),decoded)&&same(r,decoded));assert(!decode(bytes.data(),bytes.size()-1,decoded));
         auto frame=render(load(dir,name),r,records);auto wire=mm_stream::encode(frame);assert(!wire.empty());mm_stream::Frame unpacked;assert(mm_stream::decode(wire.data(),wire.size(),unpacked)&&unpacked.session==r.token&&unpacked.cells.size()==frame.cells.size());
+        if(name=="cpu"){
+            auto row=[&](unsigned y){
+                std::string s;
+                for(unsigned x=0;x<frame.width;++x) s+=char(frame.cells[y*frame.width+x].glyph);
+                return s;
+            };
+            assert(row(8).find("->Engine CPU 1; MM CPU 0")!=std::string::npos);
+            const auto weight=row(10);
+            assert(weight.find("->QM CPUWeight 31")!=std::string::npos);
+            assert(weight.find("->")==weight.rfind("->"));
+        }
     }
     Request r;bool prefetch;assert(action("PREFETCH:SLIDE:cpu-comparison:0,1,2",r,prefetch)&&prefetch&&r.cells.size()==3);assert(!action("SLIDE:../bad",r,prefetch));assert(!action("SLIDE:cpu-comparison:0,0",r,prefetch));
     Server server(dir);server.start([&](const measurement::Request &q){measurement::Reply reply;reply.token=q.token;for(auto ref:q.cells){measurement::Record c;c.cell=ref.cell;c.generation=ref.generation?ref.generation:1;c.label="Demo";c.state=measurement::State::Valid;c.requested_ms=30000;c.elapsed_ms=30100;c.metrics[1].work=7;reply.records.push_back(c);}server.receive(std::move(reply));});

@@ -115,9 +115,14 @@ public:
     }
     // A chapter boundary is an automatic re-anchor, not a PAUSE. Only
     // guided mode needs D. No late backlog is replayed across chapters.
-    void chapter(Time now,Ms anchor) {
+    void chapter(Time now,Ms anchor,bool continuous=false) {
         if (!active()) return;
-        if (unattended_) {origin_=now-anchor;chapter_slip_=Ms(0);}
+        if (unattended_) {
+            // An external continuous track cannot wait for each render.
+            // Keep the original clock unless late recovery already moved it.
+            if (!continuous) origin_=now-anchor;
+            chapter_slip_=Ms(0);
+        }
         else pause_at(now,anchor);
     }
     bool waiting() const { return waiting_; }

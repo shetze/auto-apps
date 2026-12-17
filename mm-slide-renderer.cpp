@@ -116,8 +116,18 @@ mm_stream::Frame render(const std::string &doc,const Request &r,const std::vecto
         const auto &panels=o.at("elements").as_array();require(!panels.empty()&&panels.size()<=4,"invalid panel count");
         unsigned w=(width-4-3*(panels.size()-1))/panels.size();for(unsigned i=0;i<panels.size();++i){unsigned x=2+i*(w+3);const auto &panel=panels[i].as_object();
             c.line(x,5,w,std::string(w,'-'),8);c.line(x,6,w,field(panel,"title",60),14);unsigned y=8;
-            const auto &lines=panel.at("lines").as_array();require(lines.size()<=6,"too many panel lines");for(const auto &line:lines){c.wrap(x,y,w,16,text(line,180));++y;}
-            c.line(x,16,w,std::string(w,'-'),8);if(i+1<panels.size()&&(layout=="flow"||layout=="timeline"))c.line(x+w,10,3," ->",14);
+            const auto &lines=panel.at("lines").as_array();
+            require(lines.size()<=6,"too many panel lines");
+            const auto target=panel.if_contains("arrow_line")?
+                integer(panel,"arrow_line",1,lines.size()):0;
+            unsigned arrow_y=10, row=0;
+            for(const auto &line:lines){
+                if(++row==target) arrow_y=y;
+                c.wrap(x,y,w,16,text(line,180));
+                ++y;
+            }
+            c.line(x,16,w,std::string(w,'-'),8);
+            if(i && (layout=="flow"||layout=="timeline")) c.line(x-3,arrow_y,3," ->",14);
         }
         unsigned y=18;c.line(2,y++,width-4,"KEY POINT",14);c.wrap(2,y,width-4,height,field(o,"takeaway",240));
     }

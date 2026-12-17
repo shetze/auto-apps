@@ -2915,7 +2915,13 @@ int main(int argc, char **argv) {
                 if(render_chapter=="DEPLOYMENT") expected=expected && actual_view=="SLIDE:deployment";
                 if(expected) {
                     const auto confirmed=demo_runner::Clock::now();
-                    runner.chapter(confirmed,render_chapter_anchor);
+                    const bool continuous=presentation_main && chapter_fd<0 &&
+                        (demo_name=="presentation.demo" || demo_name=="presentation.md");
+                    // v2-03 continuous playback starts during launcher startup.
+                    // Absorb the measured lead in the initial stationary interval.
+                    if(continuous && render_chapter=="CLIENT_START")
+                        runner.chapter(confirmed,demo_runner::Ms(1800));
+                    else runner.chapter(confirmed,render_chapter_anchor,continuous);
                     trace(confirmed,"CHAPTER_READY",render_chapter);render_chapter.clear();
                 } else if(runner.elapsed(now)-render_chapter_anchor>std::chrono::seconds(20))
                     script_abort("chapter display unavailable: "+render_chapter);
