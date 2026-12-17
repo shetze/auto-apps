@@ -236,7 +236,14 @@ case "$1" in
             *CPUWeight*) cat "$WEIGHT_FILE" ;;
             *NRestarts*) echo "${QM_RESTARTS:-0}" ;;
             *Result*) echo "${QM_RESULT:-success}" ;;
-            *InvocationID*) echo 11111111111111111111111111111111 ;;
+            *InvocationID*)
+                case $2 in
+                    engine.service) echo 11111111111111111111111111111111 ;;
+                    sensors.service) echo 22222222222222222222222222222222 ;;
+                    controller.service) echo 33333333333333333333333333333333 ;;
+                    qm.service) echo 44444444444444444444444444444444 ;;
+                    *) exit 2 ;;
+                esac ;;
             *Requires*) echo "${CLIENT_DEPS:-systemd-tmpfiles-setup.service}" ;;
             *) exit 2 ;;
         esac ;;
@@ -247,9 +254,15 @@ ROUTER_PODMAN = r'''#!/bin/bash
 set -eu
 case "$1" in
     inspect)
+        case "${@: -1}" in
+            systemd-engine) pid=101 ;;
+            systemd-sensors) pid=102 ;;
+            systemd-controller) pid=103 ;;
+            *) exit 2 ;;
+        esac
         if [[ $3 == '{{.Id}}' ]]; then
             [[ ${CLIENT_CASE:-} != invalid-id ]] || { echo invalid; exit 0; }
-            printf '%064d\n' 42
+            printf '%064d\n' "$pid"
         elif [[ ${CLIENT_CASE:-} == journal-restart && -f $AFTER_SLEEP.journal ]]; then
             echo 'true 300'
         elif [[ ${CLIENT_CASE:-} == restart && -f $AFTER_SLEEP ]]; then
@@ -257,7 +270,7 @@ case "$1" in
         elif [[ ${CLIENT_CASE:-} == stopped ]]; then
             echo 'false 0'
         else
-            echo 'true 100'
+            echo "true $pid"
         fi ;;
     logs)
         case ${CLIENT_CASE:-} in
@@ -349,8 +362,17 @@ if [[ "$*" != *'_SYSTEMD_INVOCATION_ID='* ]]; then
     exit 0
 fi
 [[ "$1 $2 $3 $4 $5" == '-b --no-pager -q -o cat' ]]
-[[ $7 == _SYSTEMD_INVOCATION_ID=11111111111111111111111111111111 && $8 == + ]]
-[[ $9 == CONTAINER_ID_FULL=$(printf '%064d' 42) ]]
+[[ $8 == + ]]
+case $6 in
+    _SYSTEMD_UNIT=engine.service) pid=101 ;;
+    _SYSTEMD_UNIT=sensors.service) pid=102 ;;
+    _SYSTEMD_UNIT=controller.service) pid=103 ;;
+    *) exit 2 ;;
+esac
+# A matching container ID also returns records when the invocation is wrong.
+# Record both selectors so the test can check them independently.
+[[ $9 == CONTAINER_ID_FULL=$(printf '%064d' "$pid") ]]
+printf '%s %s\n' "$6" "$7" >> "$AFTER_SLEEP.selectors"
 touch "$AFTER_SLEEP.journal"
 case ${CLIENT_CASE:-} in
     journal-error) exit 1 ;;
@@ -405,8 +427,15 @@ exec /usr/bin/stat "$@"
     def test_empty_or_partial_podman_log_uses_current_journal(self):
         for case in ('empty-log', 'partial-log'):
             with self.subTest(case=case):
+                self.qm_state.write_text("active\n")
+                selectors = Path(str(self.after_sleep) + '.selectors')
+                selectors.unlink(missing_ok=True)
                 result = self.run_check('verify_root_startup_without_qm', CLIENT_CASE=case)
                 self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(selectors.read_text().splitlines(), [
+                    f'_SYSTEMD_UNIT={name}.service _SYSTEMD_INVOCATION_ID={str(i)*32}'
+                    for i, name in enumerate(('engine', 'sensors', 'controller'), 1)
+                ])
                 self.assertEqual(result.stdout.count('checking journal for invocation'), 3)
                 self.assertIn('Engine started held in Parking without QM', result.stdout)
 

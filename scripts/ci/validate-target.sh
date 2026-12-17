@@ -372,7 +372,7 @@ restart_qm_for_validation() {
 # below must succeed without restarting those Root applications.
 verify_root_startup_without_qm() {
     local invocation container_id journal_output
-    local unit before after output marker state rc weight=${1:-0}
+    local unit after output marker state rc weight=${1:-0}
     local -a units=(engine.service sensors.service controller.service)
     declare -A identities=()
     verify_root_router_masked || return 1
@@ -407,8 +407,7 @@ verify_root_startup_without_qm() {
     timeout 45 systemctl start "${units[@]}" || return 1
     verify_qm_stopped 'after Root client startup' || return 1
     for unit in "${units[@]}"; do
-        before=$(root_client_identity "$unit") || { echo "CI: $unit not running without QM" >&2; return 1; }
-        identities[$unit]=$before
+        identities[$unit]=$(root_client_identity "$unit") || { echo "CI: $unit not running without QM" >&2; return 1; }
     done
     # Check sustained process startup, not just conmon's readiness signal.
     sleep 10
@@ -431,7 +430,7 @@ verify_root_startup_without_qm() {
         # accept messages from an earlier instance of the same unit/name.
         if ! grep -Fq "$marker" <<<"$output" ||
            { [[ $unit == engine.service ]] && ! grep -Fq 'ENGINE: Parking (holding)...' <<<"$output"; }; then
-            invocation=${before%% *}
+            invocation=${identities[$unit]%% *}
             container_id=$(timeout 10 podman inspect --format '{{.Id}}' "systemd-${unit%.service}") || return 1
             if [[ ! $container_id =~ ^[0-9a-f]{64}$ ]]; then
                 echo "CI: invalid container ID for $unit" >&2
@@ -446,8 +445,12 @@ verify_root_startup_without_qm() {
                 echo "CI: cannot read startup journal for $unit" >&2
                 return 1
             }
-            [[ $(root_client_identity "$unit") == "$before" ]] || {
-                echo "CI: $unit changed while reading startup evidence" >&2
+            after=$(root_client_identity "$unit") || {
+                echo "CI: cannot read $unit identity after journal query" >&2
+                return 1
+            }
+            [[ $after == "${identities[$unit]}" ]] || {
+                echo "CI: $unit changed while reading startup evidence (expected ${identities[$unit]}, got $after)" >&2
                 return 1
             }
             # Preserve any evidence of departure present in either source.
