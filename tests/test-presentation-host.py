@@ -230,7 +230,8 @@ class PresentationHostTests(unittest.TestCase):
                 viewer = Mock()
                 if not early:
                     viewer.wait.side_effect = [host.subprocess.TimeoutExpired("tmux", 1)]*4 + [0]
-                with patch.object(host.tempfile, "TemporaryDirectory") as directory, \
+                with patch.object(host.shutil, "get_terminal_size", return_value=(120, 36)), \
+                     patch.object(host.tempfile, "TemporaryDirectory") as directory, \
                      patch.object(host.Path, "glob", return_value=[]), \
                      patch.object(host.subprocess, "Popen", return_value=viewer), \
                      patch.object(host.subprocess, "run") as run, \
@@ -248,7 +249,10 @@ class PresentationHostTests(unittest.TestCase):
                         self.assertEqual(args[:3], ["qmc", "exec", "systemd-run"])
                         self.assertEqual(args[-2:], ["/usr/bin/sleep", "45"])
                         self.assertIn("--unit="+terminate.call_args.args[0], args)
-                    self.assertIn("split-window", run.call_args_list[1].args[0])
+                    split = run.call_args_list[1].args[0]
+                    self.assertNotIn("-p", split)
+                    start = split.index("split-window")
+                    self.assertEqual(split[start:start+5], ["split-window", "-d", "-v", "-l", "18"])
                     self.assertEqual(run.call_args.args[0][-1], "kill-server")
                     self.assertIn(tmp+"/socket", run.call_args.args[0])
 
@@ -293,7 +297,11 @@ class PresentationHostTests(unittest.TestCase):
             try:
                 panes.start()
                 commands = [c.args for c in panes.mux.call_args_list]
-                self.assertEqual(sum(cmd[0]=="split-window" for cmd in commands),2)
+                splits = [cmd for cmd in commands if cmd[0] == "split-window"]
+                self.assertEqual(len(splits), 2)
+                for split in splits:
+                    self.assertNotIn("-p", split)
+                    self.assertGreater(int(split[split.index("-l")+1]), 0)
                 self.assertTrue(any("journalctl" in c and "engine.service" in c and "-f" in c for c in commands))
                 self.assertEqual(commands[-1][-len(host.drive_command()):], tuple(host.drive_command()))
                 self.assertFalse(any("systemctl" in c for c in commands))

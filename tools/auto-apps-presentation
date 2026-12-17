@@ -239,7 +239,10 @@ def qm_panes(deadline):
         try:
             subprocess.run(mux + ["new-session", "-d", "-x", str(cols), "-y", str(rows),
                            "-s", "qm", "bash", "-c", PROCESS_VIEW], env=env, check=True)
-            subprocess.run(mux + ["split-window", "-d", "-v", "-p", "55", "bash", "-c",
+            # Some tmux builds reject the legacy -p syntax with "size missing".
+            # Use explicit rows as in DrivePanes, reserving status and border.
+            lower_rows = max(1, (rows - 2) * 55 // 100)
+            subprocess.run(mux + ["split-window", "-d", "-v", "-l", str(lower_rows), "bash", "-c",
                            'echo "Root $ qmc exec podman ps"; qmc exec podman ps --format "{{.Names}}  {{.Status}}"; exec tail -s 0.1 -n +1 -f "$1"',
                            "actions", str(log)], env=env, check=True)
             for args in (["bind-key", "-n", "C-c", "kill-server"],
