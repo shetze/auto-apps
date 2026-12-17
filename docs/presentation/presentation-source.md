@@ -182,8 +182,6 @@ The live monitor is back. We reset the local counters and begin the first measur
 
 Idle is a scheduling mode. It gives the radio no fixed percentage of the CPU. The two workers compete for the same core. Watch the overrun counters while we collect thirty seconds of samples. Both services may still be delivering events as the counters rise.
 
-[PAUSE 7s]
-
 Let’s see the figures on a slide.
 
 > Embedded · cpu-comparison A

@@ -43,13 +43,18 @@ class PresentationHostTests(unittest.TestCase):
         for left, right in zip(chapters, chapters[1:]):
             self.assertAlmostEqual(left["nominal_start_seconds_from_D"] + left["nominal_slot_seconds"], right["nominal_start_seconds_from_D"])
         for c in chapters:
-            self.assertEqual(c["prepared_audio_duration_seconds"], c["nominal_slot_seconds"])
+            if c["chapter"] == "DRIVE":
+                self.assertLessEqual(c["prepared_audio_duration_seconds"], c["nominal_slot_seconds"])
+            else:
+                self.assertEqual(c["prepared_audio_duration_seconds"], c["nominal_slot_seconds"])
             if c["chapter"] != "CLIENT_START":
                 prefix = "HOST:" if c["chapter"] in ("ROOT", "QM", "DRIVE") else "SYNC:"
                 self.assertEqual(c["nominal_start_seconds_from_D"], by_key[prefix + c["chapter"]])
         for action, sync in (("VIEW:CPU", "SYNC:CONTROLLER_PIN"), ("TUNE", "SYNC:TUNING_PIN")):
             i = next(i for i, (_, k) in enumerate(cues) if k == sync)
-            self.assertEqual(cues[i-1], (cues[i][0], action))
+            self.assertEqual(cues[i-1][1], action)
+            # The 2 s prompt and verification fit inside the preceding explanation.
+            self.assertAlmostEqual(cues[i][0] - cues[i-1][0], 2.7)
         self.assertAlmostEqual(by_key["HOST:STOP_QM"], by_key["HOST:DRIVE"] + host.DRIVE_SECONDS)
         self.assertEqual(by_key["HOST:JOURNAL"], by_key["HOST:STOP_QM"] + 1)
         for t, action in cues:

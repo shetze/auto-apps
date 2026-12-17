@@ -295,8 +295,8 @@ RESULT_SECONDS = 8
 
 
 def host_plan(section):
-    steps = list(zip((0, 12000, 53500, 53500 + DRIVE_SECONDS * 1000,
-                      54500 + DRIVE_SECONDS * 1000), HOST_ACTIONS))
+    steps = list(zip((0, 12000, 55000, 55000 + DRIVE_SECONDS * 1000,
+                      56000 + DRIVE_SECONDS * 1000), HOST_ACTIONS))
     if section == "inspect":
         return steps[:2]
     if section == "fault":
@@ -450,7 +450,7 @@ def run_tail(tail, trace=lambda *args: None, *, guided=False, audio=None):
                 print("\n=== QM containers ===", flush=True)
                 command(["qmc", "exec", "podman", "ps"])
                 sync_gate("QM", "QM list visible. Start audio QM and press Enter.", at)
-                slot = (tail[index+1][0] - at)/1000 if index+1 < len(tail) else 41.5
+                slot = (tail[index+1][0] - at)/1000 if index+1 < len(tail) else 43.0
                 qm_panes(max(origin + at/1000 + slot, time.monotonic() + 40))
             elif key == "HOST:DRIVE":
                 # New client, explicit departure from confirmed Park, no D or
@@ -597,8 +597,8 @@ def check_audio_timeline(cues, clips):
             offsets[key[5:]] = at
     chapter_keys = (*CLIENT_CHAPTERS[:-1], "ROOT", "QM", "DRIVE", "STOP_QM")
     for left, right in zip(chapter_keys, chapter_keys[1:]):
-        # v2-02 has 17 s of DRIVE audio. The live view reserves another
-        # 15 s for observation. Also accept the original unextended script.
+        # DRIVE can finish speaking before the supervised stop. The live
+        # observation slot still runs in full before the final checks.
         slot = round(clips[left][1] * 1000)
         if left == "DRIVE" and offsets.get(right, -1) - offsets.get(left, -2) == DRIVE_SECONDS*1000:
             if slot > DRIVE_SECONDS*1000:

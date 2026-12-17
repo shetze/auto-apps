@@ -53,10 +53,20 @@ class PackagingTests(unittest.TestCase):
         bad['clips'][0]['target_offsets_seconds'][1] = 0
         with self.assertRaises(ValueError):
             mod.check_manifest(bad)
-        self.assertLessEqual(manifest['clips'][10]['source_intervals_seconds'][-1][1], 1361.6)
-        self.assertGreaterEqual(manifest['clips'][11]['source_intervals_seconds'][0][0], 1371.1)
-        self.assertEqual([p['added_pause_seconds'] for c in sheet['chapters'][:-1]
-                          for p in c['paragraphs'] if p['added_pause_seconds']], [7])
+        self.assertEqual(manifest['source_recording'], sheet['source_recording'])
+        self.assertEqual(manifest['source_recording'], 'ElevenLabs_Auto_Apps_Demo_v2-03.mp3')
+        mod.check_manifest(json.loads((ROOT/'docs/presentation/audio-chapters/v2-02-cuts.json').read_text()))
+        # No missing or duplicated speech and no silence added by the renderer.
+        end = 0
+        for clip in manifest['clips']:
+            start = end
+            for (a, b), offset in zip(clip['source_intervals_seconds'], clip['target_offsets_seconds']):
+                self.assertAlmostEqual(a, end)
+                self.assertAlmostEqual(offset, a-start)
+                end = b
+            self.assertAlmostEqual(end-start, clip['target_duration_seconds'])
+        self.assertAlmostEqual(end, manifest['source_duration_seconds'])
+        self.assertFalse(any(p['added_pause_seconds'] for c in sheet['chapters'] for p in c['paragraphs']))
         for c in sheet['chapters'][:-1]:
             cursor = c['leading_silence_seconds']
             for para in c['paragraphs']:

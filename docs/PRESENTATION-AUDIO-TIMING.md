@@ -1,10 +1,11 @@
 # Presentation audio timing
 
 The [speaker text](presentation/presentation-narration.txt) contains the
-spoken paragraphs and one deliberate instruction, `[PAUSE 7s]`. When reading
-live, pause after “as the counters rise” before asking to see the figures.
-The prepared CPU clip already includes this pause. Do not add a runner
-`HOLD` or press a key to create a second gap.
+spoken paragraphs without added pauses. The v2-03 MP3 already includes
+3.62 seconds between the measurement introduction and “Idle is a scheduling
+mode” and 3.67 seconds before “Let’s see the figures”. Preserve these gaps.
+The prepared clips reproduce the source timing. Recheck the schedule after
+synthesizing new speech, since a plain text export cannot preserve these gaps.
 
 ![First measurement and audio alignment](diagrams/12-measurement-a.svg)
 
@@ -25,13 +26,13 @@ The prepared CPU clip already includes this pause. Do not add a runner
 
 ## Rehearsal
 
-Use the [recording guide](presentation/audio-chapters.md) for v2-02 and
+Use the [recording guide](presentation/audio-chapters.md) for v2-03 and
 the procedure for checking revised wording. The [paragraph offsets](presentation/narration-timing.md)
 exclude time spent waiting for chapter transitions. Compare the client
 and Root traces with the planned offsets after each rehearsal.
 
 For A, confirm that cell 0 is VALID and that the table is visible before
-“Here’s our baseline”. The 390 ms margin is a plan, not a latency bound.
+“Here’s our baseline”. The 710 ms margin is a plan, not a latency bound.
 The client checks the cell generation and validity. The player follows
 chapter events and does not wait on individual table rows. If the table
 appears late, check the trace before adjusting the speech or cue times.

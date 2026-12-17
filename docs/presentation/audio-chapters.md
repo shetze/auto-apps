@@ -1,6 +1,9 @@
-# Four-part presentation · ElevenLabs v2-02
+# Four-part presentation · ElevenLabs v2-03
 
-The 139 cues use the recording as a timing reference. The 132 paragraph slots use the measured pacing of the v2-02 recording. There is one extra pause of seven seconds during measurement A. The 13 clips total 29:10.436. Runtime also includes authentication, chapter handoffs and live checks.
+The 139 cues follow the v2-03 MP3. The 13 prepared clips cover the 133 spoken
+paragraphs in order. Their combined duration is 29:49.603 with no added silence.
+The client starts at 02:56.400 in the source and hands off at 22:05.500.
+Live waits and verification can extend the session.
 
 ## Editing the presentation
 
@@ -24,7 +27,7 @@ this check too. Commit the source and generated changes together.
   marker to change where a clip starts. The final `NOT_VERIFIED` block is
   a separate fallback. It stays out of both continuous speech exports.
 - Use a separate `[PAUSE 7s]` block for additional silence after a paragraph.
-  Decimal seconds are supported. Keep the measurement A pause exactly once.
+  Decimal seconds are supported. The current recording needs no extra pause.
 
 The [narration](presentation-narration.txt) retains pause markers.
 [ElevenLabs input](presentation-elevenlabs.txt) and the numbered chapter
@@ -37,7 +40,7 @@ and [scene timing](scene-timing.md) with the same command.
 
 The generator lists chapters that differ from the recording in text or pauses.
 Use the live script or record those passages again and check synchronization.
-The [cue sheet](audio-chapters/cue-sheet.json) preserves the v2-02 transcript
+The [cue sheet](audio-chapters/cue-sheet.json) preserves the v2-03 transcript
 and measured gaps. It supplies the [recording offsets](narration-timing.md).
 Editing speech leaves the recording, cut points and runner clock unchanged.
 A new recording needs its own digest, cuts and measured timings.
@@ -58,46 +61,52 @@ Open [the external slides](external-slides.html) from the source checkout on the
 Use the original MP3 and FFmpeg on the workstation. The script checks the SHA-256 digest, decodes once and places complete speech intervals at the offsets in `recording-cuts.json`. Use a new destination directory. The command produces 13 M4A files. The source recording is separate from the repository.
 
 ```sh
-python3 tools/prepare-presentation-audio.py ElevenLabs_Auto_Apps_Demo_v2-02.mp3 prepared-audio
+python3 tools/prepare-presentation-audio.py ElevenLabs_Auto_Apps_Demo_v2-03.mp3 prepared-audio
 ```
 
-[Narration](presentation-narration.txt) contains speech and a single additional pause. All original gaps are already in the MP3. The prepared files also contain the added silence. Never insert it again. The original source includes an accidentally spoken instruction between DRIVE and EVIDENCE. The audio cuts exclude 22:41.600–22:51.100. Chapter names, presenter instructions and the evidence gate belong in the manuscript and player, outside the spoken text.
+[Narration](presentation-narration.txt) contains no extra pause markers for v2-03.
+The MP3 already includes its speech gaps. Rebuilding the speech from plain
+text can change those gaps. Use the existing recording for this calibration.
+The [previous cuts](audio-chapters/v2-02-cuts.json) apply only to the old MP3.
 
 ## Measurement timing
 
-Each measurement still requests 30 seconds. The controller needs fresh telemetry to finish a window. The client must then obtain the result and render the comparison. The first run starts at 10:26.5 on the client clock. Without the added pause, the first results paragraph would begin at 10:54.29, just 27.79 seconds later. The extra seven seconds move it to 11:01.29. The slide opens at 11:00.9, with 34.4 seconds available from the start of the measurement.
+All windows still request 30 seconds. The recording already leaves 3.62 s
+before “Idle is a scheduling mode” and 3.67 s before “Let’s see the figures”.
+The client returns to the monitor at 10:55.55 and resets counters at 10:55.90.
+The Controller must confirm a valid result before the corresponding table is
+requested. The margins below assume normal service latency.
 
-| Run | Start | Wait for result | Table appears | Spoken comparison begins |
-|---|---:|---:|---:|---:|
-| A · Idle | 10:26.5 | 10:58.5 | 11:00.9 | 11:01.29 |
-| B · Weight 31 | 11:13.4 | 11:45.4 | 11:48.0 | 11:48.43 |
-| C · Separate CPUs | 12:16.0 | 12:48.0 | 12:58.0 | 12:58.58 |
+| Run | Start | Wait for result | Display cue | Spoken comparison | Margin |
+|---|---:|---:|---:|---:|---:|
+| A · Idle | 10:56.25 | 11:28.25 | 11:30.70 | 11:31.41 | 0.71 s |
+| B · Weight 31 | 11:43.70 | 12:15.70 | 12:17.95 | 12:18.55 | 0.60 s |
+| C · Separate CPUs | 12:46.70 | 13:18.70 | 13:28.05 | 13:28.70 | 0.65 s |
 
-B starts during the explanation of the relative weight, after the requested configuration is confirmed. C starts during the explanation of CPU placement. All result waits and readbacks remain active. Timings are planned offsets, subject to the live responses of the target.
-
-The previous OBS capture used a different script. Use a fresh run for this schedule. [Paragraph offsets](narration-timing.md) are measured from the MP3 and include the edited timing for each chapter. [Runner cues](scene-timing.md) start after the external introduction.
+The recorded client run supplied the visual transitions. The separate MP3
+supplied the uninterrupted speech timeline. The host part of the capture
+was excluded. Compare [paragraph offsets](narration-timing.md) with
+[runner cues](scene-timing.md) after the next live run.
 
 ## Live playback
 
-The new three-pane DRIVE view runs for 32 seconds from confirmed movement.
-The original 17-second v2-02 clip leaves 15 seconds for live observation.
-The stop preview occupies the final three seconds of the slot. The updated
-DRIVE and EVIDENCE texts need new recordings for a verbatim match.
-The verified result stays on screen for eight seconds before the EVIDENCE
-event. Never cue that narration on a fixed timer.
+The 26.7-second DRIVE clip fits in the supervised 32-second observation
+slot. The EVIDENCE clip waits for confirmed success. In the automatic run
+the original recording gaps are preserved inside every clip. The supervisor
+can wait longer between clips for the live system.
 
-| Clip | Start from client | Slot |
+| Clip | Start from client | Recorded duration |
 |---|---|---|
-| 00-INTRO.m4a | Event | 02:59.1 |
-| 01-CLIENT_START.m4a | 00:00 | 07:04.8 |
-| 02-CONTROLLER_PIN.m4a | 07:04.8 | 01:45.2 |
-| 03-TUNING_PIN.m4a | 08:50 | 01:03.8 |
-| 04-CPU.m4a | 09:53.8 | 03:35 |
-| 05-MUTEX.m4a | 13:28.8 | 02:21.2 |
-| 06-PROFILES.m4a | 15:50 | 01:34 |
-| 07-DEPLOYMENT.m4a | 17:24 | 01:15 |
-| 08-ROOT.m4a | 18:39 | 00:12 |
-| 09-QM.m4a | 18:51 | 00:41.5 |
-| 10-DRIVE.m4a | 19:32.5 | 00:17 |
-| 11-EVIDENCE.m4a | Event | 00:41.4 |
-| 12-SUMMARY.m4a | Event | 05:40.436 |
+| 00-INTRO.m4a | Event | 02:56.4 |
+| 01-CLIENT_START.m4a | 00:00 | 07:34.9 |
+| 02-CONTROLLER_PIN.m4a | 07:34.9 | 01:48.1 |
+| 03-TUNING_PIN.m4a | 09:23 | 01:00.9 |
+| 04-CPU.m4a | 10:23.9 | 03:34.8 |
+| 05-MUTEX.m4a | 13:58.7 | 02:21.4 |
+| 06-PROFILES.m4a | 16:20.1 | 01:34.2 |
+| 07-DEPLOYMENT.m4a | 17:54.3 | 01:14.8 |
+| 08-ROOT.m4a | 19:09.1 | 00:12 |
+| 09-QM.m4a | 19:21.1 | 00:43 |
+| 10-DRIVE.m4a | 20:04.1 | 00:26.7 |
+| 11-EVIDENCE.m4a | Event | 00:41.9 |
+| 12-SUMMARY.m4a | Event | 05:40.503 |

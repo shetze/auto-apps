@@ -49,7 +49,7 @@ Edit the [presentation source](docs/presentation/presentation-source.md) and run
 `python3 tools/generate-presentation.py` from the repository root.
 Run `python3 tools/generate-presentation.py --check` to detect stale copies.
 The [editing guide](docs/presentation/audio-chapters.md#editing-the-presentation)
-explains chapters, stage directions and the seven-second pause for measurement A.
+explains chapters, stage directions and the timing of measurement A.
 Use the [external slides](docs/presentation/external-slides.html) and [audio preparation guide](docs/presentation/audio-chapters.md). After preparing the clips, run
 `python3 tools/auto-apps-presentation presentation.md --remote root@TARGET --audio-dir ./prepared-audio --allow-qm-stop`.
 `D` starts a client-only `--demo`; `--demo-guided` or full `--guided` explicitly

@@ -157,8 +157,9 @@ no manual LATE gate and no replayed burst. Unmet predicates time out after 60 s;
 SET confirmation has a 30 s bound. Guided mode preserves the explicit manual
 pause/resume behavior. A `SYNC` or `SYNC:<ID>` cue automatically re-anchors the
 chapter after the required view is rendered, with a bounded 20 s display wait.
-The paired PIN gate is consumed with the action; the new chapter begins after
-successful authentication and rendering. The live vehicle/watchdog do not
+The v2-03 script opens each PIN dialog 2.7 seconds before its chapter.
+The previous explanation covers the two-second prompt and verification.
+The next chapter requires successful authentication and the requested view. The live vehicle/watchdog do not
 pause with the timeline. Audio is chapter-synchronized, not sample-clock locked;
 small OS/SSH/player startup latencies and within-chapter drift remain possible.
 
@@ -212,7 +213,7 @@ previously confirmed changes remain and an in-flight command can complete.
 
 ### Live Root inspection in tmux
 
-The v2-02 schedule reserves a 41.5-second `HOST:QM` slot while parked.
+The v2-03 schedule reserves a 43-second `HOST:QM` slot while parked.
 The supervisor reserves at least 40 seconds even in a shorter custom script.
 The upper pane refreshes selected lines from `ps axfZ` every second. Read the
 SELinux context and host PID. The lower pane shows `qmc exec podman ps` and
